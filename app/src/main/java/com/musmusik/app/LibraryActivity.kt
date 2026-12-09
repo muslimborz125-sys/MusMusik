@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -105,13 +106,15 @@ class LibraryActivity : AppCompatActivity() {
             return
         }
 
+        val inflater = LayoutInflater.from(this)
         trackList.adapter = object : ArrayAdapter<Track>(
             this,
             android.R.layout.simple_list_item_2,
             tracks
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getView(position, convertView, parent)
+                val v = convertView
+                    ?: inflater.inflate(android.R.layout.simple_list_item_2, parent, false)
                 val t = tracks[position]
                 v.findViewById<TextView>(android.R.id.text1).text = t.title
                 v.findViewById<TextView>(android.R.id.text2).text =
