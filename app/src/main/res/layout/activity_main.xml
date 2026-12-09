@@ -6,10 +6,18 @@
     android:gravity="center"
     android:padding="16dp">
 
+    <ImageView
+        android:id="@+id/coverImage"
+        android:layout_width="220dp"
+        android:layout_height="220dp"
+        android:visibility="gone"
+        android:contentDescription="Обложка" />
+
     <TextView
         android:id="@+id/trackName"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
         android:gravity="center"
         android:text="Трек не выбран"
         android:textSize="18sp"
@@ -50,5 +58,37 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="Стоп" />
+
+    <LinearLayout
+        android:id="@+id/lastTrackBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="32dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/lastTrackName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnLastPlay"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Играть" />
+
+        <Button
+            android:id="@+id/btnLastClose"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="✕" />
+
+    </LinearLayout>
 
 </LinearLayout>
