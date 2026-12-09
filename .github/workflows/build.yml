@@ -8,22 +8,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Забрать код
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Установить Java 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Установить Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.5
 
-      - name: Собрать APK
+      - name: Build APK
         run: gradle assembleDebug
 
-      - name: Выложить APK на всеобщее обозрение
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MusMusik-APK
