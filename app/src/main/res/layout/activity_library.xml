@@ -18,11 +18,21 @@
         android:padding="12dp"
         android:background="#FF2C2C2E" />
 
+    <Button
+        android:id="@+id/btnSort"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="СОРТИРОВКА: НАЗВАНИЕ"
+        android:textSize="12sp" />
+
     <ListView
         android:id="@+id/trackList"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="8dp" />
+        android:layout_marginTop="8dp"
+        android:fastScrollEnabled="true"
+        android:fastScrollAlwaysVisible="true" />
 
     <TextView
         android:id="@+id/emptyText"
