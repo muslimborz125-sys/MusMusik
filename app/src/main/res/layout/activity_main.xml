@@ -6,17 +6,24 @@
     android:gravity="center">
 
     <TextView
+        android:id="@+id/trackName"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="MusMusik"
-        android:textSize="32sp"
-        android:textStyle="bold" />
+        android:text="Трек не выбран"
+        android:textSize="18sp" />
 
-    <TextView
+    <Button
+        android:id="@+id/btnPick"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="Выбрать музыку" />
+
+    <Button
+        android:id="@+id/btnStop"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="Всё работает!"
-        android:textSize="18sp" />
+        android:text="Стоп" />
 
 </LinearLayout>
