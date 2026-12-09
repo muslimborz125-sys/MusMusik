@@ -188,6 +188,16 @@ class PlaybackService : Service() {
             builder.addAction(0, "Играть", piPlay)
         }
         builder.addAction(0, "Стоп", piStop)
+                val token = mediaSession?.sessionToken
+        if (token != null) {
+            builder = builder.setStyle(
+                androidx.media.app.NotificationCompat.MediaStyle()
+                    .setMediaSession(token)
+                    .setShowActionsInCompactView(0, 1)
+            )
+        }
         return builder.build()
+    }
+
     }
 }
