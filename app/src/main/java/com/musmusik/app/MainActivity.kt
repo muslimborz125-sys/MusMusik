@@ -1,41 +1,51 @@
 package com.musmusik.app
 
-import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
+import android.Manifest
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.OpenableColumns
+import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private var mediaPlayer: MediaPlayer? = null
-    private var isPrepared = false
     private lateinit var trackName: TextView
     private lateinit var timeText: TextView
     private lateinit var seekBar: SeekBar
     private lateinit var btnPause: Button
+    private lateinit var coverImage: ImageView
+    private lateinit var lastTrackBar: View
+    private lateinit var lastTrackName: TextView
+    private lateinit var prefs: SharedPreferences
 
     private val handler = Handler(Looper.getMainLooper())
+    private var wasPlaying = false
 
     private val updater = object : Runnable {
         override fun run() {
-            val mp = mediaPlayer
-            if (mp != null && isPrepared) {
-                val duration = mp.duration
-                val position = mp.currentPosition
+            if (PlayerEngine.isPrepared) {
+                val duration = PlayerEngine.duration()
+                val position = PlayerEngine.position()
                 if (duration > 0) {
                     seekBar.max = duration
-                    if (!seekBar.isPressed) {
-                        seekBar.progress = position
-                    }
+                    if (!seekBar.isPressed) seekBar.progress = position
                     timeText.text = "${formatTime(position)} / ${formatTime(duration)}"
+                }
+                val playing = PlayerEngine.isPlaying()
+                if (playing != wasPlaying) {
+                    btnPause.text = if (playing) "Пауза" else "Продолжить"
+                    wasPlaying = playing
                 }
             }
             handler.postDelayed(this, 500)
@@ -44,133 +54,135 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatTime(ms: Int): String {
         val totalSeconds = ms / 1000
-        val minutes = totalSeconds / 60
-        val seconds = totalSeconds % 60
-        return String.format("%d:%02d", minutes, seconds)
+        return String.format("%d:%02d", totalSeconds / 60, totalSeconds % 60)
     }
 
     private val pickMusic = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        uri?.let { playMusic(it) }
+        uri?.let {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (e: Exception) {}
+            playMusic(it, 0)
+        }
     }
+
+    private val requestNotif = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        PlayerEngine.init(this)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+            requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
 
         trackName = findViewById(R.id.trackName)
         timeText = findViewById(R.id.timeText)
         seekBar = findViewById(R.id.seekBar)
         btnPause = findViewById(R.id.btnPause)
+        coverImage = findViewById(R.id.coverImage)
+        lastTrackBar = findViewById(R.id.lastTrackBar)
+        lastTrackName = findViewById(R.id.lastTrackName)
 
         findViewById<Button>(R.id.btnPick).setOnClickListener {
             pickMusic.launch(arrayOf("audio/*"))
         }
 
         btnPause.setOnClickListener {
-            val mp = mediaPlayer
-            if (mp != null && isPrepared) {
-                if (mp.isPlaying) {
-                    mp.pause()
-                    btnPause.text = "Продолжить"
+            if (PlayerEngine.isPrepared) {
+                if (PlayerEngine.isPlaying()) {
+                    PlayerEngine.pause()
+                    savePosition(PlayerEngine.position())
                 } else {
-                    mp.start()
-                    btnPause.text = "Пауза"
+                    PlayerEngine.resume()
                 }
             }
         }
 
         findViewById<Button>(R.id.btnStop).setOnClickListener {
-            stopMusic()
+            PlayerEngine.stop()
             trackName.text = "Трек не выбран"
             timeText.text = "0:00 / 0:00"
             seekBar.progress = 0
             btnPause.text = "Пауза"
+            wasPlaying = false
+            coverImage.visibility = View.GONE
         }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser && isPrepared) {
-                    mediaPlayer?.seekTo(progress)
+                if (fromUser && PlayerEngine.isPrepared) {
+                    PlayerEngine.seekTo(progress)
                 }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
+        setupLastTrackBar()
         handler.post(updater)
     }
 
-    private fun getFileName(uri: Uri): String {
-        return try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
-            } ?: "Играет музыка"
-        } catch (e: Exception) {
-            "Играет музыка"
+    private fun setupLastTrackBar() {
+        val savedUri = prefs.getString("last_uri", null)
+        if (savedUri != null && !prefs.getBoolean("last_dismissed", false)) {
+            lastTrackName.text = prefs.getString("last_title", "Последний трек")
+            lastTrackBar.visibility = View.VISIBLE
+        }
+        findViewById<Button>(R.id.btnLastPlay).setOnClickListener {
+            val saved = prefs.getString("last_uri", null)
+            if (saved != null) {
+                lastTrackBar.visibility = View.GONE
+                playMusic(Uri.parse(saved), prefs.getInt("last_pos", 0))
+            }
+        }
+        findViewById<Button>(R.id.btnLastClose).setOnClickListener {
+            lastTrackBar.visibility = View.GONE
+            prefs.edit().putBoolean("last_dismissed", true).apply()
         }
     }
 
-    private fun getTrackTitle(uri: Uri, fallback: String): String {
-        return try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(this, uri)
-            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-            retriever.release()
-            when {
-                title != null && artist != null -> "$artist — $title"
-                title != null -> title
-                else -> fallback
-            }
-        } catch (e: Exception) {
-            fallback
-        }
+    private fun savePosition(pos: Int) {
+        prefs.edit().putInt("last_pos", pos).apply()
     }
 
-    private fun playMusic(uri: Uri) {
-        stopMusic()
-        try {
-            val player = MediaPlayer()
-            player.setAudioAttributes(
-                android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            player.setDataSource(this, uri)
-            player.setOnErrorListener { _, what, extra ->
-                trackName.text = "Ошибка плеера: $what / $extra"
-                true
-            }
-            player.setOnCompletionListener {
-                btnPause.text = "Пауза"
-                seekBar.progress = seekBar.max
-            }
-            player.prepare()
-            isPrepared = true
-            player.start()
-            mediaPlayer = player
-            trackName.text = getTrackTitle(uri, getFileName(uri))
-            seekBar.max = player.duration
-            timeText.text = "0:00 / ${formatTime(player.duration)}"
-        } catch (e: Exception) {
-            trackName.text = "Ошибка: ${e.message}"
-        }
+    private fun playMusic(uri: Uri, startAt: Int) {
+        lastTrackBar.visibility = View.GONE
+        PlayerEngine.play(uri, startAt)
+        trackName.text = PlayerEngine.title
+        PlayerEngine.cover?.let {
+            coverImage.setImageBitmap(it)
+            coverImage.visibility = View.VISIBLE
+        } ?: run { coverImage.visibility = View.GONE }
+        wasPlaying = PlayerEngine.isPlaying()
+        if (wasPlaying) btnPause.text = "Пауза"
+        prefs.edit()
+            .putString("last_uri", uri.toString())
+            .putString("last_title", PlayerEngine.title)
+            .putBoolean("last_dismissed", false)
+            .putInt("last_pos", 0)
+            .apply()
     }
 
-    private fun stopMusic() {
-        mediaPlayer?.release()
-        mediaPlayer = null
-        isPrepared = false
+    override fun onPause() {
+        super.onPause()
+        if (PlayerEngine.isPrepared) savePosition(PlayerEngine.position())
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(updater)
-        mediaPlayer?.release()
-        mediaPlayer = null
     }
 }
