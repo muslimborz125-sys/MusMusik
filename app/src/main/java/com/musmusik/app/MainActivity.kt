@@ -9,12 +9,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
@@ -57,6 +59,30 @@ class MainActivity : AppCompatActivity() {
         return String.format("%d:%02d", totalSeconds / 60, totalSeconds % 60)
     }
 
+    private fun installCrashReporter() {
+        val system = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val trace = Log.getStackTraceString(e)
+                prefs.edit().putString("last_crash", trace.takeLast(4000)).commit()
+            } catch (ignored: Exception) {}
+            system?.uncaughtException(t, e)
+        }
+    }
+
+    private fun showCrashReportIfExists() {
+        val crash = prefs.getString("last_crash", null) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Отчёт о сбое")
+            .setMessage(crash)
+            .setPositiveButton("Понятно, стереть") { d, _ ->
+                prefs.edit().remove("last_crash").apply()
+                d.dismiss()
+            }
+            .setNegativeButton("Оставить") { d, _ -> d.dismiss() }
+            .show()
+    }
+
     private val pickMusic = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -78,6 +104,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
+        installCrashReporter()
+
         PlayerEngine.init(this)
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -85,8 +115,6 @@ class MainActivity : AppCompatActivity() {
             != PackageManager.PERMISSION_GRANTED) {
             requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-
-        prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
 
         trackName = findViewById(R.id.trackName)
         timeText = findViewById(R.id.timeText)
@@ -132,6 +160,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         setupLastTrackBar()
+        showCrashReportIfExists()
         handler.post(updater)
     }
 
