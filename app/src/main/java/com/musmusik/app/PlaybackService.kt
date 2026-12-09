@@ -143,7 +143,7 @@ class PlaybackService : Service() {
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, PlayerEngine.title.ifEmpty { "MusMusik" })
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, PlayerEngine.artist ?: "")
-                .putString(MediaMetadata.METADATA_KEY_DURATION, duration.toString())
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, duration.toLong())
                 .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, PlayerEngine.cover)
                 .build()
         )
