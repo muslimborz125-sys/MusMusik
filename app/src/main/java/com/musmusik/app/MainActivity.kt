@@ -190,7 +190,11 @@ class MainActivity : AppCompatActivity() {
     private fun playMusic(uri: Uri, startAt: Int) {
         lastTrackBar.visibility = View.GONE
         PlayerEngine.play(uri, startAt)
-        trackName.text = PlayerEngine.title
+        trackName.text = if (PlayerEngine.artist.isNotBlank())
+    "${PlayerEngine.artist} — ${PlayerEngine.title}"
+else
+    PlayerEngine.title
+
         PlayerEngine.cover?.let {
             coverImage.setImageBitmap(it)
             coverImage.visibility = View.VISIBLE
@@ -199,7 +203,8 @@ class MainActivity : AppCompatActivity() {
         if (wasPlaying) btnPause.text = "Пауза"
         prefs.edit()
             .putString("last_uri", uri.toString())
-            .putString("last_title", PlayerEngine.title)
+            .putString("last_title", trackName.text.toString())
+
             .putBoolean("last_dismissed", false)
             .putInt("last_pos", 0)
             .apply()
