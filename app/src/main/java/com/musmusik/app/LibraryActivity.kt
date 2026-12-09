@@ -128,8 +128,8 @@ class LibraryActivity : AppCompatActivity() {
                 val v = convertView
                     ?: inflater.inflate(R.layout.item_track, parent, false)
                 val t = tracks[position]
-                v.findViewById<TextView>(android.R.id.text1).text = t.title
-                v.findViewById<TextView>(android.R.id.text2).text =
+                v.findViewById<TextView>(R.id.text1).text = t.title
+                v.findViewById<TextView>(R.id.text2).text =
                     "${t.artist} · ${formatDuration(t.duration)}"
                 val art = v.findViewById<ImageView>(R.id.albumArt)
                 val cover = loadCover(t.albumId)
