@@ -211,7 +211,7 @@ class LibraryActivity : AppCompatActivity() {
             7 -> byModified
             else -> byPlays
         }
-        if (sortReverse) shown.sortWith(comparator.reverse()) else shown.sortWith(comparator)
+        if (sortReverse) shown.sortWith(comparator.reversed()) else shown.sortWith(comparator)
 
         if (shown.isEmpty()) {
             emptyText.visibility = View.VISIBLE
