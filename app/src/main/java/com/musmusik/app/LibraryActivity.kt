@@ -1,9 +1,8 @@
 package com.musmusik.app
 
 import android.Manifest
-import android.content.Intent
 import android.content.ContentUris
-
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,10 +10,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
@@ -34,7 +36,9 @@ class LibraryActivity : AppCompatActivity() {
     )
 
     private val tracks = mutableListOf<Track>()
+    private val shown = mutableListOf<Track>()
     private val coverCache = HashMap<Long, Bitmap?>()
+    private var query = ""
     private lateinit var trackList: ListView
     private lateinit var emptyText: TextView
 
@@ -56,8 +60,17 @@ class LibraryActivity : AppCompatActivity() {
         trackList = findViewById(R.id.trackList)
         emptyText = findViewById(R.id.emptyText)
 
+        findViewById<EditText>(R.id.searchField).addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString() ?: ""
+                rebuildList()
+            }
+        })
+
         trackList.setOnItemClickListener { _, _, position, _ ->
-            val t = tracks[position]
+            val t = shown[position]
             setResult(RESULT_OK, Intent().putExtra("uri", t.uri))
             finish()
         }
@@ -109,9 +122,23 @@ class LibraryActivity : AppCompatActivity() {
                 )
             }
         }
+        rebuildList()
+    }
 
-        if (tracks.isEmpty()) {
+    private fun rebuildList() {
+        shown.clear()
+        val q = query.trim().lowercase()
+        for (t in tracks) {
+            if (q.isEmpty() ||
+                t.title.lowercase().contains(q) ||
+                t.artist.lowercase().contains(q)
+            ) shown.add(t)
+        }
+
+        if (shown.isEmpty()) {
             emptyText.visibility = View.VISIBLE
+            emptyText.text =
+                if (q.isEmpty()) "Музыка не найдена" else "Ничего не найдено по запросу"
             trackList.visibility = View.GONE
         } else {
             emptyText.visibility = View.GONE
@@ -122,12 +149,12 @@ class LibraryActivity : AppCompatActivity() {
         trackList.adapter = object : ArrayAdapter<Track>(
             this,
             R.layout.item_track,
-            tracks
+            shown
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView
                     ?: inflater.inflate(R.layout.item_track, parent, false)
-                val t = tracks[position]
+                val t = shown[position]
                 v.findViewById<TextView>(R.id.text1).text = t.title
                 v.findViewById<TextView>(R.id.text2).text =
                     "${t.artist} · ${formatDuration(t.duration)}"
