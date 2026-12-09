@@ -192,12 +192,13 @@ class PlaybackService : Service() {
         if (token != null) {
             builder = builder.setStyle(
                 androidx.media.app.NotificationCompat.MediaStyle()
-                    .setMediaSession(token)
+                    .setMediaSession(androidx.media.session.MediaSessionCompat.Token.fromToken(token))
+
                     .setShowActionsInCompactView(0, 1)
             )
         }
         return builder.build()
     }
 
-    }
+    
 }
