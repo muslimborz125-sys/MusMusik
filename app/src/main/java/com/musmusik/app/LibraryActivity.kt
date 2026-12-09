@@ -1,0 +1,128 @@
+package com.musmusik.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.ListView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+
+class LibraryActivity : AppCompatActivity() {
+
+    private data class Track(
+        val uri: String,
+        val title: String,
+        val artist: String,
+        val duration: Long
+    )
+
+    private val tracks = mutableListOf<Track>()
+    private lateinit var trackList: ListView
+    private lateinit var emptyText: TextView
+
+    private val requestAudio = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            loadTracks()
+        } else {
+            Toast.makeText(this, "Нет доступа к музыке на телефоне", Toast.LENGTH_LONG).show()
+            finish()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_library)
+
+        trackList = findViewById(R.id.trackList)
+        emptyText = findViewById(R.id.emptyText)
+
+        trackList.setOnItemClickListener { _, _, position, _ ->
+            val t = tracks[position]
+            setResult(RESULT_OK, Intent().putExtra("uri", t.uri))
+            finish()
+        }
+
+        ensurePermission()
+    }
+
+    private fun ensurePermission() {
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+            loadTracks()
+        } else {
+            requestAudio.launch(perm)
+        }
+    }
+
+    private fun loadTracks() {
+        tracks.clear()
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DURATION
+        )
+        contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            null,
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val uri = Uri.withAppendedPath(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    id.toString()
+                )
+                tracks.add(
+                    Track(
+                        uri = uri.toString(),
+                        title = c.getString(1) ?: "Без названия",
+                        artist = c.getString(2) ?: "Неизвестный исполнитель",
+                        duration = c.getLong(3)
+                    )
+                )
+            }
+        }
+
+        if (tracks.isEmpty()) {
+            emptyText.visibility = View.VISIBLE
+            trackList.visibility = View.GONE
+            return
+        }
+
+        trackList.adapter = object : ArrayAdapter<Track>(
+            this,
+            android.R.layout.simple_list_item_2,
+            tracks
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent)
+                val t = tracks[position]
+                v.findViewById<TextView>(android.R.id.text1).text = t.title
+                v.findViewById<TextView>(android.R.id.text2).text =
+                    "${t.artist} · ${formatDuration(t.duration)}"
+                return v
+            }
+        }
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val total = ms / 1000
+        return String.format("%d:%02d", total / 60, total % 60)
+    }
+}
