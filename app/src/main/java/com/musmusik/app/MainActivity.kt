@@ -190,7 +190,8 @@ class MainActivity : AppCompatActivity() {
     private fun playMusic(uri: Uri, startAt: Int) {
         lastTrackBar.visibility = View.GONE
         PlayerEngine.play(uri, startAt)
-        trackName.text = if (PlayerEngine.artist.isNotBlank())
+        trackName.text = if (!PlayerEngine.artist.isNullOrBlank()
+)
     "${PlayerEngine.artist} — ${PlayerEngine.title}"
 else
     PlayerEngine.title
