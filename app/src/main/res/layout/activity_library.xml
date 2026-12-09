@@ -2,12 +2,27 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="#FF1C1C1E"
+    android:padding="12dp">
+
+    <EditText
+        android:id="@+id/searchField"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Поиск: название или исполнитель"
+        android:textColor="#FFE0E0E0"
+        android:textColorHint="#FF808080"
+        android:inputType="text"
+        android:maxLines="1"
+        android:padding="12dp"
+        android:background="#FF2C2C2E" />
 
     <ListView
         android:id="@+id/trackList"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:layout_marginTop="8dp" />
 
     <TextView
         android:id="@+id/emptyText"
@@ -15,5 +30,8 @@
         android:layout_height="match_parent"
         android:gravity="center"
         android:text="Музыка не найдена"
+        android:textColor="#FF808080"
+        android:textSize="18sp"
         android:visibility="gone" />
+
 </LinearLayout>
