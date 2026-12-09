@@ -3,6 +3,8 @@ package com.musmusik.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +13,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
@@ -24,10 +27,12 @@ class LibraryActivity : AppCompatActivity() {
         val uri: String,
         val title: String,
         val artist: String,
-        val duration: Long
+        val duration: Long,
+        val albumId: Long
     )
 
     private val tracks = mutableListOf<Track>()
+    private val coverCache = HashMap<Long, Bitmap?>()
     private lateinit var trackList: ListView
     private lateinit var emptyText: TextView
 
@@ -70,11 +75,13 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun loadTracks() {
         tracks.clear()
+        coverCache.clear()
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DURATION
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.ALBUM_ID
         )
         contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -94,7 +101,8 @@ class LibraryActivity : AppCompatActivity() {
                         uri = uri.toString(),
                         title = c.getString(1) ?: "Без названия",
                         artist = c.getString(2) ?: "Неизвестный исполнитель",
-                        duration = c.getLong(3)
+                        duration = c.getLong(3),
+                        albumId = c.getLong(4)
                     )
                 )
             }
@@ -103,25 +111,51 @@ class LibraryActivity : AppCompatActivity() {
         if (tracks.isEmpty()) {
             emptyText.visibility = View.VISIBLE
             trackList.visibility = View.GONE
-            return
+        } else {
+            emptyText.visibility = View.GONE
+            trackList.visibility = View.VISIBLE
         }
 
         val inflater = LayoutInflater.from(this)
         trackList.adapter = object : ArrayAdapter<Track>(
             this,
-            android.R.layout.simple_list_item_2,
+            R.layout.item_track,
             tracks
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView
-                    ?: inflater.inflate(android.R.layout.simple_list_item_2, parent, false)
+                    ?: inflater.inflate(R.layout.item_track, parent, false)
                 val t = tracks[position]
                 v.findViewById<TextView>(android.R.id.text1).text = t.title
                 v.findViewById<TextView>(android.R.id.text2).text =
                     "${t.artist} · ${formatDuration(t.duration)}"
+                val art = v.findViewById<ImageView>(R.id.albumArt)
+                val cover = loadCover(t.albumId)
+                if (cover != null) {
+                    art.setImageBitmap(cover)
+                } else {
+                    art.setImageDrawable(null)
+                }
                 return v
             }
         }
+    }
+
+    private fun loadCover(albumId: Long): Bitmap? {
+        if (coverCache.containsKey(albumId)) return coverCache[albumId]
+        val artUri = ContentUris.withAppendedId(
+            Uri.parse("content://media/external/audio/albumart"),
+            albumId
+        )
+        val bmp = try {
+            BitmapFactory.decodeStream(contentResolver.openInputStream(artUri))?.let {
+                Bitmap.createScaledBitmap(it, 128, 128, true)
+            }
+        } catch (e: Exception) {
+            null
+        }
+        coverCache[albumId] = bmp
+        return bmp
     }
 
     private fun formatDuration(ms: Long): String {
