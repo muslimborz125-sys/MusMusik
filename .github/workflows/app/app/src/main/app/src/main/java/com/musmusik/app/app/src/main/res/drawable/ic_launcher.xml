@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Фон: тёмный -->
+    <item android:gravity="fill">
+        <shape android:shape="rectangle">
+            <solid android:color="#FF0A0A0F" />
+        </shape>
+    </item>
+    <!-- Круг-подложка: фиолетовый неон -->
+    <item
+        android:gravity="center"
+        android:width="120dp"
+        android:height="120dp">
+        <shape android:shape="oval">
+            <solid android:color="#FF7C4DFF" />
+        </shape>
+    </item>
+    <!-- Нота: символ ♪ -->
+    <item
+        android:gravity="center"
+        android:width="80dp"
+        android:height="80dp">
+        <text
+            android:text="♪"
+            android:textColor="#FFFFFFFF"
+            android:textSize="56sp" />
+    </item>
+</layer-list>
