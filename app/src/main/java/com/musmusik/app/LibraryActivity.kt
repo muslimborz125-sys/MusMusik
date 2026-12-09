@@ -111,12 +111,14 @@ class LibraryActivity : AppCompatActivity() {
                 .show()
         }
 
-        trackList.setOnItemClickListener { _, _, position, _ ->
-            val t = shown[position]
-            prefs.edit().putInt("play_${t.uri}", playCount(t.uri) + 1).apply()
-            setResult(RESULT_OK, Intent().putExtra("uri", t.uri))
+                trackList.setOnItemClickListener { _, _, position, _ ->
+            val uris = ArrayList(shown.map { it.uri })
+            setResult(RESULT_OK, Intent()
+                .putStringArrayListExtra("uris", uris)
+                .putExtra("index", position))
             finish()
         }
+
 
         ensurePermission()
     }
