@@ -96,6 +96,14 @@ class MainActivity : AppCompatActivity() {
             playMusic(it, 0)
         }
     }
+    private val openLibrary = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uriString = result.data?.getStringExtra("uri")
+        if (uriString != null) {
+            playMusic(Uri.parse(uriString), 0)
+        }
+    }
 
     private val requestNotif = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -124,9 +132,14 @@ class MainActivity : AppCompatActivity() {
         lastTrackBar = findViewById(R.id.lastTrackBar)
         lastTrackName = findViewById(R.id.lastTrackName)
 
-        findViewById<Button>(R.id.btnPick).setOnClickListener {
-            pickMusic.launch(arrayOf("audio/*"))
+                findViewById<Button>(R.id.btnPick).setOnClickListener {
+            openLibrary.launch(Intent(this, LibraryActivity::class.java))
         }
+        findViewById<Button>(R.id.btnPick).setOnLongClickListener {
+            pickMusic.launch(arrayOf("audio/*"))
+            true
+        }
+
 
         btnPause.setOnClickListener {
             if (PlayerEngine.isPrepared) {
