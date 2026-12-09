@@ -3,6 +3,7 @@ package com.musmusik.app
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.widget.Button
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,19 +34,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun getFileName(uri: Uri): String {
+        return try {
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
+            } ?: "Играет музыка"
+        } catch (e: Exception) {
+            "Играет музыка"
+        }
+    }
+
     private fun playMusic(uri: Uri) {
-        mediaPlayer?.release()
-        mediaPlayer = null
+        stopMusic()
         try {
-            mediaPlayer = MediaPlayer.create(this, uri)
-            if (mediaPlayer != null) {
-                trackName.text = uri.lastPathSegment ?: "Играет музыка"
-                mediaPlayer!!.setOnCompletionListener {
-                    trackName.text = "Трек закончился"
-                }
-            } else {
-                trackName.text = "Не удалось открыть файл"
+            val player = MediaPlayer()
+            player.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            player.setDataSource(this, uri)
+            player.setOnErrorListener { _, what, extra ->
+                trackName.text = "Ошибка плеера: $what / $extra"
+                true
             }
+            player.setOnCompletionListener {
+                trackName.text = "Трек закончился"
+            }
+            player.prepare()
+            player.start()
+            mediaPlayer = player
+            trackName.text = getFileName(uri)
         } catch (e: Exception) {
             trackName.text = "Ошибка: ${e.message}"
         }
