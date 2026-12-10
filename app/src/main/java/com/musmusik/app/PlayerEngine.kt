@@ -12,6 +12,10 @@ object PlayerEngine {
 
     private var appContext: Context? = null
 
+    private val queue = mutableListOf<String>()
+    var queuePos = -1
+        private set
+
     var player: MediaPlayer? = null
         private set
     var isPrepared = false
@@ -35,10 +39,40 @@ object PlayerEngine {
     fun position(): Int = try { player?.currentPosition ?: 0 } catch (e: Exception) { 0 }
     fun duration(): Int = try { player?.duration ?: 0 } catch (e: Exception) { 0 }
 
+    fun setQueue(uris: List<String>, startIndex: Int) {
+        queue.clear()
+        queue.addAll(uris)
+        queuePos = if (uris.isEmpty()) -1 else startIndex.coerceIn(0, uris.size - 1)
+    }
+
+    fun playAt(index: Int) {
+        if (index < 0 || index >= queue.size) return
+        queuePos = index
+        play(Uri.parse(queue[index]), 0)
+    }
+
+    fun playNext(): Boolean {
+        if (queuePos < queue.size - 1) {
+            playAt(queuePos + 1)
+            return true
+        }
+        return false
+    }
+
+    fun playPrev(): Boolean {
+        if (queuePos > 0) {
+            playAt(queuePos - 1)
+            return true
+        }
+        return false
+    }
+
     fun play(uri: Uri, startAt: Int = 0) {
         val context = appContext ?: return
         release()
         finished = false
+        val prefs = context.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
+        prefs.edit().putInt("play_$uri", prefs.getInt("play_$uri", 0) + 1).apply()
         try {
             val r = MediaMetadataRetriever()
             r.setDataSource(context, uri)
@@ -64,8 +98,13 @@ object PlayerEngine {
             )
             p.setDataSource(context, uri)
             p.setOnCompletionListener {
-                finished = true
-                onUpdated?.invoke()
+                if (queuePos < queue.size - 1) {
+                    queuePos++
+                    play(Uri.parse(queue[queuePos]), 0)
+                } else {
+                    finished = true
+                    onUpdated?.invoke()
+                }
             }
             p.prepare()
             isPrepared = true
@@ -112,6 +151,8 @@ object PlayerEngine {
         title = ""
         artist = null
         cover = null
+        queue.clear()
+        queuePos = -1
         PlaybackService.stopFor(context)
         onUpdated?.invoke()
     }
