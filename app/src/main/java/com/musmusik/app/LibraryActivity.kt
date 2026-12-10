@@ -73,6 +73,10 @@ class LibraryActivity : AppCompatActivity() {
             Toast.makeText(this, "Нет доступа к музыке на телефоне", Toast.LENGTH_LONG).show()
             finish()
         }
+            private val requestNotif = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
