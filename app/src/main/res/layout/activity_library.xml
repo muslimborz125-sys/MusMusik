@@ -29,7 +29,8 @@
     <ListView
         android:id="@+id/trackList"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:layout_marginTop="8dp"
         android:fastScrollEnabled="true"
         android:fastScrollAlwaysVisible="true" />
@@ -37,11 +38,42 @@
     <TextView
         android:id="@+id/emptyText"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center"
         android:text="Музыка не найдена"
         android:textColor="#FF808080"
         android:textSize="18sp"
         android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/nowPlayingBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:padding="8dp"
+        android:background="#FF2C2C2E"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/nowPlayingCover"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="Обложка" />
+
+        <TextView
+            android:id="@+id/nowPlayingText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:textColor="#FFE0E0E0"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textSize="14sp" />
+
+    </LinearLayout>
 
 </LinearLayout>
