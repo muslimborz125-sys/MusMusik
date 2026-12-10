@@ -31,9 +31,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var lastTrackName: TextView
     private lateinit var prefs: SharedPreferences
 
-    private val queue = mutableListOf<String>()
-    private var queuePos = -1
-
     private val handler = Handler(Looper.getMainLooper())
     private var wasPlaying = false
 
@@ -48,10 +45,7 @@ class MainActivity : AppCompatActivity() {
                     timeText.text = "${formatTime(position)} / ${formatTime(duration)}"
                 }
                 val playing = PlayerEngine.isPlaying()
-                if (!playing && wasPlaying && duration > 0 && position >= duration - 1500) {
-                    wasPlaying = false
-                    playNext()
-                } else if (playing != wasPlaying) {
+                if (playing != wasPlaying) {
                     btnPause.text = if (playing) "Пауза" else "Продолжить"
                     wasPlaying = playing
                 }
@@ -89,20 +83,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun playNext() {
-        if (queuePos < queue.size - 1) {
-            queuePos++
-            playMusic(Uri.parse(queue[queuePos]), 0)
-        }
-    }
-
-    private fun playPrev() {
-        if (queuePos > 0) {
-            queuePos--
-            playMusic(Uri.parse(queue[queuePos]), 0)
-        }
-    }
-
     private val pickMusic = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -113,30 +93,9 @@ class MainActivity : AppCompatActivity() {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (e: Exception) {}
-            queue.clear()
-            queue.add(it.toString())
-            queuePos = 0
-            playMusic(it, 0)
-        }
-    }
-    private val openLibrary = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uris = result.data?.getStringArrayListExtra("uris")
-        val index = result.data?.getIntExtra("index", 0) ?: 0
-        if (uris != null && uris.isNotEmpty()) {
-            queue.clear()
-            queue.addAll(uris)
-            queuePos = index.coerceIn(0, queue.size - 1)
-            playMusic(Uri.parse(queue[queuePos]), 0)
-        } else {
-            val uriString = result.data?.getStringExtra("uri")
-            if (uriString != null) {
-                queue.clear()
-                queue.add(uriString)
-                queuePos = 0
-                playMusic(Uri.parse(uriString), 0)
-            }
+            PlayerEngine.setQueue(listOf(it.toString()), 0)
+            PlayerEngine.play(it, 0)
+            refreshTrackInfo()
         }
     }
 
@@ -168,7 +127,7 @@ class MainActivity : AppCompatActivity() {
         lastTrackName = findViewById(R.id.lastTrackName)
 
         findViewById<Button>(R.id.btnPick).setOnClickListener {
-            openLibrary.launch(Intent(this, LibraryActivity::class.java))
+            startActivity(Intent(this, LibraryActivity::class.java))
         }
         findViewById<Button>(R.id.btnPick).setOnLongClickListener {
             pickMusic.launch(arrayOf("audio/*"))
@@ -184,6 +143,14 @@ class MainActivity : AppCompatActivity() {
                     PlayerEngine.resume()
                 }
             }
+        }
+
+        findViewById<Button>(R.id.btnPrev).setOnClickListener {
+            if (PlayerEngine.playPrev()) refreshTrackInfo()
+        }
+
+        findViewById<Button>(R.id.btnNext).setOnClickListener {
+            if (PlayerEngine.playNext()) refreshTrackInfo()
         }
 
         findViewById<Button>(R.id.btnStop).setOnClickListener {
@@ -211,6 +178,18 @@ class MainActivity : AppCompatActivity() {
         handler.post(updater)
     }
 
+    override fun onResume() {
+        super.onResume()
+        PlayerEngine.onUpdated = { runOnUiThread { refreshTrackInfo() } }
+        refreshTrackInfo()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (PlayerEngine.isPrepared) savePosition(PlayerEngine.position())
+        PlayerEngine.onUpdated = null
+    }
+
     private fun setupLastTrackBar() {
         val savedUri = prefs.getString("last_uri", null)
         if (savedUri != null && !prefs.getBoolean("last_dismissed", false)) {
@@ -221,10 +200,9 @@ class MainActivity : AppCompatActivity() {
             val saved = prefs.getString("last_uri", null)
             if (saved != null) {
                 lastTrackBar.visibility = View.GONE
-                queue.clear()
-                queue.add(saved)
-                queuePos = 0
-                playMusic(Uri.parse(saved), prefs.getInt("last_pos", 0))
+                PlayerEngine.setQueue(listOf(saved), 0)
+                PlayerEngine.play(Uri.parse(saved), prefs.getInt("last_pos", 0))
+                refreshTrackInfo()
             }
         }
         findViewById<Button>(R.id.btnLastClose).setOnClickListener {
@@ -237,33 +215,19 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putInt("last_pos", pos).apply()
     }
 
-    private fun playMusic(uri: Uri, startAt: Int) {
-        lastTrackBar.visibility = View.GONE
-        val countKey = "play_$uri"
-        prefs.edit().putInt(countKey, prefs.getInt(countKey, 0) + 1).apply()
-        PlayerEngine.play(uri, startAt)
-        trackName.text = if (!PlayerEngine.artist.isNullOrBlank())
-            "${PlayerEngine.artist} — ${PlayerEngine.title}"
-        else
-            PlayerEngine.title
-
-        PlayerEngine.cover?.let {
-            coverImage.setImageBitmap(it)
-            coverImage.visibility = View.VISIBLE
-        } ?: run { coverImage.visibility = View.GONE }
-        wasPlaying = PlayerEngine.isPlaying()
-        if (wasPlaying) btnPause.text = "Пауза"
-        prefs.edit()
-            .putString("last_uri", uri.toString())
-            .putString("last_title", trackName.text.toString())
-            .putBoolean("last_dismissed", false)
-            .putInt("last_pos", 0)
-            .apply()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (PlayerEngine.isPrepared) savePosition(PlayerEngine.position())
+    private fun refreshTrackInfo() {
+        if (PlayerEngine.isPrepared) {
+            trackName.text = if (!PlayerEngine.artist.isNullOrBlank())
+                "${PlayerEngine.artist} — ${PlayerEngine.title}"
+            else
+                PlayerEngine.title
+            PlayerEngine.cover?.let {
+                coverImage.setImageBitmap(it)
+                coverImage.visibility = View.VISIBLE
+            } ?: run { coverImage.visibility = View.GONE }
+            wasPlaying = PlayerEngine.isPlaying()
+            if (wasPlaying) btnPause.text = "Пауза"
+        }
     }
 
     override fun onDestroy() {
