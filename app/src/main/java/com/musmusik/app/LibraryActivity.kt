@@ -59,6 +59,9 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var trackList: ListView
     private lateinit var emptyText: TextView
     private lateinit var btnSort: Button
+    private lateinit var nowPlayingBar: View
+    private lateinit var nowPlayingText: TextView
+    private lateinit var nowPlayingCover: ImageView
     private lateinit var prefs: SharedPreferences
 
     private val requestAudio = registerForActivityResult(
@@ -82,6 +85,9 @@ class LibraryActivity : AppCompatActivity() {
         trackList = findViewById(R.id.trackList)
         emptyText = findViewById(R.id.emptyText)
         btnSort = findViewById(R.id.btnSort)
+        nowPlayingBar = findViewById(R.id.nowPlayingBar)
+        nowPlayingText = findViewById(R.id.nowPlayingText)
+        nowPlayingCover = findViewById(R.id.nowPlayingCover)
         btnSort.text = "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
 
         findViewById<EditText>(R.id.searchField).addTextChangedListener(object : TextWatcher {
@@ -111,16 +117,44 @@ class LibraryActivity : AppCompatActivity() {
                 .show()
         }
 
-                trackList.setOnItemClickListener { _, _, position, _ ->
+        trackList.setOnItemClickListener { _, _, position, _ ->
             val uris = ArrayList(shown.map { it.uri })
-            setResult(RESULT_OK, Intent()
-                .putStringArrayListExtra("uris", uris)
-                .putExtra("index", position))
-            finish()
+            PlayerEngine.setQueue(uris, position)
+            PlayerEngine.playAt(position)
+            updateNowPlayingBar()
         }
 
+        nowPlayingBar.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
 
         ensurePermission()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PlayerEngine.onUpdated = { runOnUiThread { updateNowPlayingBar() } }
+        updateNowPlayingBar()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        PlayerEngine.onUpdated = null
+    }
+
+    private fun updateNowPlayingBar() {
+        if (PlayerEngine.isPrepared && PlayerEngine.title.isNotEmpty()) {
+            nowPlayingText.text = PlayerEngine.title
+            val art = PlayerEngine.cover
+            if (art != null) {
+                nowPlayingCover.setImageBitmap(art)
+            } else {
+                nowPlayingCover.setImageDrawable(null)
+            }
+            nowPlayingBar.visibility = View.VISIBLE
+        } else {
+            nowPlayingBar.visibility = View.GONE
+        }
     }
 
     private fun playCount(uri: String): Int = prefs.getInt("play_$uri", 0)
