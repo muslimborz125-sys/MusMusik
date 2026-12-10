@@ -13,7 +13,7 @@
         android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".LibraryActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -21,7 +21,9 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".LibraryActivity" />
+        <activity
+            android:name=".MainActivity"
+            android:exported="false" />
 
         <service
             android:name=".PlaybackService"
