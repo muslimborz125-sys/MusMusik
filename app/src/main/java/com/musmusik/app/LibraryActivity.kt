@@ -82,6 +82,14 @@ class LibraryActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_library)
+                PlayerEngine.init(this)
+                        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+            requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+
 
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
         sortMode = prefs.getInt("sort_mode", 0)
