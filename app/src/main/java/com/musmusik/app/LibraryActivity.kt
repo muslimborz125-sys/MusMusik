@@ -21,7 +21,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ListView
-import android.widget.SectionIndexer
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,11 +40,17 @@ class LibraryActivity : AppCompatActivity() {
         val size: Long,
         val year: Int,
         val dateAdded: Long,
-        val dateModified: Long
+        val dateModified: Long,
+        val trackNo: Int
     )
 
+    private sealed class Row {
+        data class Header(val label: String) : Row()
+        data class TrackRow(val track: Track) : Row()
+    }
+
     private val tracks = mutableListOf<Track>()
-    private val shown = mutableListOf<Track>()
+    private val shown = mutableListOf<Row>()
     private val coverCache = HashMap<Long, Bitmap?>()
     private var query = ""
     private var sortMode = 0
@@ -130,9 +135,18 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         trackList.setOnItemClickListener { _, _, position, _ ->
-            val uris = ArrayList(shown.map { it.uri })
-            PlayerEngine.setQueue(uris, position)
-            PlayerEngine.playAt(position)
+            val track = (shown.getOrNull(position) as? Row.TrackRow)?.track
+                ?: return@setOnItemClickListener
+            var index = 0
+            for (i in 0 until position) {
+                if (shown[i] is Row.TrackRow) index++
+            }
+            val uris = ArrayList<String>()
+            for (r in shown) {
+                if (r is Row.TrackRow) uris.add(r.track.uri)
+            }
+            PlayerEngine.setQueue(uris, index)
+            PlayerEngine.playAt(index)
             updateNowPlayingBar()
         }
 
@@ -194,14 +208,15 @@ class LibraryActivity : AppCompatActivity() {
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.DATE_MODIFIED
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.TRACK
         )
         contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
             "${MediaStore.Audio.Media.IS_MUSIC} != 0",
             null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            null
         )?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
@@ -220,7 +235,8 @@ class LibraryActivity : AppCompatActivity() {
                         size = c.getLong(6),
                         year = c.getInt(7),
                         dateAdded = c.getLong(8),
-                        dateModified = c.getLong(9)
+                        dateModified = c.getLong(9),
+                        trackNo = c.getInt(10)
                     )
                 )
             }
@@ -228,38 +244,112 @@ class LibraryActivity : AppCompatActivity() {
         rebuildList()
     }
 
+    private fun headerFor(t: Track): String = when (sortMode) {
+        0 -> letterOf(t.title)
+        1 -> letterOf(t.artist)
+        2 -> t.album
+        3 -> if (t.year > 0) t.year.toString() else "Год неизвестен"
+        4 -> sizeBucket(t.size)
+        5 -> durationBucket(t.duration)
+        6 -> daysBucket(t.dateAdded)
+        7 -> daysBucket(t.dateModified)
+        else -> playsBucket(playCount(t.uri))
+    }
+
+    private fun sizeBucket(bytes: Long): String {
+        val mb = bytes / (1024 * 1024)
+        return when {
+            mb < 1 -> "меньше 1 МБ"
+            mb < 5 -> "1–5 МБ"
+            mb < 10 -> "5–10 МБ"
+            mb < 20 -> "10–20 МБ"
+            mb < 50 -> "20–50 МБ"
+            else -> "50+ МБ"
+        }
+    }
+
+    private fun durationBucket(ms: Long): String {
+        val m = ms / 60000
+        return if (m < 1) "меньше минуты" else "$m мин"
+    }
+
+    private fun daysBucket(epochSeconds: Long): String {
+        if (epochSeconds <= 0) return "давно"
+        val days = (System.currentTimeMillis() / 1000 - epochSeconds) / 86400
+        return when {
+            days <= 0 -> "сегодня"
+            days == 1L -> "вчера"
+            days <= 6 -> "$days дн. назад"
+            days <= 30 -> "до месяца назад"
+            else -> "давно"
+        }
+    }
+
+    private fun playsBucket(count: Int): String = when {
+        count == 0 -> "не слушали"
+        count <= 2 -> "1–2 раза"
+        count <= 5 -> "3–5 раз"
+        count <= 10 -> "6–10 раз"
+        else -> "10+ раз"
+    }
+
+    private fun letterOf(s: String): String {
+        val c = s.trim().firstOrNull()?.uppercase() ?: return "#"
+        return if (c[0].isLetter()) c else "#"
+    }
+
     private fun rebuildList() {
         shown.clear()
         val q = query.trim().lowercase()
-        for (t in tracks) {
-            if (q.isEmpty() ||
+        val filtered = tracks.filter { t ->
+            q.isEmpty() ||
                 t.title.lowercase().contains(q) ||
                 t.artist.lowercase().contains(q)
-            ) shown.add(t)
         }
 
         val byTitle = compareBy<Track> { it.title.lowercase() }
         val byArtist = compareBy<Track> { it.artist.lowercase() }
+            .thenBy { it.title.lowercase() }
         val byAlbum = compareBy<Track> { it.album.lowercase() }
-        val byYear = compareBy<Track> { it.year }
-        val bySize = compareBy<Track> { it.size }
-        val byDuration = compareBy<Track> { it.duration }
-        val byAdded = compareBy<Track> { it.dateAdded }
-        val byModified = compareBy<Track> { it.dateModified }
-        val byPlays = compareBy<Track> { playCount(it.uri) }
+            .thenBy { it.trackNo }
+            .thenBy { it.title.lowercase() }
+        val bySize = compareBy<Track> { it.size }.thenBy { it.title.lowercase() }
+        val byDuration = compareBy<Track> { it.duration }.thenBy { it.title.lowercase() }
+        val byAdded = compareBy<Track> { it.dateAdded }.thenBy { it.title.lowercase() }
+        val byModified = compareBy<Track> { it.dateModified }.thenBy { it.title.lowercase() }
+        val byPlays = compareBy<Track> { playCount(it.uri) }.thenBy { it.title.lowercase() }
 
-        val comparator = when (sortMode) {
-            0 -> byTitle
-            1 -> byArtist
-            2 -> byAlbum
-            3 -> byYear
-            4 -> bySize
-            5 -> byDuration
-            6 -> byAdded
-            7 -> byModified
-            else -> byPlays
+        val sorted: List<Track> = if (sortMode == 3) {
+            // Год: треки без года всегда в конец, известные — по возрастанию/убыванию
+            val cmp = if (sortReverse)
+                compareBy<Track>({ it.year <= 0 }, { -it.year })
+            else
+                compareBy<Track>({ it.year <= 0 }, { it.year })
+            filtered.sortedWith(cmp)
+        } else {
+            val comparator = when (sortMode) {
+                0 -> byTitle
+                1 -> byArtist
+                2 -> byAlbum
+                4 -> bySize
+                5 -> byDuration
+                6 -> byAdded
+                7 -> byModified
+                else -> byPlays
+            }
+            if (sortReverse) filtered.sortedWith(comparator.reversed())
+            else filtered.sortedWith(comparator)
         }
-        if (sortReverse) shown.sortWith(comparator.reversed()) else shown.sortWith(comparator)
+
+        var lastLabel: String? = null
+        for (t in sorted) {
+            val label = headerFor(t)
+            if (label != lastLabel) {
+                shown.add(Row.Header(label))
+                lastLabel = label
+            }
+            shown.add(Row.TrackRow(t))
+        }
 
         if (shown.isEmpty()) {
             emptyText.visibility = View.VISIBLE
@@ -272,68 +362,31 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         val inflater = LayoutInflater.from(this)
-        val adapter = object : ArrayAdapter<Track>(
+        val adapter = object : ArrayAdapter<Row>(
             this,
             R.layout.item_track,
             shown
-        ), SectionIndexer {
+        ) {
+            override fun getCount(): Int = shown.size
+            override fun getItem(position: Int): Row = shown[position]
 
-            private var sections = emptyArray<String>()
-            private var sectionPositions = IntArray(0)
-
-            fun computeSections() {
-                val map = LinkedHashMap<String, Int>()
-                for (i in shown.indices) {
-                    val label = sectionLabel(shown[i])
-                    if (!map.containsKey(label)) map[label] = i
-                }
-                sections = map.keys.toTypedArray()
-                sectionPositions = map.values.toIntArray()
-            }
-
-            private fun sectionLabel(t: Track): String = when (sortMode) {
-                0 -> letterOf(t.title)
-                1 -> letterOf(t.artist)
-                2 -> letterOf(t.album)
-                3 -> if (t.year > 0) t.year.toString() else "?"
-                4 -> "${t.size / (1024 * 1024)} МБ"
-                5 -> formatDuration(t.duration)
-                6 -> daysAgo(t.dateAdded)
-                7 -> daysAgo(t.dateModified)
-                else -> playCount(t.uri).toString()
-            }
-
-            private fun letterOf(s: String): String {
-                val c = s.trim().firstOrNull()?.uppercase() ?: return "#"
-                return if (c[0].isLetter()) c else "#"
-            }
-
-            private fun daysAgo(epochSeconds: Long): String {
-                if (epochSeconds <= 0) return "?"
-                val days = (System.currentTimeMillis() / 1000 - epochSeconds) / 86400
-                return when {
-                    days <= 0 -> "сегодня"
-                    else -> "$days дн. назад"
-                }
-            }
-
-            override fun getSections(): Array<out Any?> = sections
-
-            override fun getPositionForSection(sectionIndex: Int): Int =
-                sectionPositions.getOrElse(sectionIndex) { 0 }
-
-            override fun getSectionForPosition(position: Int): Int {
-                var result = 0
-                for (i in sectionPositions.indices) {
-                    if (sectionPositions[i] <= position) result = i else break
-                }
-                return result
-            }
+            override fun getViewTypeCount(): Int = 2
+            override fun getItemViewType(position: Int): Int =
+                if (shown[position] is Row.Header) 0 else 1
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = convertView
-                    ?: inflater.inflate(R.layout.item_track, parent, false)
-                val t = shown[position]
+                val row = shown[position]
+                if (row is Row.Header) {
+                    val v = (convertView?.takeIf { it.tag == "header" }
+                        ?: inflater.inflate(R.layout.item_header, parent, false))
+                    v.tag = "header"
+                    v.findViewById<TextView>(R.id.headerText).text = row.label
+                    return v
+                }
+                val t = (row as Row.TrackRow).track
+                val v = (convertView?.takeIf { it.tag == "track" }
+                    ?: inflater.inflate(R.layout.item_track, parent, false))
+                v.tag = "track"
                 v.findViewById<TextView>(R.id.text1).text = t.title
                 val count = playCount(t.uri)
                 val plays = if (count > 0) " · слушали: $count" else ""
@@ -349,7 +402,6 @@ class LibraryActivity : AppCompatActivity() {
                 return v
             }
         }
-        adapter.computeSections()
         trackList.adapter = adapter
     }
 
