@@ -21,9 +21,9 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".MainActivity"
-            android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="false" />
+        <activity android:name=".PlaylistActivity" android:exported="false" />
+        <activity android:name=".PlaylistDetailActivity" android:exported="false" />
 
         <service
             android:name=".PlaybackService"
