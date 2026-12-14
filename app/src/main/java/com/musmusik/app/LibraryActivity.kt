@@ -55,6 +55,8 @@ class LibraryActivity : AppCompatActivity() {
     private var query = ""
     private var sortMode = 0
     private var sortReverse = false
+    private var onlyFav = false
+    private var addToPlaylist: String? = null
 
     private val sortNames = arrayOf(
         "НАЗВАНИЕ", "ИСПОЛНИТЕЛЬ", "АЛЬБОМ", "ГОД", "РАЗМЕР",
@@ -64,6 +66,7 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var trackList: ListView
     private lateinit var emptyText: TextView
     private lateinit var btnSort: Button
+    private lateinit var btnFav: Button
     private lateinit var nowPlayingBar: View
     private lateinit var nowPlayingText: TextView
     private lateinit var nowPlayingCover: ImageView
@@ -99,13 +102,56 @@ class LibraryActivity : AppCompatActivity() {
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
         sortMode = prefs.getInt("sort_mode", 0)
         sortReverse = prefs.getBoolean("sort_reverse", false)
+        addToPlaylist = intent.getStringExtra("add_to_playlist")
+
         trackList = findViewById(R.id.trackList)
         emptyText = findViewById(R.id.emptyText)
         btnSort = findViewById(R.id.btnSort)
+        btnFav = findViewById(R.id.btnFav)
         nowPlayingBar = findViewById(R.id.nowPlayingBar)
         nowPlayingText = findViewById(R.id.nowPlayingText)
         nowPlayingCover = findViewById(R.id.nowPlayingCover)
-        btnSort.text = "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
+
+        findViewById<Button>(R.id.btnPlaylists).setOnClickListener {
+            startActivity(Intent(this, PlaylistActivity::class.java))
+        }
+
+        btnFav.setOnClickListener {
+            onlyFav = !onlyFav
+            updateFavButton()
+            rebuildList()
+        }
+        updateFavButton()
+
+        if (addToPlaylist != null) {
+            btnSort.text = "ГОТОВО"
+            btnSort.setOnClickListener { finish() }
+            Toast.makeText(
+                this,
+                "Тапай треки — добавятся в «$addToPlaylist»",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            btnSort.text = "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
+            btnSort.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("Сортировка")
+                    .setItems(sortNames) { _, which ->
+                        if (which == sortMode) {
+                            sortReverse = !sortReverse
+                        } else {
+                            sortMode = which
+                            sortReverse = false
+                        }
+                        prefs.edit().putInt("sort_mode", sortMode)
+                            .putBoolean("sort_reverse", sortReverse).apply()
+                        btnSort.text =
+                            "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
+                        rebuildList()
+                    }
+                    .show()
+            }
+        }
 
         findViewById<EditText>(R.id.searchField).addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -116,38 +162,37 @@ class LibraryActivity : AppCompatActivity() {
             }
         })
 
-        btnSort.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle("Сортировка")
-                .setItems(sortNames) { _, which ->
-                    if (which == sortMode) {
-                        sortReverse = !sortReverse
-                    } else {
-                        sortMode = which
-                        sortReverse = false
-                    }
-                    prefs.edit().putInt("sort_mode", sortMode)
-                        .putBoolean("sort_reverse", sortReverse).apply()
-                    btnSort.text = "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
-                    rebuildList()
-                }
-                .show()
-        }
-
         trackList.setOnItemClickListener { _, _, position, _ ->
             val track = (shown.getOrNull(position) as? Row.TrackRow)?.track
                 ?: return@setOnItemClickListener
-            var index = 0
-            for (i in 0 until position) {
-                if (shown[i] is Row.TrackRow) index++
+            val target = addToPlaylist
+            if (target != null) {
+                val added = PlaylistStore.addTrack(this, target, track.uri)
+                Toast.makeText(
+                    this,
+                    if (added) "Добавлено в «$target»" else "Уже в «$target»",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                val uris = ArrayList<String>()
+                for (r in shown) {
+                    if (r is Row.TrackRow) uris.add(r.track.uri)
+                }
+                var index = 0
+                for (i in 0 until position) {
+                    if (shown[i] is Row.TrackRow) index++
+                }
+                PlayerEngine.setQueue(uris, index)
+                PlayerEngine.playAt(index)
+                updateNowPlayingBar()
             }
-            val uris = ArrayList<String>()
-            for (r in shown) {
-                if (r is Row.TrackRow) uris.add(r.track.uri)
-            }
-            PlayerEngine.setQueue(uris, index)
-            PlayerEngine.playAt(index)
-            updateNowPlayingBar()
+        }
+
+        trackList.setOnItemLongClickListener { _, _, position, _ ->
+            val track = (shown.getOrNull(position) as? Row.TrackRow)?.track
+                ?: return@setOnItemLongClickListener false
+            showTrackMenu(track)
+            true
         }
 
         nowPlayingBar.setOnClickListener {
@@ -166,6 +211,75 @@ class LibraryActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         PlayerEngine.onUpdated = null
+    }
+
+    private fun updateFavButton() {
+        btnFav.text = if (onlyFav) "ИЗБРАННОЕ: ВКЛ" else "ИЗБРАННОЕ: ВЫКЛ"
+    }
+
+    private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
+
+    private fun showTrackMenu(track: Track) {
+        val fav = isFav(track.uri)
+        val options = arrayOf(
+            if (fav) "Убрать из избранного" else "Добавить в избранное",
+            "Добавить в плейлист…"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(track.title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        prefs.edit().putBoolean("fav_${track.uri}", !fav).apply()
+                        if (onlyFav && fav) {
+                            rebuildList()
+                        } else {
+                            trackList.invalidateViews()
+                        }
+                    }
+                    1 -> showAddToPlaylistDialog(track)
+                }
+            }
+            .show()
+    }
+
+    private fun showAddToPlaylistDialog(track: Track) {
+        val names = PlaylistStore.names(this).toTypedArray()
+        val items = mutableListOf("＋ Новый плейлист")
+        items.addAll(names)
+        AlertDialog.Builder(this)
+            .setTitle("Добавить в плейлист")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    askNewPlaylistName { name ->
+                        PlaylistStore.create(this, name)
+                        PlaylistStore.addTrack(this, name, track.uri)
+                        Toast.makeText(this, "Добавлено в «$name»", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    val name = names[which - 1]
+                    val added = PlaylistStore.addTrack(this, name, track.uri)
+                    Toast.makeText(
+                        this,
+                        if (added) "Добавлено в «$name»" else "Уже в «$name»",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .show()
+    }
+
+    private fun askNewPlaylistName(onCreated: (String) -> Unit) {
+        val input = EditText(this)
+        AlertDialog.Builder(this)
+            .setTitle("Название плейлиста")
+            .setView(input)
+            .setPositiveButton("Создать") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) onCreated(name)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun updateNowPlayingBar() {
@@ -302,9 +416,10 @@ class LibraryActivity : AppCompatActivity() {
         shown.clear()
         val q = query.trim().lowercase()
         val filtered = tracks.filter { t ->
-            q.isEmpty() ||
+            val okQuery = q.isEmpty() ||
                 t.title.lowercase().contains(q) ||
                 t.artist.lowercase().contains(q)
+            okQuery && (!onlyFav || isFav(t.uri))
         }
 
         val byTitle = compareBy<Track> { it.title.lowercase() }
@@ -320,7 +435,6 @@ class LibraryActivity : AppCompatActivity() {
         val byPlays = compareBy<Track> { playCount(it.uri) }.thenBy { it.title.lowercase() }
 
         val sorted: List<Track> = if (sortMode == 3) {
-            // Год: треки без года всегда в конец, известные — по возрастанию/убыванию
             val cmp = if (sortReverse)
                 compareBy<Track>({ it.year <= 0 }, { -it.year })
             else
@@ -353,8 +467,11 @@ class LibraryActivity : AppCompatActivity() {
 
         if (shown.isEmpty()) {
             emptyText.visibility = View.VISIBLE
-            emptyText.text =
-                if (q.isEmpty()) "Музыка не найдена" else "Ничего не найдено по запросу"
+            emptyText.text = when {
+                q.isNotEmpty() -> "Ничего не найдено по запросу"
+                onlyFav -> "В избранном пока пусто — тапни сердечко у трека"
+                else -> "Музыка не найдена"
+            }
             trackList.visibility = View.GONE
         } else {
             emptyText.visibility = View.GONE
@@ -398,6 +515,17 @@ class LibraryActivity : AppCompatActivity() {
                     art.setImageBitmap(cover)
                 } else {
                     art.setImageDrawable(null)
+                }
+                val fav = v.findViewById<ImageView>(R.id.favIcon)
+                fav.setImageResource(if (isFav(t.uri)) R.drawable.heart_filled else R.drawable.heart_empty)
+                fav.setOnClickListener {
+                    val now = !isFav(t.uri)
+                    prefs.edit().putBoolean("fav_${t.uri}", now).apply()
+                    if (onlyFav && !now) {
+                        rebuildList()
+                    } else {
+                        trackList.invalidateViews()
+                    }
                 }
                 return v
             }
