@@ -249,7 +249,10 @@ class LibraryActivity : AppCompatActivity() {
             updateNowPlayingBar()
         }
 
-        nowPlayingBar.setOnClickListener {
+        nowPlayingText.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        nowPlayingCover.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))
         }
 
@@ -317,7 +320,8 @@ class LibraryActivity : AppCompatActivity() {
             "Поделиться",
             "Поиск на YouTube",
             "Подробнее",
-            "Выбрать…"
+            "Выбрать…",
+            "Отмена"
         )
         AlertDialog.Builder(this)
             .setTitle(track.title)
