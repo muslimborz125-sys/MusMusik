@@ -24,6 +24,7 @@
         <activity android:name=".MainActivity" android:exported="false" />
         <activity android:name=".PlaylistActivity" android:exported="false" />
         <activity android:name=".PlaylistDetailActivity" android:exported="false" />
+        <activity android:name=".QueueActivity" />
 
         <service
             android:name=".PlaybackService"
