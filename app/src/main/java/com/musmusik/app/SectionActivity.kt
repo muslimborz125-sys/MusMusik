@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.LayoutInflater
@@ -18,10 +19,11 @@ import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.net.URLEncoder
-import java.util.Collections
 
 class SectionActivity : AppCompatActivity() {
 
@@ -44,12 +46,28 @@ class SectionActivity : AppCompatActivity() {
     private var playlistName = ""
     private lateinit var prefs: SharedPreferences
 
+    private var selectionMode = false
+    private val selectedUris = HashSet<String>()
+
     private lateinit var trackList: ListView
     private lateinit var emptyText: TextView
+    private lateinit var selBar: View
+    private lateinit var selCount: TextView
     private lateinit var nowPlayingBar: View
     private lateinit var nowPlayingText: TextView
     private lateinit var nowPlayingCover: ImageView
     private lateinit var barPlay: ImageButton
+
+    private val deleteLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            exitSelection()
+            loadContent()
+            fillHeader()
+            buildList()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +85,8 @@ class SectionActivity : AppCompatActivity() {
 
         trackList = findViewById(R.id.sectionList)
         emptyText = findViewById(R.id.sectionEmpty)
+        selBar = findViewById(R.id.selBar)
+        selCount = findViewById(R.id.selCount)
         nowPlayingBar = findViewById(R.id.nowPlayingBar)
         nowPlayingText = findViewById(R.id.nowPlayingText)
         nowPlayingCover = findViewById(R.id.nowPlayingCover)
@@ -97,7 +117,7 @@ class SectionActivity : AppCompatActivity() {
             val avail = entries.filter { it.available }
             if (avail.isEmpty()) return@setOnClickListener
             val list = ArrayList(avail.map { it.uri })
-            Collections.shuffle(list)
+            java.util.Collections.shuffle(list)
             PlayerEngine.setQueue(list, 0)
             PlayerEngine.playAt(0)
             markPlayed(list[0])
@@ -107,19 +127,59 @@ class SectionActivity : AppCompatActivity() {
         trackList.setOnItemClickListener { _, _, position, _ ->
             val e = entries.getOrNull(position) ?: return@setOnItemClickListener
             if (!e.available) return@setOnItemClickListener
-            val avail = entries.filter { it.available }
-            val uris = ArrayList(avail.map { it.uri })
-            val index = uris.indexOf(e.uri)
-            PlayerEngine.setQueue(uris, index)
-            PlayerEngine.playAt(index)
-            markPlayed(e.uri)
-            updateNowPlayingBar()
+            if (selectionMode) {
+                toggleSelect(e)
+            } else {
+                val avail = entries.filter { it.available }
+                val uris = ArrayList(avail.map { it.uri })
+                val index = uris.indexOf(e.uri)
+                PlayerEngine.setQueue(uris, index)
+                PlayerEngine.playAt(index)
+                markPlayed(e.uri)
+                updateNowPlayingBar()
+            }
         }
 
         trackList.setOnItemLongClickListener { _, _, position, _ ->
             val e = entries.getOrNull(position) ?: return@setOnItemLongClickListener false
-            if (e.available) showTrackMenu(e)
+            if (e.available && !selectionMode) showTrackMenu(e)
             true
+        }
+
+        findViewById<Button>(R.id.btnSelClose).setOnClickListener { exitSelection() }
+        findViewById<Button>(R.id.btnSelAll).setOnClickListener {
+            for (e in entries) {
+                if (e.available) selectedUris.add(e.uri)
+            }
+            updateSelBar()
+            trackList.invalidateViews()
+        }
+        findViewById<Button>(R.id.btnSelFav).setOnClickListener {
+            if (selectedUris.isEmpty()) return@setOnClickListener
+            for (uri in selectedUris) {
+                prefs.edit().putBoolean("fav_$uri", true).apply()
+            }
+            Toast.makeText(this, "Добавлено в избранное: ${selectedUris.size}", Toast.LENGTH_SHORT).show()
+            trackList.invalidateViews()
+        }
+        findViewById<Button>(R.id.btnSelPl).setOnClickListener {
+            if (selectedUris.isEmpty()) return@setOnClickListener
+            showAddToPlaylistDialogFor(selectedUris.toList())
+        }
+        findViewById<Button>(R.id.btnSelHide).setOnClickListener {
+            if (selectedUris.isEmpty()) return@setOnClickListener
+            for (uri in selectedUris) {
+                prefs.edit().putBoolean("hidden_$uri", true).apply()
+            }
+            Toast.makeText(this, "Скрыто: ${selectedUris.size}", Toast.LENGTH_SHORT).show()
+            exitSelection()
+            loadContent()
+            fillHeader()
+            buildList()
+        }
+        findViewById<Button>(R.id.btnSelDel).setOnClickListener {
+            if (selectedUris.isEmpty()) return@setOnClickListener
+            confirmDelete(selectedUris.toList())
         }
 
         findViewById<ImageButton>(R.id.barPrev).setOnClickListener {
@@ -165,6 +225,10 @@ class SectionActivity : AppCompatActivity() {
         prefs.edit().putLong("lastplay_$uri", System.currentTimeMillis()).apply()
     }
 
+    private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
+
+    private fun isHidden(uri: String): Boolean = prefs.getBoolean("hidden_$uri", false)
+
     private fun updateNowPlayingBar() {
         if (PlayerEngine.isPrepared && PlayerEngine.title.isNotEmpty()) {
             nowPlayingText.text = PlayerEngine.title
@@ -183,7 +247,72 @@ class SectionActivity : AppCompatActivity() {
         }
     }
 
-    private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
+    private fun enterSelection(first: Entry) {
+        selectionMode = true
+        selectedUris.clear()
+        selectedUris.add(first.uri)
+        selBar.visibility = View.VISIBLE
+        updateSelBar()
+        trackList.invalidateViews()
+    }
+
+    private fun exitSelection() {
+        selectionMode = false
+        selectedUris.clear()
+        selBar.visibility = View.GONE
+        trackList.invalidateViews()
+    }
+
+    private fun toggleSelect(e: Entry) {
+        if (!selectedUris.add(e.uri)) selectedUris.remove(e.uri)
+        updateSelBar()
+        trackList.invalidateViews()
+    }
+
+    private fun updateSelBar() {
+        selCount.text = "Выбрано: ${selectedUris.size}"
+    }
+
+    private fun confirmDelete(uris: List<String>) {
+        val mediaUris = uris.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val pi = MediaStore.createDeleteRequest(contentResolver, mediaUris)
+                deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                return
+            } catch (e: Exception) {
+                hideAfterDelete(mediaUris)
+                return
+            }
+        }
+        var ok = 0
+        for (u in mediaUris) {
+            try {
+                if (contentResolver.delete(u, null, null) > 0) ok++
+            } catch (e: Exception) {
+            }
+        }
+        if (ok > 0) {
+            Toast.makeText(this, "Удалено: $ok", Toast.LENGTH_SHORT).show()
+            exitSelection()
+            loadContent()
+            fillHeader()
+            buildList()
+        } else {
+            hideAfterDelete(mediaUris)
+        }
+    }
+
+    private fun hideAfterDelete(uris: List<Uri>) {
+        for (u in uris) {
+            prefs.edit().putBoolean("hidden_$u", true).apply()
+        }
+        Toast.makeText(this, "Файлы скрыты (система не разрешила удаление)", Toast.LENGTH_LONG).show()
+        exitSelection()
+        loadContent()
+        fillHeader()
+        buildList()
+    }
 
     private fun showTrackMenu(e: Entry) {
         val fav = isFav(e.uri)
@@ -192,9 +321,11 @@ class SectionActivity : AppCompatActivity() {
         list.add(if (fav) "Убрать из избранного" else "Добавить в избранное")
         list.add("Воспроизвести далее")
         list.add("В конец очереди")
+        list.add("Добавить в плейлист…")
         list.add("Поделиться")
         list.add("Поиск на YouTube")
         list.add("Подробнее")
+        list.add("Выбрать…")
         list.add("Отмена")
         val options = list.toTypedArray()
         val offset = if (type == "playlist") 1 else 0
@@ -232,14 +363,15 @@ class SectionActivity : AppCompatActivity() {
                             Toast.makeText(this, "Добавлено в конец очереди", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    3 -> {
+                    3 -> showAddToPlaylistDialogFor(listOf(e.uri))
+                    4 -> {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, "${e.artist} — ${e.title}")
                         }
                         startActivity(Intent.createChooser(send, "Поделиться"))
                     }
-                    4 -> {
+                    5 -> {
                         val q = URLEncoder.encode("${e.artist} ${e.title}", "UTF-8")
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")))
@@ -247,7 +379,7 @@ class SectionActivity : AppCompatActivity() {
                             Toast.makeText(this, "Нет браузера", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    5 -> {
+                    6 -> {
                         val sizeMb = e.size / (1024 * 1024)
                         AlertDialog.Builder(this)
                             .setTitle(e.title)
@@ -262,6 +394,41 @@ class SectionActivity : AppCompatActivity() {
                             .setPositiveButton("Ок", null)
                             .show()
                     }
+                    7 -> enterSelection(e)
+                }
+            }
+            .show()
+    }
+
+    private fun showAddToPlaylistDialogFor(uris: List<String>) {
+        val names = PlaylistStore.names(this).toTypedArray()
+        val items = mutableListOf("＋ Новый плейлист")
+        items.addAll(names)
+        AlertDialog.Builder(this)
+            .setTitle("Добавить в плейлист (${uris.size})")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    val input = android.widget.EditText(this)
+                    AlertDialog.Builder(this)
+                        .setTitle("Название плейлиста")
+                        .setView(input)
+                        .setPositiveButton("Создать") { _, _ ->
+                            val name = input.text.toString().trim()
+                            if (name.isNotEmpty()) {
+                                PlaylistStore.create(this, name)
+                                for (u in uris) PlaylistStore.addTrack(this, name, u)
+                                Toast.makeText(this, "Добавлено в «$name»", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .setNegativeButton("Отмена", null)
+                        .show()
+                } else {
+                    val name = names[which - 1]
+                    var added = 0
+                    for (u in uris) {
+                        if (PlaylistStore.addTrack(this, name, u)) added++
+                    }
+                    Toast.makeText(this, "Добавлено в «$name»: $added", Toast.LENGTH_SHORT).show()
                 }
             }
             .show()
@@ -310,6 +477,7 @@ class SectionActivity : AppCompatActivity() {
         if (type == "playlist") {
             val uris = PlaylistStore.tracks(this, playlistName)
             for (u in uris) {
+                if (isHidden(u)) continue
                 val row = byUri[u]
                 if (row != null) {
                     entries.add(
@@ -334,6 +502,7 @@ class SectionActivity : AppCompatActivity() {
             val wanted = HashSet(intent.getStringArrayListExtra("uris") ?: ArrayList())
             for ((u, row) in byUri) {
                 if (!wanted.contains(u)) continue
+                if (isHidden(u)) continue
                 entries.add(
                     Entry(
                         uri = u,
@@ -390,7 +559,8 @@ class SectionActivity : AppCompatActivity() {
             "album" -> entries.sortedWith(
                 compareBy<Entry> { it.trackNo }.thenBy { it.title.lowercase() }
             )
-            "playlist" -> entries
+            "playlist" -> entries.toList()
+            "smart" -> entries.toList()
             else -> entries.sortedWith(
                 compareBy<Entry> { if (isRu(it.title)) 1 else 0 }
                     .thenBy { if (startsWithDigit(it.title)) 0 else 1 }
@@ -436,7 +606,17 @@ class SectionActivity : AppCompatActivity() {
                 } else {
                     art.setImageResource(R.drawable.ic_music_note)
                 }
-                v.findViewById<ImageView>(R.id.selCheck).visibility = View.GONE
+                val check = v.findViewById<ImageView>(R.id.selCheck)
+                if (selectionMode) {
+                    check.visibility = View.VISIBLE
+                    if (selectedUris.contains(e.uri)) {
+                        check.setImageResource(R.drawable.ic_check_circle)
+                    } else {
+                        check.setImageResource(R.drawable.ic_circle_outline)
+                    }
+                } else {
+                    check.visibility = View.GONE
+                }
                 v.findViewById<ImageView>(R.id.menuMore).setOnClickListener {
                     if (e.available) showTrackMenu(e)
                 }
