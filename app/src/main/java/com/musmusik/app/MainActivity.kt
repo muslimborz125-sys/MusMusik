@@ -11,10 +11,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
-import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -23,9 +24,18 @@ import androidx.core.content.ContextCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var trackName: TextView
+    private lateinit var artistText: TextView
     private lateinit var timeText: TextView
+    private lateinit var durationText: TextView
+    private lateinit var counterText: TextView
     private lateinit var seekBar: SeekBar
-    private lateinit var btnPause: Button
+    private lateinit var btnPlay: ImageButton
+    private lateinit var btnPrev: ImageButton
+    private lateinit var btnNext: ImageButton
+    private lateinit var btnStop: ImageButton
+    private lateinit var btnShuffle: ImageButton
+    private lateinit var btnRepeat: ImageButton
+    private lateinit var btnHeart: ImageButton
     private lateinit var coverImage: ImageView
     private lateinit var lastTrackBar: View
     private lateinit var lastTrackName: TextView
@@ -33,6 +43,7 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var wasPlaying = false
+    private var shownFav = false
 
     private val updater = object : Runnable {
         override fun run() {
@@ -42,11 +53,12 @@ class MainActivity : AppCompatActivity() {
                 if (duration > 0) {
                     seekBar.max = duration
                     if (!seekBar.isPressed) seekBar.progress = position
-                    timeText.text = "${formatTime(position)} / ${formatTime(duration)}"
+                    timeText.text = formatTime(position)
+                    durationText.text = formatTime(duration)
                 }
                 val playing = PlayerEngine.isPlaying()
                 if (playing != wasPlaying) {
-                    btnPause.text = if (playing) "Пауза" else "Продолжить"
+                    btnPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
                     wasPlaying = playing
                 }
             }
@@ -83,22 +95,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private val pickMusic = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        uri?.let {
-            try {
-                contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (e: Exception) {}
-            PlayerEngine.setQueue(listOf(it.toString()), 0)
-            PlayerEngine.play(it, 0)
-            refreshTrackInfo()
-        }
-    }
-
     private val requestNotif = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -119,22 +115,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         trackName = findViewById(R.id.trackName)
+        artistText = findViewById(R.id.artistText)
         timeText = findViewById(R.id.timeText)
+        durationText = findViewById(R.id.durationText)
+        counterText = findViewById(R.id.counterText)
         seekBar = findViewById(R.id.seekBar)
-        btnPause = findViewById(R.id.btnPause)
+        btnPlay = findViewById(R.id.btnPlay)
+        btnPrev = findViewById(R.id.btnPrev)
+        btnNext = findViewById(R.id.btnNext)
+        btnStop = findViewById(R.id.btnStop)
+        btnShuffle = findViewById(R.id.btnShuffle)
+        btnRepeat = findViewById(R.id.btnRepeat)
+        btnHeart = findViewById(R.id.btnHeart)
         coverImage = findViewById(R.id.coverImage)
         lastTrackBar = findViewById(R.id.lastTrackBar)
         lastTrackName = findViewById(R.id.lastTrackName)
 
-        findViewById<Button>(R.id.btnPick).setOnClickListener {
-            startActivity(Intent(this, LibraryActivity::class.java))
-        }
-        findViewById<Button>(R.id.btnPick).setOnLongClickListener {
-            pickMusic.launch(arrayOf("audio/*"))
-            true
-        }
-
-        btnPause.setOnClickListener {
+        btnPlay.setOnClickListener {
             if (PlayerEngine.isPrepared) {
                 if (PlayerEngine.isPlaying()) {
                     PlayerEngine.pause()
@@ -142,25 +139,86 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     PlayerEngine.resume()
                 }
+            } else {
+                val saved = prefs.getString("last_uri", null)
+                if (saved != null) {
+                    PlayerEngine.setQueue(listOf(saved), 0)
+                    PlayerEngine.play(Uri.parse(saved), prefs.getInt("last_pos", 0))
+                }
             }
         }
 
-        findViewById<Button>(R.id.btnPrev).setOnClickListener {
-            if (PlayerEngine.playPrev()) refreshTrackInfo()
+        btnPrev.setOnClickListener {
+            PlayerEngine.playPrev()
+            refreshTrackInfo()
         }
 
-        findViewById<Button>(R.id.btnNext).setOnClickListener {
-            if (PlayerEngine.playNext()) refreshTrackInfo()
+        btnNext.setOnClickListener {
+            PlayerEngine.playNext()
+            refreshTrackInfo()
         }
 
-        findViewById<Button>(R.id.btnStop).setOnClickListener {
+        btnStop.setOnClickListener {
+            if (PlayerEngine.isPrepared) savePosition(PlayerEngine.position())
             PlayerEngine.stop()
             trackName.text = "Трек не выбран"
-            timeText.text = "0:00 / 0:00"
+            artistText.text = ""
+            timeText.text = "0:00"
+            durationText.text = "0:00"
+            counterText.text = ""
             seekBar.progress = 0
-            btnPause.text = "Пауза"
+            btnPlay.setImageResource(R.drawable.ic_play)
             wasPlaying = false
             coverImage.visibility = View.GONE
+            updateHeart()
+            setupLastTrackBar()
+        }
+
+        btnShuffle.setOnClickListener {
+            PlayerEngine.toggleShuffle()
+            val on = PlayerEngine.isShuffled()
+            btnShuffle.alpha = if (on) 1f else 0.4f
+            Toast.makeText(
+                this,
+                if (on) "Перемешивание включено" else "Перемешивание выключено",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        btnRepeat.setOnClickListener {
+            when (PlayerEngine.cycleRepeat()) {
+                PlayerEngine.REPEAT_OFF -> {
+                    btnRepeat.setImageResource(R.drawable.ic_repeat)
+                    btnRepeat.alpha = 0.4f
+                    Toast.makeText(this, "Повтор выключен", Toast.LENGTH_SHORT).show()
+                }
+                PlayerEngine.REPEAT_QUEUE -> {
+                    btnRepeat.setImageResource(R.drawable.ic_repeat)
+                    btnRepeat.alpha = 1f
+                    Toast.makeText(this, "Повтор очереди включён", Toast.LENGTH_SHORT).show()
+                }
+                PlayerEngine.REPEAT_ONE -> {
+                    btnRepeat.setImageResource(R.drawable.ic_repeat_one)
+                    btnRepeat.alpha = 1f
+                    Toast.makeText(this, "Повтор трека включён", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        btnHeart.setOnClickListener {
+            val uri = PlayerEngine.currentUri() ?: return@setOnClickListener
+            val fav = isFav(uri)
+            prefs.edit().putBoolean("fav_$uri", !fav).apply()
+            updateHeart()
+            Toast.makeText(
+                this,
+                if (fav) "Убрано из избранного" else "Добавлено в избранное",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        findViewById<ImageButton>(R.id.btnQueue).setOnClickListener {
+            startActivity(Intent(this, QueueActivity::class.java))
         }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -173,7 +231,6 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        setupLastTrackBar()
         showCrashReportIfExists()
         handler.post(updater)
     }
@@ -191,23 +248,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupLastTrackBar() {
+        if (PlayerEngine.isPrepared) {
+            lastTrackBar.visibility = View.GONE
+            return
+        }
         val savedUri = prefs.getString("last_uri", null)
         if (savedUri != null && !prefs.getBoolean("last_dismissed", false)) {
             lastTrackName.text = prefs.getString("last_title", "Последний трек")
             lastTrackBar.visibility = View.VISIBLE
-        }
-        findViewById<Button>(R.id.btnLastPlay).setOnClickListener {
-            val saved = prefs.getString("last_uri", null)
-            if (saved != null) {
-                lastTrackBar.visibility = View.GONE
-                PlayerEngine.setQueue(listOf(saved), 0)
-                PlayerEngine.play(Uri.parse(saved), prefs.getInt("last_pos", 0))
-                refreshTrackInfo()
-            }
-        }
-        findViewById<Button>(R.id.btnLastClose).setOnClickListener {
+        } else {
             lastTrackBar.visibility = View.GONE
-            prefs.edit().putBoolean("last_dismissed", true).apply()
         }
     }
 
@@ -215,19 +265,58 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putInt("last_pos", pos).apply()
     }
 
+    private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
+
+    private fun updateHeart() {
+        val uri = PlayerEngine.currentUri() ?: run {
+            btnHeart.alpha = 0.4f
+            btnHeart.setImageResource(R.drawable.heart_empty)
+            shownFav = false
+            return
+        }
+        val fav = isFav(uri)
+        if (fav != shownFav) {
+            btnHeart.setImageResource(if (fav) R.drawable.heart_filled else R.drawable.heart_empty)
+            btnHeart.alpha = if (fav) 1f else 0.6f
+            shownFav = fav
+        }
+    }
+
     private fun refreshTrackInfo() {
         if (PlayerEngine.isPrepared) {
-            trackName.text = if (!PlayerEngine.artist.isNullOrBlank())
-                "${PlayerEngine.artist} — ${PlayerEngine.title}"
-            else
-                PlayerEngine.title
+            trackName.text = PlayerEngine.title
+            artistText.text = PlayerEngine.artist ?: ""
             PlayerEngine.cover?.let {
                 coverImage.setImageBitmap(it)
                 coverImage.visibility = View.VISIBLE
             } ?: run { coverImage.visibility = View.GONE }
             wasPlaying = PlayerEngine.isPlaying()
-            if (wasPlaying) btnPause.text = "Пауза"
+            btnPlay.setImageResource(if (wasPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            lastTrackBar.visibility = View.GONE
+            if (PlayerEngine.queueSize() > 0) {
+                counterText.text = "${PlayerEngine.queuePos + 1}/${PlayerEngine.queueSize()}"
+            } else {
+                counterText.text = ""
+            }
+            btnShuffle.alpha = if (PlayerEngine.isShuffled()) 1f else 0.4f
+            when (PlayerEngine.repeatMode()) {
+                PlayerEngine.REPEAT_OFF -> {
+                    btnRepeat.setImageResource(R.drawable.ic_repeat)
+                    btnRepeat.alpha = 0.4f
+                }
+                PlayerEngine.REPEAT_QUEUE -> {
+                    btnRepeat.setImageResource(R.drawable.ic_repeat)
+                    btnRepeat.alpha = 1f
+                }
+                PlayerEngine.REPEAT_ONE -> {
+                    btnRepeat.setImageResource(R.drawable.ic_repeat_one)
+                    btnRepeat.alpha = 1f
+                }
+            }
+        } else {
+            setupLastTrackBar()
         }
+        updateHeart()
     }
 
     override fun onDestroy() {
