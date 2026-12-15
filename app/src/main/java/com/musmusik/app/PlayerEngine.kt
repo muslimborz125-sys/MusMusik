@@ -81,8 +81,8 @@ object PlayerEngine {
             val curPos = queuePos
             val currentUri = queue.getOrNull(curPos)
             val currentTitle = queueTitles.getOrNull(curPos)
-            val othersU = queue.filterIndexed { i, _ -> i != curPos }
-            val othersT = queueTitles.filterIndexed { i, _ -> i != curPos }
+            val othersU = queue.filterIndexed { i, _ -> i != curPos }.toMutableList()
+            val othersT = queueTitles.filterIndexed { i, _ -> i != curPos }.toMutableList()
             othersU.shuffle()
             queue.clear()
             queueTitles.clear()
@@ -121,8 +121,8 @@ object PlayerEngine {
             val cur = queuePos
             val currentUri = queue[cur]
             val currentTitle = queueTitles.getOrNull(cur)
-            val othersU = queue.filterIndexed { i, _ -> i != cur }
-            val othersT = queueTitles.filterIndexed { i, _ -> i != cur }
+            val othersU = queue.filterIndexed { i, _ -> i != cur }.toMutableList()
+            val othersT = queueTitles.filterIndexed { i, _ -> i != cur }.toMutableList()
             othersU.shuffle()
             queue.clear()
             queueTitles.clear()
