@@ -86,4 +86,385 @@ class SectionActivity : AppCompatActivity() {
         fillHeader()
 
         findViewById<Button>(R.id.btnPlayAll).setOnClickListener {
-            val avail = entries.filter
+            val avail = entries.filter { it.available }
+            if (avail.isEmpty()) return@setOnClickListener
+            PlayerEngine.setQueue(ArrayList(avail.map { it.uri }), 0)
+            PlayerEngine.playAt(0)
+            markPlayed(avail[0].uri)
+            updateNowPlayingBar()
+        }
+        findViewById<Button>(R.id.btnShuffle).setOnClickListener {
+            val avail = entries.filter { it.available }
+            if (avail.isEmpty()) return@setOnClickListener
+            val list = ArrayList(avail.map { it.uri })
+            Collections.shuffle(list)
+            PlayerEngine.setQueue(list, 0)
+            PlayerEngine.playAt(0)
+            markPlayed(list[0])
+            updateNowPlayingBar()
+        }
+
+        trackList.setOnItemClickListener { _, _, position, _ ->
+            val e = entries.getOrNull(position) ?: return@setOnItemClickListener
+            if (!e.available) return@setOnItemClickListener
+            val avail = entries.filter { it.available }
+            val uris = ArrayList(avail.map { it.uri })
+            val index = uris.indexOf(e.uri)
+            PlayerEngine.setQueue(uris, index)
+            PlayerEngine.playAt(index)
+            markPlayed(e.uri)
+            updateNowPlayingBar()
+        }
+
+        trackList.setOnItemLongClickListener { _, _, position, _ ->
+            val e = entries.getOrNull(position) ?: return@setOnItemLongClickListener false
+            if (e.available) showTrackMenu(e)
+            true
+        }
+
+        findViewById<ImageButton>(R.id.barPrev).setOnClickListener {
+            PlayerEngine.playPrev()
+            updateNowPlayingBar()
+        }
+        barPlay.setOnClickListener {
+            if (PlayerEngine.isPrepared) {
+                if (PlayerEngine.isPlaying()) PlayerEngine.pause() else PlayerEngine.resume()
+            }
+        }
+        findViewById<ImageButton>(R.id.barNext).setOnClickListener {
+            PlayerEngine.playNext()
+            updateNowPlayingBar()
+        }
+        nowPlayingText.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        nowPlayingCover.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+
+        buildList()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PlayerEngine.onUpdated = { runOnUiThread { updateNowPlayingBar() } }
+        updateNowPlayingBar()
+        if (type == "playlist") {
+            loadContent()
+            fillHeader()
+            buildList()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        PlayerEngine.onUpdated = null
+    }
+
+    private fun markPlayed(uri: String) {
+        prefs.edit().putLong("lastplay_$uri", System.currentTimeMillis()).apply()
+    }
+
+    private fun updateNowPlayingBar() {
+        if (PlayerEngine.isPrepared && PlayerEngine.title.isNotEmpty()) {
+            nowPlayingText.text = PlayerEngine.title
+            val art = PlayerEngine.cover
+            if (art != null) {
+                nowPlayingCover.setImageBitmap(art)
+            } else {
+                nowPlayingCover.setImageResource(R.drawable.ic_music_note)
+            }
+            barPlay.setImageResource(
+                if (PlayerEngine.isPlaying()) R.drawable.ic_pause else R.drawable.ic_play
+            )
+            nowPlayingBar.visibility = View.VISIBLE
+        } else {
+            nowPlayingBar.visibility = View.GONE
+        }
+    }
+
+    private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
+
+    private fun showTrackMenu(e: Entry) {
+        val fav = isFav(e.uri)
+        val list = mutableListOf<String>()
+        if (type == "playlist") list.add("Убрать из плейлиста")
+        list.add(if (fav) "Убрать из избранного" else "Добавить в избранное")
+        list.add("Воспроизвести далее")
+        list.add("В конец очереди")
+        list.add("Поделиться")
+        list.add("Поиск на YouTube")
+        list.add("Подробнее")
+        list.add("Отмена")
+        val options = list.toTypedArray()
+        val offset = if (type == "playlist") 1 else 0
+
+        AlertDialog.Builder(this)
+            .setTitle(e.title)
+            .setItems(options) { _, which ->
+                when (which - offset) {
+                    -1 -> {
+                        PlaylistStore.removeTrack(this, playlistName, e.uri)
+                        loadContent()
+                        fillHeader()
+                        buildList()
+                        Toast.makeText(this, "Убрано из «$playlistName»", Toast.LENGTH_SHORT).show()
+                    }
+                    0 -> {
+                        prefs.edit().putBoolean("fav_${e.uri}", !fav).apply()
+                        trackList.invalidateViews()
+                    }
+                    1 -> {
+                        if (PlayerEngine.queueSize() == 0) {
+                            PlayerEngine.setQueue(listOf(e.uri), 0)
+                            PlayerEngine.playAt(0)
+                        } else {
+                            PlayerEngine.insertAfterCurrent(e.uri, e.title)
+                            Toast.makeText(this, "Играет следующим", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    2 -> {
+                        if (PlayerEngine.queueSize() == 0) {
+                            PlayerEngine.setQueue(listOf(e.uri), 0)
+                            PlayerEngine.playAt(0)
+                        } else {
+                            PlayerEngine.addToQueueEnd(e.uri, e.title)
+                            Toast.makeText(this, "Добавлено в конец очереди", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    3 -> {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "${e.artist} — ${e.title}")
+                        }
+                        startActivity(Intent.createChooser(send, "Поделиться"))
+                    }
+                    4 -> {
+                        val q = URLEncoder.encode("${e.artist} ${e.title}", "UTF-8")
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")))
+                        } catch (ex: Exception) {
+                            Toast.makeText(this, "Нет браузера", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    5 -> {
+                        val sizeMb = e.size / (1024 * 1024)
+                        AlertDialog.Builder(this)
+                            .setTitle(e.title)
+                            .setMessage(
+                                "Исполнитель: ${e.artist}\n" +
+                                "Альбом: ${e.album.ifEmpty { "Без альбома" }}\n" +
+                                "Год: ${if (e.year > 0) e.year.toString() else "неизвестен"}\n" +
+                                "Длительность: ${formatDuration(e.duration)}\n" +
+                                "Размер: ~$sizeMb МБ\n" +
+                                "Слушали: ${prefs.getInt("play_${e.uri}", 0)} раз"
+                            )
+                            .setPositiveButton("Ок", null)
+                            .show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun loadContent() {
+        entries.clear()
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.TRACK
+        )
+        val byUri = HashMap<String, Array<Any>>()
+        contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            null,
+            null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val uri = Uri.withAppendedPath(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    id.toString()
+                )
+                byUri[uri.toString()] = arrayOf(
+                    c.getString(1) ?: "Без названия",
+                    c.getString(2) ?: "Неизвестный исполнитель",
+                    c.getLong(3),
+                    c.getLong(4),
+                    c.getString(5) ?: "",
+                    c.getLong(6),
+                    c.getInt(7),
+                    c.getInt(8)
+                )
+            }
+        }
+
+        if (type == "playlist") {
+            val uris = PlaylistStore.tracks(this, playlistName)
+            for (u in uris) {
+                val row = byUri[u]
+                if (row != null) {
+                    entries.add(
+                        Entry(
+                            uri = u,
+                            title = row[0] as String,
+                            artist = row[1] as String,
+                            duration = row[2] as Long,
+                            albumId = row[3] as Long,
+                            album = row[4] as String,
+                            size = row[5] as Long,
+                            year = row[6] as Int,
+                            trackNo = row[7] as Int,
+                            available = true
+                        )
+                    )
+                } else {
+                    entries.add(Entry(u, "Трек недоступен", "", 0, 0, "", 0, 0, 0, false))
+                }
+            }
+        } else {
+            val wanted = HashSet(intent.getStringArrayListExtra("uris") ?: ArrayList())
+            for ((u, row) in byUri) {
+                if (!wanted.contains(u)) continue
+                entries.add(
+                    Entry(
+                        uri = u,
+                        title = row[0] as String,
+                        artist = row[1] as String,
+                        duration = row[2] as Long,
+                        albumId = row[3] as Long,
+                        album = row[4] as String,
+                        size = row[5] as Long,
+                        year = row[6] as Int,
+                        trackNo = row[7] as Int,
+                        available = true
+                    )
+                )
+            }
+        }
+    }
+
+    private fun fillHeader() {
+        val ids = LinkedHashSet<Long>()
+        for (e in entries) {
+            if (e.available) ids.add(e.albumId)
+        }
+        val list = ids.toList().take(4)
+        val arts = listOf(
+            findViewById<ImageView>(R.id.art1),
+            findViewById<ImageView>(R.id.art2),
+            findViewById<ImageView>(R.id.art3),
+            findViewById<ImageView>(R.id.art4)
+        )
+        if (list.isEmpty()) {
+            for (a in arts) a.setImageResource(R.drawable.ic_music_note)
+            return
+        }
+        for (i in arts.indices) {
+            val bmp = loadCover(list[i % list.size])
+            if (bmp != null) arts[i].setImageBitmap(bmp)
+            else arts[i].setImageResource(R.drawable.ic_music_note)
+        }
+    }
+
+    private fun isRu(title: String): Boolean {
+        val c = title.trim().firstOrNull() ?: return false
+        return c.code in 0x0400..0x04FF
+    }
+
+    private fun startsWithDigit(s: String): Boolean {
+        val c = s.trim().firstOrNull() ?: return false
+        return c.isDigit()
+    }
+
+    private fun buildList() {
+        val sorted = when (type) {
+            "album" -> entries.sortedWith(
+                compareBy<Entry> { it.trackNo }.thenBy { it.title.lowercase() }
+            )
+            "playlist" -> entries
+            else -> entries.sortedWith(
+                compareBy<Entry> { if (isRu(it.title)) 1 else 0 }
+                    .thenBy { if (startsWithDigit(it.title)) 0 else 1 }
+                    .thenBy { it.title.lowercase() }
+            )
+        }
+        entries.clear()
+        entries.addAll(sorted)
+
+        if (entries.none { it.available }) {
+            emptyText.visibility = View.VISIBLE
+            trackList.visibility = View.GONE
+        } else {
+            emptyText.visibility = View.GONE
+            trackList.visibility = View.VISIBLE
+        }
+
+        val inflater = LayoutInflater.from(this)
+        val adapter = object : ArrayAdapter<Entry>(this, R.layout.item_track, entries) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = convertView ?: inflater.inflate(R.layout.item_track, parent, false)
+                val e = entries[position]
+                val t1 = v.findViewById<TextView>(R.id.text1)
+                t1.text = e.title
+                if (e.available) {
+                    val count = prefs.getInt("play_${e.uri}", 0)
+                    val plays = if (count > 0) " · слушали: $count" else ""
+                    v.findViewById<TextView>(R.id.text2).text =
+                        "${e.artist} · ${formatDuration(e.duration)}$plays"
+                    t1.setTextColor(0xFFE0E0E0.toInt())
+                } else {
+                    v.findViewById<TextView>(R.id.text2).text = "файл не найден"
+                    t1.setTextColor(0xFF6B6B6B.toInt())
+                }
+                val playing = e.available && PlayerEngine.isPrepared &&
+                    PlayerEngine.currentUri() == e.uri
+                if (playing) t1.setTextColor(0xFFB388FF.toInt())
+                val art = v.findViewById<ImageView>(R.id.albumArt)
+                if (e.available) {
+                    val cover = loadCover(e.albumId)
+                    if (cover != null) art.setImageBitmap(cover)
+                    else art.setImageResource(R.drawable.ic_music_note)
+                } else {
+                    art.setImageResource(R.drawable.ic_music_note)
+                }
+                v.findViewById<ImageView>(R.id.selCheck).visibility = View.GONE
+                v.findViewById<ImageView>(R.id.menuMore).setOnClickListener {
+                    if (e.available) showTrackMenu(e)
+                }
+                return v
+            }
+        }
+        trackList.adapter = adapter
+    }
+
+    private fun loadCover(albumId: Long): Bitmap? {
+        if (coverCache.containsKey(albumId)) return coverCache[albumId]
+        val artUri = ContentUris.withAppendedId(
+            Uri.parse("content://media/external/audio/albumart"),
+            albumId
+        )
+        val bmp = try {
+            BitmapFactory.decodeStream(contentResolver.openInputStream(artUri))?.let {
+                Bitmap.createScaledBitmap(it, 128, 128, true)
+            }
+        } catch (e: Exception) {
+            null
+        }
+        coverCache[albumId] = bmp
+        return bmp
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val total = ms / 1000
+        return String.format("%d:%02d", total / 60, total % 60)
+    }
+}
