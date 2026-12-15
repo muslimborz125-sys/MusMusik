@@ -41,11 +41,13 @@ class LibraryActivity : AppCompatActivity() {
         val duration: Long,
         val albumId: Long,
         val album: String,
+        val genre: String,
         val size: Long,
         val year: Int,
         val dateAdded: Long,
         val dateModified: Long,
-        val trackNo: Int
+        val trackNo: Int,
+        val path: String
     )
 
     private data class AlbumCard(
@@ -62,6 +64,26 @@ class LibraryActivity : AppCompatActivity() {
         val albums: MutableSet<String> = hashSetOf()
     )
 
+    private data class GenreCard(
+        val name: String,
+        val coverAlbumId: Long,
+        val uris: MutableList<String> = mutableListOf(),
+        val durations: MutableList<Long> = mutableListOf()
+    )
+
+    private data class YearCard(
+        val year: Int,
+        val uris: MutableList<String> = mutableListOf(),
+        val durations: MutableList<Long> = mutableListOf()
+    )
+
+    private data class FolderCard(
+        val name: String,
+        val path: String,
+        val uris: MutableList<String> = mutableListOf(),
+        val durations: MutableList<Long> = mutableListOf()
+    )
+
     private sealed class Row {
         data class Header(val label: String) : Row()
         data class TrackRow(val track: Track) : Row()
@@ -70,6 +92,9 @@ class LibraryActivity : AppCompatActivity() {
     private val tracks = mutableListOf<Track>()
     private val albums = mutableListOf<AlbumCard>()
     private val artists = mutableListOf<ArtistCard>()
+    private val genres = mutableListOf<GenreCard>()
+    private val years = mutableListOf<YearCard>()
+    private val folders = mutableListOf<FolderCard>()
     private val shown = mutableListOf<Row>()
     private val coverCache = HashMap<Long, Bitmap?>()
     private var query = ""
@@ -98,6 +123,8 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var trackList: ListView
     private lateinit var albumGrid: GridView
     private lateinit var artistGrid: GridView
+    private lateinit var playlistList: ListView
+    private lateinit var folderList: ListView
     private lateinit var emptyText: TextView
     private lateinit var searchField: EditText
     private lateinit var btnSort: Button
@@ -145,6 +172,8 @@ class LibraryActivity : AppCompatActivity() {
         trackList = findViewById(R.id.trackList)
         albumGrid = findViewById(R.id.albumGrid)
         artistGrid = findViewById(R.id.artistGrid)
+        playlistList = findViewById(R.id.playlistList)
+        folderList = findViewById(R.id.folderList)
         emptyText = findViewById(R.id.emptyText)
         searchField = findViewById(R.id.searchField)
         btnSort = findViewById(R.id.btnSort)
@@ -160,14 +189,13 @@ class LibraryActivity : AppCompatActivity() {
             findViewById<View>(R.id.tabScroll).visibility = View.GONE
         }
 
+        playlistList.addHeaderView(
+            layoutInflater.inflate(R.layout.playlist_header, playlistList, false),
+            null, false
+        )
+
         for (i in tabIds.indices) {
-            findViewById<TextView>(tabIds[i]).setOnClickListener {
-                if (i == 5) {
-                    startActivity(Intent(this, PlaylistActivity::class.java))
-                } else {
-                    selectTab(i)
-                }
-            }
+            findViewById<TextView>(tabIds[i]).setOnClickListener { selectTab(i) }
         }
 
         btnFav.setOnClickListener {
@@ -228,6 +256,7 @@ class LibraryActivity : AppCompatActivity() {
                 for (i in 0 until position) {
                     if (shown[i] is Row.TrackRow) index++
                 }
+                markPlayed(track.uri)
                 PlayerEngine.setQueue(uris, index)
                 PlayerEngine.playAt(index)
                 updateNowPlayingBar()
@@ -242,9 +271,24 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         albumGrid.setOnItemClickListener { _, _, position, _ ->
-            val a = albums.getOrNull(position) ?: return@setOnItemClickListener
-            openSection("album", a.name, "${a.uris.size} Песни",
-                formatTotal(a.durations.sum()), a.uris)
+            when (currentTab) {
+                1 -> {
+                    val a = albums.getOrNull(position) ?: return@setOnItemClickListener
+                    openSection("album", a.name, "${a.uris.size} Песни",
+                        formatTotal(a.durations.sum()), a.uris)
+                }
+                3 -> {
+                    val g = genres.getOrNull(position) ?: return@setOnItemClickListener
+                    openSection("genre", g.name, "${g.uris.size} Песни",
+                        formatTotal(g.durations.sum()), g.uris)
+                }
+                4 -> {
+                    val y = years.getOrNull(position) ?: return@setOnItemClickListener
+                    val title = if (y.year > 0) y.year.toString() else "Год неизвестен"
+                    openSection("year", title, "${y.uris.size} Песни",
+                        formatTotal(y.durations.sum()), y.uris)
+                }
+            }
         }
 
         artistGrid.setOnItemClickListener { _, _, position, _ ->
@@ -252,6 +296,51 @@ class LibraryActivity : AppCompatActivity() {
             openSection("artist", c.name,
                 "${c.albums.size} Альбомы • ${c.uris.size} Песни",
                 formatTotal(c.durations.sum()), c.uris)
+        }
+
+        playlistList.setOnItemClickListener { _, _, position, rawPos ->
+            val pos = position - playlistList.headerViewsCount
+            if (pos < 0) return@setOnItemClickListener
+            if (pos == 0) {
+                askName("Название плейлиста", "") { name ->
+                    PlaylistStore.create(this, name)
+                    refreshPlaylists()
+                }
+            } else {
+                val name = PlaylistStore.names(this).getOrNull(pos - 1) ?: return@setOnItemClickListener
+                openPlaylist(name)
+            }
+        }
+
+        playlistList.setOnItemLongClickListener { _, _, position, _ ->
+            val pos = position - playlistList.headerViewsCount
+            if (pos <= 0) return@setOnItemLongClickListener false
+            val name = PlaylistStore.names(this).getOrNull(pos - 1) ?: return@setOnItemLongClickListener false
+            AlertDialog.Builder(this)
+                .setTitle(name)
+                .setItems(arrayOf("Переименовать", "Удалить", "Отмена")) { _, which ->
+                    when (which) {
+                        0 -> askName("Новое название", name) { newName ->
+                            PlaylistStore.rename(this, name, newName)
+                            refreshPlaylists()
+                        }
+                        1 -> AlertDialog.Builder(this)
+                            .setTitle("Удалить «$name»?")
+                            .setPositiveButton("Удалить") { _, _ ->
+                                PlaylistStore.delete(this, name)
+                                refreshPlaylists()
+                            }
+                            .setNegativeButton("Отмена", null)
+                            .show()
+                    }
+                }
+                .show()
+            true
+        }
+
+        folderList.setOnItemClickListener { _, _, position, _ ->
+            val f = folders.getOrNull(position) ?: return@setOnItemClickListener
+            openSection("folder", f.name, "${f.uris.size} Песни", f.path, f.uris)
         }
 
         findViewById<ImageButton>(R.id.btnSelClose).setOnClickListener {
@@ -306,6 +395,7 @@ class LibraryActivity : AppCompatActivity() {
         super.onResume()
         PlayerEngine.onUpdated = { runOnUiThread { updateNowPlayingBar() } }
         updateNowPlayingBar()
+        if (currentTab == 5) refreshPlaylists()
     }
 
     override fun onPause() {
@@ -313,12 +403,30 @@ class LibraryActivity : AppCompatActivity() {
         PlayerEngine.onUpdated = null
     }
 
+    private fun markPlayed(uri: String) {
+        prefs.edit().putLong("lastplay_$uri", System.currentTimeMillis()).apply()
+    }
+
+    private fun lastPlay(uri: String): Long = prefs.getLong("lastplay_$uri", 0)
+
     private fun openSection(type: String, title: String, sub1: String, sub2: String, uris: List<String>) {
         val i = Intent(this, SectionActivity::class.java)
         i.putExtra("type", type)
         i.putExtra("title", title)
         i.putExtra("sub1", sub1)
         i.putExtra("sub2", sub2)
+        i.putStringArrayListExtra("uris", ArrayList(uris))
+        startActivity(i)
+    }
+
+    private fun openPlaylist(name: String) {
+        val uris = PlaylistStore.tracks(this, name)
+        val i = Intent(this, SectionActivity::class.java)
+        i.putExtra("type", "playlist")
+        i.putExtra("playlist_name", name)
+        i.putExtra("title", name)
+        i.putExtra("sub1", "${uris.size} Песни")
+        i.putExtra("sub2", "")
         i.putStringArrayListExtra("uris", ArrayList(uris))
         startActivity(i)
     }
@@ -339,6 +447,8 @@ class LibraryActivity : AppCompatActivity() {
         trackList.visibility = View.GONE
         albumGrid.visibility = View.GONE
         artistGrid.visibility = View.GONE
+        playlistList.visibility = View.GONE
+        folderList.visibility = View.GONE
         emptyText.visibility = View.GONE
 
         val isTracks = index == 0
@@ -348,40 +458,69 @@ class LibraryActivity : AppCompatActivity() {
         if (!isTracks && selectionMode) exitSelection()
 
         when (index) {
-            0 -> rebuildList()
-            1 -> showAlbums()
-            2 -> showArtists()
-            else -> {
-                emptyText.visibility = View.VISIBLE
-                emptyText.text = "Раздел «${tabNames[index]}» появится в следующем заходе"
-            }
+            0 -> { trackList.visibility = View.VISIBLE; rebuildList() }
+            1 -> { albumGrid.visibility = View.VISIBLE; showAlbums() }
+            2 -> { artistGrid.visibility = View.VISIBLE; showArtists() }
+            3 -> { albumGrid.visibility = View.VISIBLE; showGenres() }
+            4 -> { albumGrid.visibility = View.VISIBLE; showYears() }
+            5 -> { playlistList.visibility = View.VISIBLE; refreshPlaylists() }
+            6 -> { folderList.visibility = View.VISIBLE; refreshFolders() }
         }
     }
 
     private fun showAlbums() {
         if (albums.isEmpty()) {
+            albumGrid.visibility = View.GONE
             emptyText.visibility = View.VISIBLE
             emptyText.text = "Альбомов не найдено"
-            albumGrid.visibility = View.GONE
             return
         }
-        albumGrid.visibility = View.VISIBLE
+        albumGrid.adapter = gridAdapter(
+            albums.size,
+            { pos -> loadCover(albums[pos].coverAlbumId) },
+            { pos -> albums[pos].name },
+            { pos -> "${albums[pos].uris.size} Песни" }
+        )
+    }
+
+    private fun showGenres() {
+        if (genres.isEmpty()) {
+            albumGrid.visibility = View.GONE
+            emptyText.visibility = View.VISIBLE
+            emptyText.text = "Жанров не найдено"
+            return
+        }
+        albumGrid.adapter = gridAdapter(
+            genres.size,
+            { pos -> loadCover(genres[pos].coverAlbumId) },
+            { pos -> genres[pos].name },
+            { pos -> "${genres[pos].uris.size} Песни" }
+        )
+    }
+
+    private fun showYears() {
+        if (years.isEmpty()) {
+            albumGrid.visibility = View.GONE
+            emptyText.visibility = View.VISIBLE
+            emptyText.text = "Годов не найдено"
+            return
+        }
         val inflater = LayoutInflater.from(this)
-        albumGrid.adapter = object : ArrayAdapter<AlbumCard>(
-            this, R.layout.item_album, albums
+        albumGrid.adapter = object : ArrayAdapter<YearCard>(
+            this, R.layout.item_year, years
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = convertView ?: inflater.inflate(R.layout.item_album, parent, false)
-                val a = albums[position]
-                val art = v.findViewById<ImageView>(R.id.albumArt)
-                val cover = loadCover(a.coverAlbumId)
-                if (cover != null) {
-                    art.setImageBitmap(cover)
+                val v = convertView ?: inflater.inflate(R.layout.item_year, parent, false)
+                val y = years[position]
+                val t = v.findViewById<TextView>(R.id.yearText)
+                if (y.year > 0) {
+                    t.text = y.year.toString()
+                    t.textSize = 26f
                 } else {
-                    art.setImageResource(R.drawable.ic_music_note)
+                    t.text = "Год неизвестен"
+                    t.textSize = 16f
                 }
-                v.findViewById<TextView>(R.id.albumName).text = a.name
-                v.findViewById<TextView>(R.id.albumCount).text = "${a.uris.size} Песни"
+                v.findViewById<TextView>(R.id.yearCount).text = "${y.uris.size} Песни"
                 return v
             }
         }
@@ -389,12 +528,11 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun showArtists() {
         if (artists.isEmpty()) {
+            artistGrid.visibility = View.GONE
             emptyText.visibility = View.VISIBLE
             emptyText.text = "Исполнителей не найдено"
-            artistGrid.visibility = View.GONE
             return
         }
-        artistGrid.visibility = View.VISIBLE
         val inflater = LayoutInflater.from(this)
         artistGrid.adapter = object : ArrayAdapter<ArtistCard>(
             this, R.layout.item_artist, artists
@@ -418,6 +556,166 @@ class LibraryActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun refreshPlaylists() {
+        val names = PlaylistStore.names(this)
+        emptyText.visibility = View.GONE
+        playlistList.visibility = View.VISIBLE
+        fillSmartHeader()
+        val inflater = LayoutInflater.from(this)
+        playlistList.adapter = object : ArrayAdapter<String>(
+            this, R.layout.item_playlist, names
+        ) {
+            override fun getCount(): Int = names.size + 1
+            override fun getItem(position: Int): String? =
+                if (position == 0) null else names[position - 1]
+
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                if (position == 0) {
+                    val tv = TextView(this@LibraryActivity)
+                    tv.text = "＋ Новый плейлист"
+                    tv.setTextColor(0xFFB388FF.toInt())
+                    tv.textSize = 16f
+                    tv.setPadding(dp(16), dp(14), dp(16), dp(14))
+                    return tv
+                }
+                val v = convertView?.takeIf { it.tag == "playlist" }
+                    ?: inflater.inflate(R.layout.item_playlist, parent, false)
+                v.tag = "playlist"
+                val name = names[position - 1]
+                v.findViewById<TextView>(R.id.playlistName).text = name
+                val c = PlaylistStore.count(this@LibraryActivity, name)
+                v.findViewById<TextView>(R.id.playlistCount).text =
+                    if (c == 0) "пусто" else "$c Песни"
+                val art = v.findViewById<ImageView>(R.id.playlistCover)
+                val firstUri = PlaylistStore.tracks(this@LibraryActivity, name).firstOrNull()
+                val cover = firstUri?.let { u -> tracks.firstOrNull { it.uri == u }?.albumId }
+                    ?.let { loadCover(it) }
+                if (cover != null) art.setImageBitmap(cover)
+                else art.setImageResource(R.drawable.ic_music_note)
+                v.findViewById<TextView>(R.id.playlistMore).setOnClickListener {
+                    AlertDialog.Builder(this@LibraryActivity)
+                        .setTitle(name)
+                        .setItems(arrayOf("Переименовать", "Удалить", "Отмена")) { _, which ->
+                            when (which) {
+                                0 -> askName("Новое название", name) { newName ->
+                                    PlaylistStore.rename(this@LibraryActivity, name, newName)
+                                    refreshPlaylists()
+                                }
+                                1 -> AlertDialog.Builder(this@LibraryActivity)
+                                    .setTitle("Удалить «$name»?")
+                                    .setPositiveButton("Удалить") { _, _ ->
+                                        PlaylistStore.delete(this@LibraryActivity, name)
+                                        refreshPlaylists()
+                                    }
+                                    .setNegativeButton("Отмена", null)
+                                    .show()
+                            }
+                        }
+                        .show()
+                }
+                return v
+            }
+        }
+    }
+
+    private fun fillSmartHeader() {
+        val popular = tracks.filter { playCount(it.uri) > 0 }
+            .sortedByDescending { playCount(it.uri) }
+        val added = tracks.sortedByDescending { it.dateAdded }
+        val played = tracks.filter { lastPlay(it.uri) > 0 }
+            .sortedByDescending { lastPlay(it.uri) }
+        val fav = tracks.filter { isFav(it.uri) }
+
+        val smart = arrayOf(
+            Triple("Самая популярная", popular, 0),
+            Triple("Последние добавленные", added, 1),
+            Triple("Недавно прослушанные", played, 2),
+            Triple("Избранное", fav, 3)
+        )
+
+        val coverIds = intArrayOf(R.id.smartCover1, R.id.smartCover2, R.id.smartCover3, R.id.smartCover4)
+        val titleIds = intArrayOf(R.id.smartTitle1, R.id.smartTitle2, R.id.smartTitle3, R.id.smartTitle4)
+        val countIds = intArrayOf(R.id.smartCount1, R.id.smartCount2, R.id.smartCount3, R.id.smartCount4)
+        val playIds = intArrayOf(R.id.smartPlay1, R.id.smartPlay2, R.id.smartPlay3, R.id.smartPlay4)
+
+        val header = playlistList.getChildAt(0) ?: playlistList.findViewById<View>(R.id.smartCover1)?.parent
+
+        for (i in 0 until 4) {
+            val (title, list, idx) = smart[i]
+            val root = playlistList.findViewById<View>(coverIds[i]).parent as View
+            val cover = list.firstOrNull()?.let { loadCover(it.albumId) }
+            val img = root.findViewById<ImageView>(coverIds[i])
+            if (cover != null) img.setImageBitmap(cover)
+            else img.setImageResource(R.drawable.ic_music_note)
+            root.findViewById<TextView>(titleIds[idx]).text = title
+            root.findViewById<TextView>(countIds[idx]).text =
+                if (list.isEmpty()) "пусто" else "${list.size} Песни"
+            root.setOnClickListener {
+                if (list.isEmpty()) {
+                    Toast.makeText(this, "Подборка пуста", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                openSection("smart", title, "${list.size} Песни",
+                    formatTotal(list.sumOf { it.duration }), list.map { it.uri })
+            }
+            root.findViewById<ImageButton>(playIds[idx]).setOnClickListener {
+                if (list.isEmpty()) {
+                    Toast.makeText(this, "Подборка пуста", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                PlayerEngine.setQueue(ArrayList(list.map { it.uri }), 0)
+                PlayerEngine.playAt(0)
+                updateNowPlayingBar()
+            }
+        }
+    }
+
+    private fun refreshFolders() {
+        if (folders.isEmpty()) {
+            folderList.visibility = View.GONE
+            emptyText.visibility = View.VISIBLE
+            emptyText.text = "Папок не найдено"
+            return
+        }
+        folderList.visibility = View.VISIBLE
+        val inflater = LayoutInflater.from(this)
+        folderList.adapter = object : ArrayAdapter<FolderCard>(
+            this, R.layout.item_folder, folders
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = convertView ?: inflater.inflate(R.layout.item_folder, parent, false)
+                val f = folders[position]
+                v.findViewById<TextView>(R.id.folderName).text = f.name
+                v.findViewById<TextView>(R.id.folderCount).text = "${f.uris.size} Песни"
+                return v
+            }
+        }
+    }
+
+    private fun gridAdapter(
+        size: Int,
+        coverFor: (Int) -> Bitmap?,
+        nameFor: (Int) -> String,
+        countFor: (Int) -> String
+    ): ArrayAdapter<Int> {
+        val inflater = LayoutInflater.from(this)
+        return object : ArrayAdapter<Int>(this, R.layout.item_album, IntArray(size).toMutableList()) {
+            override fun getCount(): Int = size
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = convertView ?: inflater.inflate(R.layout.item_album, parent, false)
+                val art = v.findViewById<ImageView>(R.id.albumArt)
+                val cover = coverFor(position)
+                if (cover != null) art.setImageBitmap(cover)
+                else art.setImageResource(R.drawable.ic_music_note)
+                v.findViewById<TextView>(R.id.albumName).text = nameFor(position)
+                v.findViewById<TextView>(R.id.albumCount).text = countFor(position)
+                return v
+            }
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun coverIdOf(c: ArtistCard): Long {
         for (t in tracks) {
@@ -530,6 +828,7 @@ class LibraryActivity : AppCompatActivity() {
                             .setMessage(
                                 "Исполнитель: ${track.artist}\n" +
                                 "Альбом: ${track.album}\n" +
+                                "Жанр: ${track.genre.ifEmpty { "неизвестен" }}\n" +
                                 "Год: ${if (track.year > 0) track.year.toString() else "неизвестен"}\n" +
                                 "Длительность: ${formatDuration(track.duration)}\n" +
                                 "Размер: ~$sizeMb МБ\n" +
@@ -556,7 +855,7 @@ class LibraryActivity : AppCompatActivity() {
             .setTitle("Добавить в плейлист (${uris.size})")
             .setItems(items.toTypedArray()) { _, which ->
                 if (which == 0) {
-                    askNewPlaylistName { name ->
+                    askName("Название плейлиста", "") { name ->
                         PlaylistStore.create(this, name)
                         for (u in uris) PlaylistStore.addTrack(this, name, u)
                         Toast.makeText(this, "Добавлено в «$name»", Toast.LENGTH_SHORT).show()
@@ -573,14 +872,15 @@ class LibraryActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun askNewPlaylistName(onCreated: (String) -> Unit) {
+    private fun askName(title: String, prefill: String, onOk: (String) -> Unit) {
         val input = EditText(this)
+        input.setText(prefill)
         AlertDialog.Builder(this)
-            .setTitle("Название плейлиста")
+            .setTitle(title)
             .setView(input)
-            .setPositiveButton("Создать") { _, _ ->
+            .setPositiveButton("ОК") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isNotEmpty()) onCreated(name)
+                if (name.isNotEmpty()) onOk(name)
             }
             .setNegativeButton("Отмена", null)
             .show()
@@ -626,11 +926,13 @@ class LibraryActivity : AppCompatActivity() {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.GENRE,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.DATE_MODIFIED,
-            MediaStore.Audio.Media.TRACK
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DATA
         )
         contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -652,19 +954,24 @@ class LibraryActivity : AppCompatActivity() {
                         artist = c.getString(2) ?: "Неизвестный исполнитель",
                         duration = c.getLong(3),
                         albumId = c.getLong(4),
-                        album = c.getString(5) ?: "Без альбома",
-                        size = c.getLong(6),
-                        year = c.getInt(7),
-                        dateAdded = c.getLong(8),
-                        dateModified = c.getLong(9),
-                        trackNo = c.getInt(10)
+                        album = c.getString(5) ?: "",
+                        genre = c.getString(6) ?: "",
+                        size = c.getLong(7),
+                        year = c.getInt(8),
+                        dateAdded = c.getLong(9),
+                        dateModified = c.getLong(10),
+                        trackNo = c.getInt(11),
+                        path = c.getString(12) ?: ""
                     )
                 )
             }
         }
         buildAlbums()
         buildArtists()
-        rebuildList()
+        buildGenres()
+        buildYears()
+        buildFolders()
+        if (currentTab == 0) rebuildList()
     }
 
     private fun normalize(s: String): String =
@@ -690,6 +997,57 @@ class LibraryActivity : AppCompatActivity() {
             card.durations.add(t.duration)
         }
         albums.addAll(map.values.sortedBy { it.name.lowercase() })
+    }
+
+    private fun buildGenres() {
+        genres.clear()
+        val map = LinkedHashMap<String, GenreCard>()
+        for (t in tracks) {
+            val raw = t.genre.trim()
+            val key = raw.lowercase().ifEmpty { "неизвестный жанр" }
+            val card = map.getOrPut(key) {
+                GenreCard(
+                    name = raw.ifEmpty { "Неизвестный жанр" },
+                    coverAlbumId = t.albumId
+                )
+            }
+            card.uris.add(t.uri)
+            card.durations.add(t.duration)
+        }
+        genres.addAll(map.values.filter { it.uris.size >= 3 }.sortedBy { it.name.lowercase() })
+    }
+
+    private fun buildYears() {
+        years.clear()
+        val map = LinkedHashMap<Int, YearCard>()
+        val unknown = YearCard(0)
+        for (t in tracks) {
+            if (t.year > 0) {
+                val card = map.getOrPut(t.year) { YearCard(t.year) }
+                card.uris.add(t.uri)
+                card.durations.add(t.duration)
+            } else {
+                unknown.uris.add(t.uri)
+                unknown.durations.add(t.duration)
+            }
+        }
+        years.addAll(map.values.sortedByDescending { it.year })
+        if (unknown.uris.isNotEmpty()) years.add(unknown)
+    }
+
+    private fun buildFolders() {
+        folders.clear()
+        val map = LinkedHashMap<String, FolderCard>()
+        for (t in tracks) {
+            val dir = t.path.substringBeforeLast('/', "")
+            if (dir.isEmpty()) continue
+            val card = map.getOrPut(dir) {
+                FolderCard(dir.substringAfterLast('/'), dir)
+            }
+            card.uris.add(t.uri)
+            card.durations.add(t.duration)
+        }
+        folders.addAll(map.values.sortedBy { it.name.lowercase() })
     }
 
     private fun buildArtists() {
