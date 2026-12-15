@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import java.net.URLEncoder
 
 class PlaylistDetailActivity : AppCompatActivity() {
 
@@ -70,16 +71,7 @@ class PlaylistDetailActivity : AppCompatActivity() {
 
         listView.setOnItemLongClickListener { _, _, position, _ ->
             val entry = entries.getOrNull(position) ?: return@setOnItemLongClickListener false
-            AlertDialog.Builder(this)
-                .setTitle(entry.title)
-                .setItems(arrayOf("Убрать из плейлиста", "Отмена")) { _, which ->
-                    if (which == 0) {
-                        PlaylistStore.removeTrack(this, playlistName, entry.uri)
-                        loadPlaylist()
-                        Toast.makeText(this, "Убрано из «$playlistName»", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                .show()
+            if (entry.available) showTrackMenu(entry)
             true
         }
     }
@@ -87,6 +79,73 @@ class PlaylistDetailActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         loadPlaylist()
+    }
+
+    private fun showTrackMenu(entry: Entry) {
+        val options = arrayOf(
+            "Убрать из плейлиста",
+            "Воспроизвести далее",
+            "В конец очереди",
+            "Поделиться",
+            "Поиск на YouTube",
+            "Подробнее"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(entry.title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        PlaylistStore.removeTrack(this, playlistName, entry.uri)
+                        loadPlaylist()
+                        Toast.makeText(this, "Убрано из «$playlistName»", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        if (PlayerEngine.queueSize() == 0) {
+                            PlayerEngine.setQueue(listOf(entry.uri), 0)
+                            PlayerEngine.playAt(0)
+                        } else {
+                            PlayerEngine.insertAfterCurrent(entry.uri, entry.title)
+                            Toast.makeText(this, "Играет следующим", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    2 -> {
+                        if (PlayerEngine.queueSize() == 0) {
+                            PlayerEngine.setQueue(listOf(entry.uri), 0)
+                            PlayerEngine.playAt(0)
+                        } else {
+                            PlayerEngine.addToQueueEnd(entry.uri, entry.title)
+                            Toast.makeText(this, "Добавлено в конец очереди", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    3 -> {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "${entry.artist} — ${entry.title}")
+                        }
+                        startActivity(Intent.createChooser(send, "Поделиться"))
+                    }
+                    4 -> {
+                        val q = URLEncoder.encode("${entry.artist} ${entry.title}", "UTF-8")
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")))
+                        } catch (e: Exception) {
+                            Toast.makeText(this, "Нет браузера", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    5 -> {
+                        val sizeMb = 0
+                        AlertDialog.Builder(this)
+                            .setTitle(entry.title)
+                            .setMessage(
+                                "Исполнитель: ${entry.artist}\n" +
+                                "Длительность: ${formatDuration(entry.duration)}"
+                            )
+                            .setPositiveButton("Ок", null)
+                            .show()
+                    }
+                }
+            }
+            .show()
     }
 
     private fun loadPlaylist() {
@@ -145,19 +204,26 @@ class PlaylistDetailActivity : AppCompatActivity() {
                 val v = convertView
                     ?: inflater.inflate(R.layout.item_track, parent, false)
                 val e = entries[position]
-                v.findViewById<TextView>(R.id.text1).text = e.title
+                val t1 = v.findViewById<TextView>(R.id.text1)
+                t1.text = e.title
                 v.findViewById<TextView>(R.id.text2).text =
                     if (e.available) "${e.artist} · ${formatDuration(e.duration)}"
                     else "файл не найден"
+                val playing = e.available && PlayerEngine.isPrepared &&
+                    PlayerEngine.currentUri() == e.uri
+                t1.setTextColor(if (playing) 0xFFB388FF.toInt() else 0xFFE0E0E0.toInt())
                 val art = v.findViewById<ImageView>(R.id.albumArt)
                 if (e.available) {
                     val cover = loadCover(e.albumId)
-                    if (cover != null) art.setImageBitmap(cover) else art.setImageDrawable(null)
+                    if (cover != null) art.setImageBitmap(cover)
+                    else art.setImageResource(R.drawable.ic_music_note)
                 } else {
-                    art.setImageDrawable(null)
+                    art.setImageResource(R.drawable.ic_music_note)
                 }
-                val fav = v.findViewById<ImageView>(R.id.favIcon)
-                fav.setImageDrawable(null)
+                v.findViewById<ImageView>(R.id.selCheck).visibility = View.GONE
+                v.findViewById<ImageView>(R.id.menuMore).setOnClickListener {
+                    if (e.available) showTrackMenu(e)
+                }
                 return v
             }
         }
