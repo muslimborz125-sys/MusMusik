@@ -3,35 +3,116 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#FF121212">
+    android:background="#FF1C1C1E">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="12dp">
+        android:orientation="horizontal"
+        android:padding="12dp"
+        android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/sectionTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#FFFFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+        <FrameLayout
+            android:layout_width="110dp"
+            android:layout_height="110dp">
 
-        <TextView
-            android:id="@+id/sectionSub1"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#FFAAAAAA"
-            android:textSize="14sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/sectionSub2"
-            android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/art1"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:background="#FF2C2C2E"
+                        android:contentDescription="Обложка 1" />
+
+                    <ImageView
+                        android:id="@+id/art2"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:background="#FF2C2C2E"
+                        android:contentDescription="Обложка 2" />
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/art3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:background="#FF2C2C2E"
+                        android:contentDescription="Обложка 3" />
+
+                    <ImageView
+                        android:id="@+id/art4"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:background="#FF2C2C2E"
+                        android:contentDescription="Обложка 4" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:textColor="#FFAAAAAA"
-            android:textSize="14sp" />
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/sectionTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFE0E0E0"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                android:maxLines="2"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/sectionSub1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="#FF8E8E93"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/sectionSub2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FF8E8E93"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -39,8 +120,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="4dp">
+        android:paddingEnd="12dp">
 
         <Button
             android:id="@+id/btnPlayAll"
@@ -48,37 +128,37 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="ВОСПРОИЗВЕСТИ"
-            android:textAllCaps="false"
-            android:padding="8dp" />
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/btnShuffle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:layout_marginStart="8dp"
             android:text="ПЕРЕМЕШАТЬ"
-            android:textAllCaps="false"
-            android:padding="8dp"
-            android:layout_marginStart="8dp" />
+            android:textSize="13sp" />
+
     </LinearLayout>
 
-    <!-- Для плейлистов: кнопка добавления треков -->
     <Button
         android:id="@+id/btnAddTracks"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="6dp"
         android:text="ДОБАВИТЬ ТРЕКИ"
-        android:textAllCaps="false"
-        android:padding="12dp"
-        android:visibility="gone"
-        android:layout_margin="12dp" />
+        android:textSize="13sp"
+        android:visibility="gone" />
 
-    <!-- Панель выделения -->
     <LinearLayout
         android:id="@+id/selBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
         android:orientation="vertical"
         android:background="#FF2C2C2E"
         android:padding="6dp"
@@ -156,50 +236,9 @@
                     android:layout_marginStart="4dp"
                     android:text="УДАЛИТЬ"
                     android:textSize="11sp" />
+
             </LinearLayout>
         </HorizontalScrollView>
-    </LinearLayout>
-
-    <!-- Обложки альбомов (4 шт) -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="8dp"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginTop="8dp">
-
-        <ImageView
-            android:id="@+id/art1"
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            android:scaleType="centerCrop"
-            android:contentDescription="Обложка 1" />
-
-        <ImageView
-            android:id="@+id/art2"
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            android:scaleType="centerCrop"
-            android:layout_marginStart="8dp"
-            android:contentDescription="Обложка 2" />
-
-        <ImageView
-            android:id="@+id/art3"
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            android:scaleType="centerCrop"
-            android:layout_marginStart="8dp"
-            android:contentDescription="Обложка 3" />
-
-        <ImageView
-            android:id="@+id/art4"
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            android:scaleType="centerCrop"
-            android:layout_marginStart="8dp"
-            android:contentDescription="Обложка 4" />
     </LinearLayout>
 
     <ListView
@@ -207,89 +246,80 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:divider="@android:color/transparent"
-        android:dividerHeight="4dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp" />
+        android:layout_marginTop="8dp"
+        android:fastScrollEnabled="true"
+        android:fastScrollAlwaysVisible="true" />
 
     <TextView
         android:id="@+id/sectionEmpty"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Треки не найдены"
-        android:textColor="#FFAAAAAA"
-        android:textSize="16sp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center"
-        android:padding="32dp"
+        android:text="Треки не найдены"
+        android:textColor="#FF808080"
+        android:textSize="18sp"
         android:visibility="gone" />
 
-    <!-- Now Playing Bar -->
     <LinearLayout
         android:id="@+id/nowPlayingBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="8dp"
         android:orientation="horizontal"
+        android:gravity="center_vertical"
         android:padding="8dp"
-        android:background="#FF1E1E1E"
+        android:background="#FF2C2C2E"
         android:visibility="gone">
 
         <ImageView
             android:id="@+id/nowPlayingCover"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:scaleType="centerCrop"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="#FF2C2C2E"
             android:contentDescription="Обложка" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/nowPlayingText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical"
-            android:layout_marginStart="8dp">
-
-            <TextView
-                android:id="@+id/nowPlayingText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#FFFFFFFF"
-                android:textSize="14sp"
-                android:maxLines="1"
-                android:ellipsize="end" />
-
-            <TextView
-                android:id="@+id/nowPlayingArtist"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#FFAAAAAA"
-                android:textSize="12sp"
-                android:maxLines="1"
-                android:ellipsize="end" />
-        </LinearLayout>
+            android:layout_marginStart="8dp"
+            android:textColor="#FFE0E0E0"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textSize="14sp" />
 
         <ImageButton
             android:id="@+id/barPrev"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_media_previous"
-            android:contentDescription="Предыдущий" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_prev"
+            android:tint="#FFE0E0E0"
+            android:contentDescription="Назад" />
 
         <ImageButton
             android:id="@+id/barPlay"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_media_play"
-            android:contentDescription="Воспроизвести/Пауза" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_play"
+            android:tint="#FFB388FF"
+            android:contentDescription="Пауза" />
 
         <ImageButton
             android:id="@+id/barNext"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_media_next"
-            android:contentDescription="Следующий" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_next"
+            android:tint="#FFE0E0E0"
+            android:contentDescription="Вперёд" />
+
     </LinearLayout>
+
 </LinearLayout>
