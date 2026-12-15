@@ -156,8 +156,10 @@ class SectionActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnSelFav).setOnClickListener {
             if (selectedUris.isEmpty()) return@setOnClickListener
+            val now = System.currentTimeMillis()
             for (uri in selectedUris) {
-                prefs.edit().putBoolean("fav_$uri", true).apply()
+                prefs.edit().putBoolean("fav_$uri", true)
+                    .putLong("favtime_$uri", now).apply()
             }
             Toast.makeText(this, "Добавлено в избранное: ${selectedUris.size}", Toast.LENGTH_SHORT).show()
             trackList.invalidateViews()
@@ -342,7 +344,13 @@ class SectionActivity : AppCompatActivity() {
                         Toast.makeText(this, "Убрано из «$playlistName»", Toast.LENGTH_SHORT).show()
                     }
                     0 -> {
-                        prefs.edit().putBoolean("fav_${e.uri}", !fav).apply()
+                        if (!fav) {
+                            prefs.edit().putBoolean("fav_${e.uri}", true)
+                                .putLong("favtime_${e.uri}", System.currentTimeMillis()).apply()
+                        } else {
+                            prefs.edit().putBoolean("fav_${e.uri}", false)
+                                .remove("favtime_${e.uri}").apply()
+                        }
                         trackList.invalidateViews()
                     }
                     1 -> {
