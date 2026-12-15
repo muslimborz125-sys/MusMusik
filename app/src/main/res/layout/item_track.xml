@@ -11,6 +11,8 @@
         android:id="@+id/albumArt"
         android:layout_width="48dp"
         android:layout_height="48dp"
+        android:background="#FF2C2C2E"
+        android:scaleType="centerCrop"
         android:contentDescription="Обложка" />
 
     <LinearLayout
@@ -33,7 +35,7 @@
             android:id="@+id/text2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFB388FF"
+            android:textColor="#FF8E8E93"
             android:textSize="13sp"
             android:maxLines="1"
             android:ellipsize="end" />
@@ -41,10 +43,22 @@
     </LinearLayout>
 
     <ImageView
-        android:id="@+id/favIcon"
+        android:id="@+id/selCheck"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_marginStart="8dp"
+        android:visibility="gone"
+        android:src="@drawable/ic_circle_outline"
+        android:tint="#FFB388FF"
+        android:contentDescription="Выбор" />
+
+    <ImageView
+        android:id="@+id/menuMore"
         android:layout_width="28dp"
         android:layout_height="28dp"
-        android:layout_marginStart="8dp"
-        android:contentDescription="Избранное" />
+        android:layout_marginStart="6dp"
+        android:src="@drawable/ic_more_vert"
+        android:tint="#FF8E8E93"
+        android:contentDescription="Меню" />
 
 </LinearLayout>
