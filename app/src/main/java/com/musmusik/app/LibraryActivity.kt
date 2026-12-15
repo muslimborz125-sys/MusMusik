@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -153,6 +154,15 @@ class LibraryActivity : AppCompatActivity() {
     private val requestNotif = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+
+    private val deleteLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            exitSelection()
+            loadTracks()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -325,9 +335,7 @@ class LibraryActivity : AppCompatActivity() {
             openSection("folder", f.name, "${f.uris.size} Песни", f.path, f.uris)
         }
 
-        findViewById<ImageButton>(R.id.btnSelClose).setOnClickListener {
-            exitSelection()
-        }
+        findViewById<Button>(R.id.btnSelClose).setOnClickListener { exitSelection() }
         findViewById<Button>(R.id.btnSelAll).setOnClickListener {
             for (r in shown) {
                 if (r is Row.TrackRow) selectedUris.add(r.track.uri)
@@ -346,6 +354,19 @@ class LibraryActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSelPl).setOnClickListener {
             if (selectedUris.isEmpty()) return@setOnClickListener
             showAddToPlaylistDialogFor(selectedUris.toList())
+        }
+        findViewById<Button>(R.id.btnSelHide).setOnClickListener {
+            if (selectedUris.isEmpty()) return@setOnClickListener
+            for (uri in selectedUris) {
+                prefs.edit().putBoolean("hidden_$uri", true).apply()
+            }
+            Toast.makeText(this, "Скрыто: ${selectedUris.size}", Toast.LENGTH_SHORT).show()
+            exitSelection()
+            loadTracks()
+        }
+        findViewById<Button>(R.id.btnSelDel).setOnClickListener {
+            if (selectedUris.isEmpty()) return@setOnClickListener
+            confirmDelete(selectedUris.toList())
         }
 
         findViewById<ImageButton>(R.id.barPrev).setOnClickListener {
@@ -390,6 +411,45 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun lastPlay(uri: String): Long = prefs.getLong("lastplay_$uri", 0)
+
+    private fun isHidden(uri: String): Boolean = prefs.getBoolean("hidden_$uri", false)
+
+    private fun confirmDelete(uris: List<String>) {
+        val mediaUris = uris.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val pi = MediaStore.createDeleteRequest(contentResolver, mediaUris)
+                deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                return
+            } catch (e: Exception) {
+                hideAfterDelete(mediaUris)
+                return
+            }
+        }
+        var ok = 0
+        for (u in mediaUris) {
+            try {
+                if (contentResolver.delete(u, null, null) > 0) ok++
+            } catch (e: Exception) {
+            }
+        }
+        if (ok > 0) {
+            Toast.makeText(this, "Удалено: $ok", Toast.LENGTH_SHORT).show()
+            exitSelection()
+            loadTracks()
+        } else {
+            hideAfterDelete(mediaUris)
+        }
+    }
+
+    private fun hideAfterDelete(uris: List<Uri>) {
+        for (u in uris) {
+            prefs.edit().putBoolean("hidden_$u", true).apply()
+        }
+        Toast.makeText(this, "Файлы скрыты (система не разрешила удаление)", Toast.LENGTH_LONG).show()
+        exitSelection()
+        loadTracks()
+    }
 
     private fun openSection(type: String, title: String, sub1: String, sub2: String, uris: List<String>) {
         val i = Intent(this, SectionActivity::class.java)
@@ -1051,6 +1111,7 @@ class LibraryActivity : AppCompatActivity() {
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     id.toString()
                 )
+                if (isHidden(uri.toString())) continue
                 tracks.add(
                     Track(
                         uri = uri.toString(),
