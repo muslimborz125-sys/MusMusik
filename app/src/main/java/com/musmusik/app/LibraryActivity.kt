@@ -825,6 +825,7 @@ class LibraryActivity : AppCompatActivity() {
         val played = tracks.filter { lastPlay(it.uri) > 0 }
             .sortedByDescending { lastPlay(it.uri) }
         val fav = tracks.filter { isFav(it.uri) }
+            .sortedBy { it.title.lowercase() }
 
         val smart = listOf(
             Triple("Популярное", popular, 0),
@@ -848,30 +849,13 @@ class LibraryActivity : AppCompatActivity() {
             root.findViewById<TextView>(titleIds[idx]).text = title
             root.findViewById<TextView>(countIds[idx]).text =
                 if (list.isEmpty()) "пусто" else "${list.size} Песни"
-
             root.setOnClickListener {
                 if (list.isEmpty()) {
                     Toast.makeText(this, "Подборка пуста", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                if (idx == 3) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Избранное: порядок")
-                        .setItems(arrayOf("По времени добавления", "По алфавиту")) { _, which ->
-                            val sortedList = if (which == 0) {
-                                list.sortedByDescending { favTime(it.uri) }
-                            } else {
-                                list.sortedBy { it.title.lowercase() }
-                            }
-                            openSection("smart", title, "${sortedList.size} Песни",
-                                formatTotal(sortedList.sumOf { it.duration }),
-                                sortedList.map { it.uri })
-                        }
-                        .show()
-                } else {
-                    openSection("smart", title, "${list.size} Песни",
-                        formatTotal(list.sumOf { it.duration }), list.map { it.uri })
-                }
+                openSection("smart", title, "${list.size} Песни",
+                    formatTotal(list.sumOf { it.duration }), list.map { it.uri })
             }
             root.findViewById<ImageButton>(playIds[idx]).setOnClickListener {
                 if (list.isEmpty()) {
@@ -884,8 +868,6 @@ class LibraryActivity : AppCompatActivity() {
             }
         }
     }
-
-    private fun favTime(uri: String): Long = prefs.getLong("favtime_$uri", 0)
 
     private fun refreshFolders() {
         if (folders.isEmpty()) {
