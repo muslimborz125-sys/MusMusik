@@ -345,8 +345,10 @@ class LibraryActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnSelFav).setOnClickListener {
             if (selectedUris.isEmpty()) return@setOnClickListener
+            val now = System.currentTimeMillis()
             for (uri in selectedUris) {
-                prefs.edit().putBoolean("fav_$uri", true).apply()
+                prefs.edit().putBoolean("fav_$uri", true)
+                    .putLong("favtime_$uri", now).apply()
             }
             Toast.makeText(this, "Добавлено в избранное: ${selectedUris.size}", Toast.LENGTH_SHORT).show()
             trackList.invalidateViews()
@@ -846,13 +848,30 @@ class LibraryActivity : AppCompatActivity() {
             root.findViewById<TextView>(titleIds[idx]).text = title
             root.findViewById<TextView>(countIds[idx]).text =
                 if (list.isEmpty()) "пусто" else "${list.size} Песни"
+
             root.setOnClickListener {
                 if (list.isEmpty()) {
                     Toast.makeText(this, "Подборка пуста", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                openSection("smart", title, "${list.size} Песни",
-                    formatTotal(list.sumOf { it.duration }), list.map { it.uri })
+                if (idx == 3) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Избранное: порядок")
+                        .setItems(arrayOf("По времени добавления", "По алфавиту")) { _, which ->
+                            val sortedList = if (which == 0) {
+                                list.sortedByDescending { favTime(it.uri) }
+                            } else {
+                                list.sortedBy { it.title.lowercase() }
+                            }
+                            openSection("smart", title, "${sortedList.size} Песни",
+                                formatTotal(sortedList.sumOf { it.duration }),
+                                sortedList.map { it.uri })
+                        }
+                        .show()
+                } else {
+                    openSection("smart", title, "${list.size} Песни",
+                        formatTotal(list.sumOf { it.duration }), list.map { it.uri })
+                }
             }
             root.findViewById<ImageButton>(playIds[idx]).setOnClickListener {
                 if (list.isEmpty()) {
@@ -865,6 +884,8 @@ class LibraryActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun favTime(uri: String): Long = prefs.getLong("favtime_$uri", 0)
 
     private fun refreshFolders() {
         if (folders.isEmpty()) {
@@ -948,7 +969,13 @@ class LibraryActivity : AppCompatActivity() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> {
-                        prefs.edit().putBoolean("fav_${track.uri}", !fav).apply()
+                        if (!fav) {
+                            prefs.edit().putBoolean("fav_${track.uri}", true)
+                                .putLong("favtime_${track.uri}", System.currentTimeMillis()).apply()
+                        } else {
+                            prefs.edit().putBoolean("fav_${track.uri}", false)
+                                .remove("favtime_${track.uri}").apply()
+                        }
                         trackList.invalidateViews()
                     }
                     1 -> {
