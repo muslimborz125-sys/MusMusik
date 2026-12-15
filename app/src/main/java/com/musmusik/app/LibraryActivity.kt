@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.GridView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ListView
@@ -28,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import java.net.URLEncoder
 
 class LibraryActivity : AppCompatActivity() {
@@ -46,12 +48,28 @@ class LibraryActivity : AppCompatActivity() {
         val trackNo: Int
     )
 
+    private data class AlbumCard(
+        val name: String,
+        val coverAlbumId: Long,
+        val uris: MutableList<String> = mutableListOf(),
+        val durations: MutableList<Long> = mutableListOf()
+    )
+
+    private data class ArtistCard(
+        val name: String,
+        val uris: MutableList<String> = mutableListOf(),
+        val durations: MutableList<Long> = mutableListOf(),
+        val albums: MutableSet<String> = hashSetOf()
+    )
+
     private sealed class Row {
         data class Header(val label: String) : Row()
         data class TrackRow(val track: Track) : Row()
     }
 
     private val tracks = mutableListOf<Track>()
+    private val albums = mutableListOf<AlbumCard>()
+    private val artists = mutableListOf<ArtistCard>()
     private val shown = mutableListOf<Row>()
     private val coverCache = HashMap<Long, Bitmap?>()
     private var query = ""
@@ -78,6 +96,8 @@ class LibraryActivity : AppCompatActivity() {
     )
 
     private lateinit var trackList: ListView
+    private lateinit var albumGrid: GridView
+    private lateinit var artistGrid: GridView
     private lateinit var emptyText: TextView
     private lateinit var searchField: EditText
     private lateinit var btnSort: Button
@@ -123,6 +143,8 @@ class LibraryActivity : AppCompatActivity() {
         addToPlaylist = intent.getStringExtra("add_to_playlist")
 
         trackList = findViewById(R.id.trackList)
+        albumGrid = findViewById(R.id.albumGrid)
+        artistGrid = findViewById(R.id.artistGrid)
         emptyText = findViewById(R.id.emptyText)
         searchField = findViewById(R.id.searchField)
         btnSort = findViewById(R.id.btnSort)
@@ -219,6 +241,19 @@ class LibraryActivity : AppCompatActivity() {
             true
         }
 
+        albumGrid.setOnItemClickListener { _, _, position, _ ->
+            val a = albums.getOrNull(position) ?: return@setOnItemClickListener
+            openSection("album", a.name, "${a.uris.size} Песни",
+                formatTotal(a.durations.sum()), a.uris)
+        }
+
+        artistGrid.setOnItemClickListener { _, _, position, _ ->
+            val c = artists.getOrNull(position) ?: return@setOnItemClickListener
+            openSection("artist", c.name,
+                "${c.albums.size} Альбомы • ${c.uris.size} Песни",
+                formatTotal(c.durations.sum()), c.uris)
+        }
+
         findViewById<ImageButton>(R.id.btnSelClose).setOnClickListener {
             exitSelection()
         }
@@ -278,6 +313,16 @@ class LibraryActivity : AppCompatActivity() {
         PlayerEngine.onUpdated = null
     }
 
+    private fun openSection(type: String, title: String, sub1: String, sub2: String, uris: List<String>) {
+        val i = Intent(this, SectionActivity::class.java)
+        i.putExtra("type", type)
+        i.putExtra("title", title)
+        i.putExtra("sub1", sub1)
+        i.putExtra("sub2", sub2)
+        i.putStringArrayListExtra("uris", ArrayList(uris))
+        startActivity(i)
+    }
+
     private fun selectTab(index: Int) {
         currentTab = index
         for (i in tabIds.indices) {
@@ -290,19 +335,95 @@ class LibraryActivity : AppCompatActivity() {
                 tv.background = null
             }
         }
-        if (index == 0) {
-            searchField.visibility = View.VISIBLE
-            btnSort.visibility = View.VISIBLE
-            btnFav.visibility = View.VISIBLE
-            rebuildList()
-        } else {
-            searchField.visibility = View.GONE
-            btnSort.visibility = View.GONE
-            btnFav.visibility = View.GONE
-            trackList.visibility = View.GONE
-            emptyText.visibility = View.VISIBLE
-            emptyText.text = "Раздел «${tabNames[index]}» появится в следующем заходе"
+
+        trackList.visibility = View.GONE
+        albumGrid.visibility = View.GONE
+        artistGrid.visibility = View.GONE
+        emptyText.visibility = View.GONE
+
+        val isTracks = index == 0
+        searchField.visibility = if (isTracks) View.VISIBLE else View.GONE
+        btnSort.visibility = if (isTracks) View.VISIBLE else View.GONE
+        btnFav.visibility = if (isTracks) View.VISIBLE else View.GONE
+        if (!isTracks && selectionMode) exitSelection()
+
+        when (index) {
+            0 -> rebuildList()
+            1 -> showAlbums()
+            2 -> showArtists()
+            else -> {
+                emptyText.visibility = View.VISIBLE
+                emptyText.text = "Раздел «${tabNames[index]}» появится в следующем заходе"
+            }
         }
+    }
+
+    private fun showAlbums() {
+        if (albums.isEmpty()) {
+            emptyText.visibility = View.VISIBLE
+            emptyText.text = "Альбомов не найдено"
+            albumGrid.visibility = View.GONE
+            return
+        }
+        albumGrid.visibility = View.VISIBLE
+        val inflater = LayoutInflater.from(this)
+        albumGrid.adapter = object : ArrayAdapter<AlbumCard>(
+            this, R.layout.item_album, albums
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = convertView ?: inflater.inflate(R.layout.item_album, parent, false)
+                val a = albums[position]
+                val art = v.findViewById<ImageView>(R.id.albumArt)
+                val cover = loadCover(a.coverAlbumId)
+                if (cover != null) {
+                    art.setImageBitmap(cover)
+                } else {
+                    art.setImageResource(R.drawable.ic_music_note)
+                }
+                v.findViewById<TextView>(R.id.albumName).text = a.name
+                v.findViewById<TextView>(R.id.albumCount).text = "${a.uris.size} Песни"
+                return v
+            }
+        }
+    }
+
+    private fun showArtists() {
+        if (artists.isEmpty()) {
+            emptyText.visibility = View.VISIBLE
+            emptyText.text = "Исполнителей не найдено"
+            artistGrid.visibility = View.GONE
+            return
+        }
+        artistGrid.visibility = View.VISIBLE
+        val inflater = LayoutInflater.from(this)
+        artistGrid.adapter = object : ArrayAdapter<ArtistCard>(
+            this, R.layout.item_artist, artists
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = convertView ?: inflater.inflate(R.layout.item_artist, parent, false)
+                val c = artists[position]
+                val art = v.findViewById<ImageView>(R.id.artistArt)
+                val cover = loadCover(coverIdOf(c))
+                if (cover != null) {
+                    val rd = RoundedBitmapDrawableFactory.create(resources, cover)
+                    rd.isCircular = true
+                    art.setImageDrawable(rd)
+                } else {
+                    art.setImageResource(R.drawable.ic_music_note)
+                }
+                v.findViewById<TextView>(R.id.artistName).text = c.name
+                v.findViewById<TextView>(R.id.artistSub).text =
+                    "${c.albums.size} Альбомы • ${c.uris.size} Песни"
+                return v
+            }
+        }
+    }
+
+    private fun coverIdOf(c: ArtistCard): Long {
+        for (t in tracks) {
+            if (t.uri == c.uris.firstOrNull()) return t.albumId
+        }
+        return 0
     }
 
     private fun updateFavButton() {
@@ -541,7 +662,84 @@ class LibraryActivity : AppCompatActivity() {
                 )
             }
         }
+        buildAlbums()
+        buildArtists()
         rebuildList()
+    }
+
+    private fun normalize(s: String): String =
+        s.trim().replace(Regex("\\s+"), " ")
+
+    private fun splitArtist(s: String): List<String> =
+        s.split(Regex("(?i)\\s*(?:feat\\.?|ft\\.?|&)\\s*|\\s*,\\s*"))
+            .map { normalize(it) }
+            .filter { it.isNotEmpty() }
+
+    private fun buildAlbums() {
+        albums.clear()
+        val map = LinkedHashMap<String, AlbumCard>()
+        for (t in tracks) {
+            val key = t.album.trim().lowercase().ifEmpty { "без альбома" }
+            val card = map.getOrPut(key) {
+                AlbumCard(
+                    name = t.album.trim().ifEmpty { "Без альбома" },
+                    coverAlbumId = t.albumId
+                )
+            }
+            card.uris.add(t.uri)
+            card.durations.add(t.duration)
+        }
+        albums.addAll(map.values.sortedBy { it.name.lowercase() })
+    }
+
+    private fun buildArtists() {
+        artists.clear()
+        val solo = LinkedHashMap<String, ArtistCard>()
+        val duet = LinkedHashMap<String, MutableList<Pair<Track, String>>>()
+
+        for (t in tracks) {
+            val parts = splitArtist(t.artist)
+            if (parts.size <= 1) {
+                val key = normalize(t.artist)
+                if (key.isNotEmpty()) {
+                    val c = solo.getOrPut(key) { ArtistCard(parts.getOrElse(0) { key }) }
+                    c.uris.add(t.uri)
+                    c.durations.add(t.duration)
+                    c.albums.add(t.album.trim().lowercase())
+                }
+            } else {
+                val key = normalize(t.artist)
+                duet.getOrPut(key) { mutableListOf() }.add(Pair(t, t.artist))
+            }
+        }
+
+        for ((_, list) in duet) {
+            if (list.size >= 3) {
+                val card = ArtistCard(list.first().second)
+                for ((t, _) in list) {
+                    card.uris.add(t.uri)
+                    card.durations.add(t.duration)
+                    card.albums.add(t.album.trim().lowercase())
+                }
+                artists.add(card)
+            } else {
+                for ((t, str) in list) {
+                    for (p in splitArtist(str)) {
+                        val key = p.lowercase()
+                        val c = solo.getOrPut(key) { ArtistCard(p) }
+                        c.uris.add(t.uri)
+                        c.durations.add(t.duration)
+                        c.albums.add(t.album.trim().lowercase())
+                    }
+                }
+            }
+        }
+
+        for ((_, c) in solo) {
+            if (c.uris.size >= 3) artists.add(c)
+        }
+
+        artists.sortBy { it.name.lowercase() }
     }
 
     private fun isRu(t: Track): Boolean {
@@ -552,6 +750,15 @@ class LibraryActivity : AppCompatActivity() {
     private fun startsWithDigit(s: String): Boolean {
         val c = s.trim().firstOrNull() ?: return false
         return c.isDigit()
+    }
+
+    private fun formatTotal(ms: Long): String {
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        else String.format("%d:%02d", m, s)
     }
 
     private fun headerFor(t: Track): String = when (sortMode) {
@@ -609,6 +816,7 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun rebuildList() {
+        if (currentTab != 0) return
         shown.clear()
         val q = query.trim().lowercase()
         val filtered = tracks.filter { t ->
