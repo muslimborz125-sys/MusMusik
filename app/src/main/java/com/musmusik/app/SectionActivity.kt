@@ -25,21 +25,22 @@ import java.util.Collections
 
 class SectionActivity : AppCompatActivity() {
 
-    private data class Track(
+    private data class Entry(
         val uri: String,
         val title: String,
         val artist: String,
         val duration: Long,
         val albumId: Long,
-        val album: String,
         val size: Long,
         val year: Int,
-        val trackNo: Int
+        val trackNo: Int,
+        val available: Boolean
     )
 
-    private val tracks = mutableListOf<Track>()
+    private val entries = mutableListOf<Entry>()
     private val coverCache = HashMap<Long, Bitmap?>()
     private var type = ""
+    private var playlistName = ""
     private lateinit var prefs: SharedPreferences
 
     private lateinit var trackList: ListView
@@ -57,6 +58,8 @@ class SectionActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
         type = intent.getStringExtra("type") ?: ""
+        playlistName = intent.getStringExtra("playlist_name") ?: ""
+
         findViewById<TextView>(R.id.sectionTitle).text = intent.getStringExtra("title") ?: ""
         findViewById<TextView>(R.id.sectionSub1).text = intent.getStringExtra("sub1") ?: ""
         findViewById<TextView>(R.id.sectionSub2).text = intent.getStringExtra("sub2") ?: ""
@@ -68,35 +71,53 @@ class SectionActivity : AppCompatActivity() {
         nowPlayingCover = findViewById(R.id.nowPlayingCover)
         barPlay = findViewById(R.id.barPlay)
 
-        val uris = intent.getStringArrayListExtra("uris") ?: ArrayList()
-        loadTracks(uris)
+        val addBtn = findViewById<Button>(R.id.btnAddTracks)
+        if (type == "playlist") {
+            addBtn.visibility = View.VISIBLE
+            addBtn.setOnClickListener {
+                val i = Intent(this, LibraryActivity::class.java)
+                i.putExtra("add_to_playlist", playlistName)
+                startActivity(i)
+            }
+        }
+
+        loadContent()
         fillHeader()
 
         findViewById<Button>(R.id.btnPlayAll).setOnClickListener {
-            if (tracks.isEmpty()) return@setOnClickListener
-            PlayerEngine.setQueue(ArrayList(tracks.map { it.uri }), 0)
+            val avail = entries.filter { it.available }
+            if (avail.isEmpty()) return@setOnClickListener
+            PlayerEngine.setQueue(ArrayList(avail.map { it.uri }), 0)
             PlayerEngine.playAt(0)
+            markPlayed(avail[0].uri)
             updateNowPlayingBar()
         }
         findViewById<Button>(R.id.btnShuffle).setOnClickListener {
-            if (tracks.isEmpty()) return@setOnClickListener
-            val list = ArrayList(tracks.map { it.uri })
+            val avail = entries.filter { it.available }
+            if (avail.isEmpty()) return@setOnClickListener
+            val list = ArrayList(avail.map { it.uri })
             Collections.shuffle(list)
             PlayerEngine.setQueue(list, 0)
             PlayerEngine.playAt(0)
+            markPlayed(list[0])
             updateNowPlayingBar()
         }
 
         trackList.setOnItemClickListener { _, _, position, _ ->
-            val uris2 = ArrayList(tracks.map { it.uri })
-            PlayerEngine.setQueue(uris2, position)
-            PlayerEngine.playAt(position)
+            val e = entries.getOrNull(position) ?: return@setOnItemClickListener
+            if (!e.available) return@setOnItemClickListener
+            val avail = entries.filter { it.available }
+            val uris = ArrayList(avail.map { it.uri })
+            val index = uris.indexOf(e.uri)
+            PlayerEngine.setQueue(uris, index)
+            PlayerEngine.playAt(index)
+            markPlayed(e.uri)
             updateNowPlayingBar()
         }
 
         trackList.setOnItemLongClickListener { _, _, position, _ ->
-            val t = tracks.getOrNull(position) ?: return@setOnItemLongClickListener false
-            showTrackMenu(t)
+            val e = entries.getOrNull(position) ?: return@setOnItemLongClickListener false
+            if (e.available) showTrackMenu(e)
             true
         }
 
@@ -127,11 +148,20 @@ class SectionActivity : AppCompatActivity() {
         super.onResume()
         PlayerEngine.onUpdated = { runOnUiThread { updateNowPlayingBar() } }
         updateNowPlayingBar()
+        if (type == "playlist") {
+            loadContent()
+            fillHeader()
+            buildList()
+        }
     }
 
     override fun onPause() {
         super.onPause()
         PlayerEngine.onUpdated = null
+    }
+
+    private fun markPlayed(uri: String) {
+        prefs.edit().putLong("lastplay_$uri", System.currentTimeMillis()).apply()
     }
 
     private fun updateNowPlayingBar() {
@@ -154,71 +184,79 @@ class SectionActivity : AppCompatActivity() {
 
     private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
 
-    private fun showTrackMenu(track: Track) {
-        val fav = isFav(track.uri)
-        val options = arrayOf(
-            if (fav) "Убрать из избранного" else "Добавить в избранное",
-            "Воспроизвести далее",
-            "В конец очереди",
-            "Добавить в плейлист…",
-            "Поделиться",
-            "Поиск на YouTube",
-            "Подробнее",
-            "Отмена"
-        )
+    private fun showTrackMenu(e: Entry) {
+        val fav = isFav(e.uri)
+        val list = mutableListOf<String>()
+        if (type == "playlist") list.add("Убрать из плейлиста")
+        list.add(if (fav) "Убрать из избранного" else "Добавить в избранное")
+        list.add("Воспроизвести далее")
+        list.add("В конец очереди")
+        list.add("Поделиться")
+        list.add("Поиск на YouTube")
+        list.add("Подробнее")
+        list.add("Отмена")
+        val options = list.toTypedArray()
+        val offset = if (type == "playlist") 1 else 0
+
         AlertDialog.Builder(this)
-            .setTitle(track.title)
+            .setTitle(e.title)
             .setItems(options) { _, which ->
-                when (which) {
+                when (which - offset) {
+                    -1 -> {
+                        PlaylistStore.removeTrack(this, playlistName, e.uri)
+                        loadContent()
+                        buildList()
+                        fillHeader()
+                        Toast.makeText(this, "Убрано из «$playlistName»", Toast.LENGTH_SHORT).show()
+                    }
                     0 -> {
-                        prefs.edit().putBoolean("fav_${track.uri}", !fav).apply()
+                        prefs.edit().putBoolean("fav_${e.uri}", !fav).apply()
                         trackList.invalidateViews()
                     }
                     1 -> {
                         if (PlayerEngine.queueSize() == 0) {
-                            PlayerEngine.setQueue(listOf(track.uri), 0)
+                            PlayerEngine.setQueue(listOf(e.uri), 0)
                             PlayerEngine.playAt(0)
                         } else {
-                            PlayerEngine.insertAfterCurrent(track.uri, track.title)
+                            PlayerEngine.insertAfterCurrent(e.uri, e.title)
                             Toast.makeText(this, "Играет следующим", Toast.LENGTH_SHORT).show()
                         }
                     }
                     2 -> {
                         if (PlayerEngine.queueSize() == 0) {
-                            PlayerEngine.setQueue(listOf(track.uri), 0)
+                            PlayerEngine.setQueue(listOf(e.uri), 0)
                             PlayerEngine.playAt(0)
                         } else {
-                            PlayerEngine.addToQueueEnd(track.uri, track.title)
+                            PlayerEngine.addToQueueEnd(e.uri, e.title)
                             Toast.makeText(this, "Добавлено в конец очереди", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    3 -> showAddToPlaylistDialogFor(listOf(track.uri))
-                    4 -> {
+                    3 -> {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "${track.artist} — ${track.title}")
+                            putExtra(Intent.EXTRA_TEXT, "${e.artist} — ${e.title}")
                         }
                         startActivity(Intent.createChooser(send, "Поделиться"))
                     }
-                    5 -> {
-                        val q = URLEncoder.encode("${track.artist} ${track.title}", "UTF-8")
+                    4 -> {
+                        val q = URLEncoder.encode("${e.artist} ${e.title}", "UTF-8")
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")))
-                        } catch (e: Exception) {
+                        } catch (ex: Exception) {
                             Toast.makeText(this, "Нет браузера", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    6 -> {
-                        val sizeMb = track.size / (1024 * 1024)
+                    5 -> {
+                        val sizeMb = e.size / (1024 * 1024)
                         AlertDialog.Builder(this)
-                            .setTitle(track.title)
+                            .setTitle(e.title)
                             .setMessage(
-                                "Исполнитель: ${track.artist}\n" +
-                                "Альбом: ${track.album}\n" +
-                                "Год: ${if (track.year > 0) track.year.toString() else "неизвестен"}\n" +
-                                "Длительность: ${formatDuration(track.duration)}\n" +
+                                "Исполнитель: ${e.artist}\n" +
+                                "Альбом: ${e.albumOf()}\n" +
+                                "Год: ${if (e.year > 0) e.year.toString() else "неизвестен"}\n" +
+                                "Длительность: ${formatDuration(e.duration)}\n" +
                                 "Размер: ~$sizeMb МБ\n" +
-                                "Слушали: ${prefs.getInt("play_${track.uri}", 0)} раз"
+                                "Слушали: ${prefs.getInt("play_${e.uri}", 0)} раз"
                             )
                             .setPositiveButton("Ок", null)
                             .show()
@@ -227,6 +265,8 @@ class SectionActivity : AppCompatActivity() {
             }
             .show()
     }
+
+    private fun Entry.albumOf(): String = albumName
 
     private fun showAddToPlaylistDialogFor(uris: List<String>) {
         val names = PlaylistStore.names(this).toTypedArray()
@@ -262,10 +302,10 @@ class SectionActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun loadTracks(filter: List<String>) {
-        tracks.clear()
-        coverCache.clear()
-        val wanted = HashSet(filter)
+    private var albumName = ""
+
+    private fun loadContent() {
+        entries.clear()
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -277,6 +317,7 @@ class SectionActivity : AppCompatActivity() {
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.TRACK
         )
+        val byUri = HashMap<String, Array<Any>>()
         contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
@@ -290,18 +331,56 @@ class SectionActivity : AppCompatActivity() {
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     id.toString()
                 )
-                if (!wanted.contains(uri.toString())) continue
-                tracks.add(
-                    Track(
-                        uri = uri.toString(),
-                        title = c.getString(1) ?: "Без названия",
-                        artist = c.getString(2) ?: "Неизвестный исполнитель",
-                        duration = c.getLong(3),
-                        albumId = c.getLong(4),
-                        album = c.getString(5) ?: "Без альбома",
-                        size = c.getLong(6),
-                        year = c.getInt(7),
-                        trackNo = c.getInt(8)
+                byUri[uri.toString()] = arrayOf(
+                    c.getString(1) ?: "Без названия",
+                    c.getString(2) ?: "Неизвестный исполнитель",
+                    c.getLong(3),
+                    c.getLong(4),
+                    c.getString(5) ?: "Без альбома",
+                    c.getLong(6),
+                    c.getInt(7),
+                    c.getInt(8)
+                )
+            }
+        }
+
+        if (type == "playlist") {
+            val uris = PlaylistStore.tracks(this, playlistName)
+            for (u in uris) {
+                val row = byUri[u]
+                if (row != null) {
+                    entries.add(
+                        Entry(
+                            uri = u,
+                            title = row[0] as String,
+                            artist = row[1] as String,
+                            duration = row[2] as Long,
+                            albumId = row[3] as Long,
+                            size = row[5] as Long,
+                            year = row[6] as Int,
+                            trackNo = row[7] as Int,
+                            available = true
+                        )
+                    )
+                } else {
+                    entries.add(Entry(u, "Трек недоступен", "", 0, 0, 0, 0, 0, false))
+                }
+            }
+        } else {
+            val wanted = HashSet(intent.getStringArrayListExtra("uris") ?: ArrayList())
+            for ((u, row) in byUri) {
+                if (!wanted.contains(u)) continue
+                entries.add(
+                    Entry(
+                        uri = u,
+                        title = row[0] as String,
+                        artist = row[1] as String,
+                        duration = row[2] as Long,
+                        albumId = row[3] as Long,
+                        size = row[5] as Long,
+                        year = row[6] as Int,
+                        trackNo = row[7] as Int,
+                        available = true
                     )
                 )
             }
@@ -310,7 +389,9 @@ class SectionActivity : AppCompatActivity() {
 
     private fun fillHeader() {
         val ids = LinkedHashSet<Long>()
-        for (t in tracks) ids.add(t.albumId)
+        for (e in entries) {
+            if (e.available) ids.add(e.albumId)
+        }
         val list = ids.toList().take(4)
         val arts = listOf(
             findViewById<ImageView>(R.id.art1),
@@ -329,8 +410,8 @@ class SectionActivity : AppCompatActivity() {
         }
     }
 
-    private fun isRu(t: Track): Boolean {
-        val c = t.title.trim().firstOrNull() ?: return false
+    private fun isRu(title: String): Boolean {
+        val c = title.trim().firstOrNull() ?: return false
         return c.code in 0x0400..0x04FF
     }
 
@@ -340,21 +421,21 @@ class SectionActivity : AppCompatActivity() {
     }
 
     private fun buildList() {
-        val sorted = if (type == "album") {
-            tracks.sortedWith(
-                compareBy<Track> { it.trackNo }.thenBy { it.title.lowercase() }
+        val sorted = when (type) {
+            "album" -> entries.sortedWith(
+                compareBy<Entry> { it.trackNo }.thenBy { it.title.lowercase() }
             )
-        } else {
-            tracks.sortedWith(
-                compareBy<Track> { if (isRu(it)) 1 else 0 }
+            "playlist" -> entries
+            else -> entries.sortedWith(
+                compareBy<Entry> { if (isRu(it.title)) 1 else 0 }
                     .thenBy { if (startsWithDigit(it.title)) 0 else 1 }
                     .thenBy { it.title.lowercase() }
             )
         }
-        tracks.clear()
-        tracks.addAll(sorted)
+        entries.clear()
+        entries.addAll(sorted)
 
-        if (tracks.isEmpty()) {
+        if (entries.none { it.available }) {
             emptyText.visibility = View.VISIBLE
             trackList.visibility = View.GONE
         } else {
@@ -363,28 +444,36 @@ class SectionActivity : AppCompatActivity() {
         }
 
         val inflater = LayoutInflater.from(this)
-        val adapter = object : ArrayAdapter<Track>(this, R.layout.item_track, tracks) {
+        val adapter = object : ArrayAdapter<Entry>(this, R.layout.item_track, entries) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView ?: inflater.inflate(R.layout.item_track, parent, false)
-                val t = tracks[position]
+                val e = entries[position]
                 val t1 = v.findViewById<TextView>(R.id.text1)
-                t1.text = t.title
-                val count = prefs.getInt("play_${t.uri}", 0)
-                val plays = if (count > 0) " · слушали: $count" else ""
-                v.findViewById<TextView>(R.id.text2).text =
-                    "${t.artist} · ${formatDuration(t.duration)}$plays"
-                val playing = PlayerEngine.isPrepared && PlayerEngine.currentUri() == t.uri
-                t1.setTextColor(if (playing) 0xFFB388FF.toInt() else 0xFFE0E0E0.toInt())
+                t1.text = e.title
+                if (e.available) {
+                    val count = prefs.getInt("play_${e.uri}", 0)
+                    val plays = if (count > 0) " · слушали: $count" else ""
+                    v.findViewById<TextView>(R.id.text2).text =
+                        "${e.artist} · ${formatDuration(e.duration)}$plays"
+                    t1.setTextColor(0xFFE0E0E0.toInt())
+                } else {
+                    v.findViewById<TextView>(R.id.text2).text = "файл не найден"
+                    t1.setTextColor(0xFF6B6B6B.toInt())
+                }
+                val playing = e.available && PlayerEngine.isPrepared &&
+                    PlayerEngine.currentUri() == e.uri
+                if (playing) t1.setTextColor(0xFFB388FF.toInt())
                 val art = v.findViewById<ImageView>(R.id.albumArt)
-                val cover = loadCover(t.albumId)
-                if (cover != null) {
-                    art.setImageBitmap(cover)
+                if (e.available) {
+                    val cover = loadCover(e.albumId)
+                    if (cover != null) art.setImageBitmap(cover)
+                    else art.setImageResource(R.drawable.ic_music_note)
                 } else {
                     art.setImageResource(R.drawable.ic_music_note)
                 }
                 v.findViewById<ImageView>(R.id.selCheck).visibility = View.GONE
                 v.findViewById<ImageView>(R.id.menuMore).setOnClickListener {
-                    showTrackMenu(t)
+                    if (e.available) showTrackMenu(e)
                 }
                 return v
             }
