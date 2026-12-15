@@ -499,10 +499,10 @@ class SectionActivity : AppCompatActivity() {
                 }
             }
         } else {
-            val wanted = HashSet(intent.getStringArrayListExtra("uris") ?: ArrayList())
-            for ((u, row) in byUri) {
-                if (!wanted.contains(u)) continue
+            val wanted = intent.getStringArrayListExtra("uris") ?: ArrayList()
+            for (u in wanted) {
                 if (isHidden(u)) continue
+                val row = byUri[u] ?: continue
                 entries.add(
                     Entry(
                         uri = u,
@@ -559,8 +559,7 @@ class SectionActivity : AppCompatActivity() {
             "album" -> entries.sortedWith(
                 compareBy<Entry> { it.trackNo }.thenBy { it.title.lowercase() }
             )
-            "playlist" -> entries.toList()
-            "smart" -> entries.toList()
+            "playlist", "smart" -> entries.toList()
             else -> entries.sortedWith(
                 compareBy<Entry> { if (isRu(it.title)) 1 else 0 }
                     .thenBy { if (startsWithDigit(it.title)) 0 else 1 }
