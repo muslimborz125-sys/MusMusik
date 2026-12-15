@@ -13,8 +13,15 @@ object PlayerEngine {
     private var appContext: Context? = null
 
     private val queue = mutableListOf<String>()
+    private val queueTitles = mutableListOf<String>()
+    private val originalQueue = mutableListOf<String>()
+    private val originalTitles = mutableListOf<String>()
     var queuePos = -1
         private set
+
+    const val REPEAT_OFF = 0
+    const val REPEAT_QUEUE = 1
+    const val REPEAT_ONE = 2
 
     var player: MediaPlayer? = null
         private set
@@ -35,14 +42,138 @@ object PlayerEngine {
         if (appContext == null) appContext = context.applicationContext
     }
 
+    private fun prefs() =
+        appContext?.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
+
     fun isPlaying() = try { player?.isPlaying == true } catch (e: Exception) { false }
     fun position(): Int = try { player?.currentPosition ?: 0 } catch (e: Exception) { 0 }
     fun duration(): Int = try { player?.duration ?: 0 } catch (e: Exception) { 0 }
 
+    fun queueSnapshot(): List<String> = queue.toList()
+    fun queueTitleAt(index: Int): String =
+        queueTitles.getOrNull(index) ?: "Трек ${index + 1}"
+    fun queueSize(): Int = queue.size
+    fun currentUri(): String? = queue.getOrNull(queuePos)
+
+    fun repeatMode(): Int = prefs()?.getInt("repeat_mode", REPEAT_OFF) ?: REPEAT_OFF
+
+    fun cycleRepeat(): Int {
+        val next = (repeatMode() + 1) % 3
+        prefs()?.edit()?.putInt("repeat_mode", next)?.apply()
+        onUpdated?.invoke()
+        return next
+    }
+
+    fun isShuffled(): Boolean = prefs()?.getBoolean("shuffle", false) ?: false
+
+    fun toggleShuffle() {
+        val p = prefs() ?: return
+        if (queue.size < 2) {
+            p.edit().putBoolean("shuffle", !isShuffled()).apply()
+            onUpdated?.invoke()
+            return
+        }
+        if (!isShuffled()) {
+            originalQueue.clear()
+            originalQueue.addAll(queue)
+            originalTitles.clear()
+            originalTitles.addAll(queueTitles)
+            val curPos = queuePos
+            val currentUri = queue.getOrNull(curPos)
+            val currentTitle = queueTitles.getOrNull(curPos)
+            val othersU = queue.filterIndexed { i, _ -> i != curPos }
+            val othersT = queueTitles.filterIndexed { i, _ -> i != curPos }
+            othersU.shuffle()
+            queue.clear()
+            queueTitles.clear()
+            if (currentUri != null) { queue.add(currentUri); queueTitles.add(currentTitle ?: "Текущий трек") }
+            queue.addAll(othersU)
+            queueTitles.addAll(othersT)
+            queuePos = if (currentUri != null) 0 else -1
+            p.edit().putBoolean("shuffle", true).apply()
+        } else {
+            val currentUri = queue.getOrNull(queuePos)
+            queue.clear()
+            queue.addAll(originalQueue)
+            queueTitles.clear()
+            queueTitles.addAll(originalTitles)
+            queuePos = currentUri?.let { queue.indexOf(it) } ?: -1
+            p.edit().putBoolean("shuffle", false).apply()
+        }
+        onUpdated?.invoke()
+    }
+
     fun setQueue(uris: List<String>, startIndex: Int) {
+        setQueue(uris, null, startIndex)
+    }
+
+    fun setQueue(uris: List<String>, titles: List<String>?, startIndex: Int) {
         queue.clear()
         queue.addAll(uris)
+        queueTitles.clear()
+        if (titles != null) queueTitles.addAll(titles)
+        originalQueue.clear()
+        originalQueue.addAll(uris)
+        originalTitles.clear()
+        if (titles != null) originalTitles.addAll(titles)
         queuePos = if (uris.isEmpty()) -1 else startIndex.coerceIn(0, uris.size - 1)
+        if (isShuffled() && queue.size > 1) {
+            val cur = queuePos
+            val currentUri = queue[cur]
+            val currentTitle = queueTitles.getOrNull(cur)
+            val othersU = queue.filterIndexed { i, _ -> i != cur }
+            val othersT = queueTitles.filterIndexed { i, _ -> i != cur }
+            othersU.shuffle()
+            queue.clear()
+            queueTitles.clear()
+            queue.add(currentUri)
+            queueTitles.add(currentTitle ?: "Текущий трек")
+            queue.addAll(othersU)
+            queueTitles.addAll(othersT)
+            queuePos = 0
+        }
+        onUpdated?.invoke()
+    }
+
+    fun addToQueueEnd(uri: String, name: String) {
+        if (queuePos < 0) {
+            queue.add(uri); queueTitles.add(name); queuePos = 0
+        } else {
+            queue.add(uri); queueTitles.add(name)
+        }
+        onUpdated?.invoke()
+    }
+
+    fun insertAfterCurrent(uri: String, name: String) {
+        if (queuePos < 0) {
+            queue.add(uri); queueTitles.add(name); queuePos = 0
+        } else {
+            queue.add(queuePos + 1, uri)
+            queueTitles.add(queuePos + 1, name)
+        }
+        onUpdated?.invoke()
+    }
+
+    fun removeFromQueue(index: Int) {
+        if (index < 0 || index >= queue.size) return
+        val wasCurrent = index == queuePos
+        queue.removeAt(index)
+        if (index < queueTitles.size) queueTitles.removeAt(index)
+        originalQueue.clear()
+        originalQueue.addAll(queue)
+        originalTitles.clear()
+        originalTitles.addAll(queueTitles)
+        if (wasCurrent) {
+            if (queue.isEmpty()) {
+                stop()
+            } else {
+                if (queuePos >= queue.size) queuePos = queue.size - 1
+                playAt(queuePos)
+            }
+        } else if (index < queuePos) {
+            queuePos--
+        }
+        onUpdated?.invoke()
     }
 
     fun playAt(index: Int) {
@@ -52,19 +183,35 @@ object PlayerEngine {
     }
 
     fun playNext(): Boolean {
+        if (queue.isEmpty() || queuePos < 0) return false
         if (queuePos < queue.size - 1) {
             playAt(queuePos + 1)
+            return true
+        }
+        if (repeatMode() == REPEAT_QUEUE) {
+            playAt(0)
             return true
         }
         return false
     }
 
     fun playPrev(): Boolean {
+        if (queue.isEmpty() || queuePos < 0) return false
+        val pos = try { player?.currentPosition ?: 0 } catch (e: Exception) { 0 }
+        if (pos > 3000) {
+            seekTo(0)
+            return true
+        }
         if (queuePos > 0) {
             playAt(queuePos - 1)
             return true
         }
-        return false
+        if (repeatMode() == REPEAT_QUEUE) {
+            playAt(queue.size - 1)
+            return true
+        }
+        seekTo(0)
+        return true
     }
 
     fun play(uri: Uri, startAt: Int = 0) {
@@ -72,7 +219,11 @@ object PlayerEngine {
         release()
         finished = false
         val prefs = context.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
-        prefs.edit().putInt("play_$uri", prefs.getInt("play_$uri", 0) + 1).apply()
+        prefs.edit()
+            .putInt("play_$uri", prefs.getInt("play_$uri", 0) + 1)
+            .putString("last_uri", uri.toString())
+            .putBoolean("last_dismissed", false)
+            .apply()
         try {
             val r = MediaMetadataRetriever()
             r.setDataSource(context, uri)
@@ -83,6 +234,14 @@ object PlayerEngine {
             cover = if (art != null) scale(BitmapFactory.decodeByteArray(art, 0, art.size)) else null
             title = t ?: cleanFileName(getFileName(uri))
             artist = a
+            if (queuePos >= 0 && queuePos < queueTitles.size) {
+                queueTitles[queuePos] = title
+                originalQueue.clear()
+                originalQueue.addAll(queue)
+                originalTitles.clear()
+                originalTitles.addAll(queueTitles)
+            }
+            prefs.edit().putString("last_title", title).apply()
         } catch (e: Exception) {
             cover = null
             title = cleanFileName(getFileName(uri))
@@ -98,12 +257,21 @@ object PlayerEngine {
             )
             p.setDataSource(context, uri)
             p.setOnCompletionListener {
-                if (queuePos < queue.size - 1) {
-                    queuePos++
-                    play(Uri.parse(queue[queuePos]), 0)
-                } else {
-                    finished = true
-                    onUpdated?.invoke()
+                when (repeatMode()) {
+                    REPEAT_ONE -> play(Uri.parse(queue[queuePos]), 0)
+                    REPEAT_QUEUE -> {
+                        queuePos = (queuePos + 1) % queue.size
+                        play(Uri.parse(queue[queuePos]), 0)
+                    }
+                    else -> {
+                        if (queuePos < queue.size - 1) {
+                            queuePos++
+                            play(Uri.parse(queue[queuePos]), 0)
+                        } else {
+                            finished = true
+                            onUpdated?.invoke()
+                        }
+                    }
                 }
             }
             p.prepare()
@@ -152,6 +320,9 @@ object PlayerEngine {
         artist = null
         cover = null
         queue.clear()
+        queueTitles.clear()
+        originalQueue.clear()
+        originalTitles.clear()
         queuePos = -1
         PlaybackService.stopFor(context)
         onUpdated?.invoke()
