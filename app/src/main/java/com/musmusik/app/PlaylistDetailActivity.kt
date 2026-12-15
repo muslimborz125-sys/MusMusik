@@ -88,7 +88,8 @@ class PlaylistDetailActivity : AppCompatActivity() {
             "В конец очереди",
             "Поделиться",
             "Поиск на YouTube",
-            "Подробнее"
+            "Подробнее",
+            "Отмена"
         )
         AlertDialog.Builder(this)
             .setTitle(entry.title)
@@ -133,7 +134,6 @@ class PlaylistDetailActivity : AppCompatActivity() {
                         }
                     }
                     5 -> {
-                        val sizeMb = 0
                         AlertDialog.Builder(this)
                             .setTitle(entry.title)
                             .setMessage(
