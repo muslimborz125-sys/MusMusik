@@ -59,6 +59,7 @@ class LibraryActivity : AppCompatActivity() {
     private var sortReverse = false
     private var onlyFav = false
     private var addToPlaylist: String? = null
+    private var currentTab = 0
 
     private var selectionMode = false
     private val selectedUris = HashSet<String>()
@@ -68,12 +69,19 @@ class LibraryActivity : AppCompatActivity() {
         "ПРОДОЛЖИТЕЛЬНОСТЬ", "ДАТА ДОБАВЛЕНИЯ", "ДАТА ИЗМЕНЕНИЯ", "ПО СЛУШАНИЯМ"
     )
 
+    private val tabIds = intArrayOf(
+        R.id.tabTracks, R.id.tabAlbums, R.id.tabArtists, R.id.tabGenres,
+        R.id.tabYears, R.id.tabPlaylists, R.id.tabFolders
+    )
+    private val tabNames = arrayOf(
+        "ТРЕКИ", "АЛЬБОМЫ", "ИСПОЛНИТЕЛИ", "ЖАНРЫ", "ГОДА", "ПЛЕЙЛИСТЫ", "ПАПКИ"
+    )
+
     private lateinit var trackList: ListView
     private lateinit var emptyText: TextView
     private lateinit var searchField: EditText
     private lateinit var btnSort: Button
     private lateinit var btnFav: Button
-    private lateinit var btnPlaylists: Button
     private lateinit var selBar: View
     private lateinit var selCount: TextView
     private lateinit var nowPlayingBar: View
@@ -119,7 +127,6 @@ class LibraryActivity : AppCompatActivity() {
         searchField = findViewById(R.id.searchField)
         btnSort = findViewById(R.id.btnSort)
         btnFav = findViewById(R.id.btnFav)
-        btnPlaylists = findViewById(R.id.btnPlaylists)
         selBar = findViewById(R.id.selBar)
         selCount = findViewById(R.id.selCount)
         nowPlayingBar = findViewById(R.id.nowPlayingBar)
@@ -127,8 +134,18 @@ class LibraryActivity : AppCompatActivity() {
         nowPlayingCover = findViewById(R.id.nowPlayingCover)
         barPlay = findViewById(R.id.barPlay)
 
-        btnPlaylists.setOnClickListener {
-            startActivity(Intent(this, PlaylistActivity::class.java))
+        if (addToPlaylist != null) {
+            findViewById<View>(R.id.tabScroll).visibility = View.GONE
+        }
+
+        for (i in tabIds.indices) {
+            findViewById<TextView>(tabIds[i]).setOnClickListener {
+                if (i == 5) {
+                    startActivity(Intent(this, PlaylistActivity::class.java))
+                } else {
+                    selectTab(i)
+                }
+            }
         }
 
         btnFav.setOnClickListener {
@@ -138,34 +155,24 @@ class LibraryActivity : AppCompatActivity() {
         }
         updateFavButton()
 
-        if (addToPlaylist != null) {
-            btnSort.text = "ГОТОВО"
-            btnSort.setOnClickListener { finish() }
-            Toast.makeText(
-                this,
-                "Тапай треки — добавятся в «$addToPlaylist»",
-                Toast.LENGTH_LONG
-            ).show()
-        } else {
-            btnSort.text = "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
-            btnSort.setOnClickListener {
-                AlertDialog.Builder(this)
-                    .setTitle("Сортировка")
-                    .setItems(sortNames) { _, which ->
-                        if (which == sortMode) {
-                            sortReverse = !sortReverse
-                        } else {
-                            sortMode = which
-                            sortReverse = false
-                        }
-                        prefs.edit().putInt("sort_mode", sortMode)
-                            .putBoolean("sort_reverse", sortReverse).apply()
-                        btnSort.text =
-                            "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
-                        rebuildList()
+        btnSort.text = "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
+        btnSort.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Сортировка")
+                .setItems(sortNames) { _, which ->
+                    if (which == sortMode) {
+                        sortReverse = !sortReverse
+                    } else {
+                        sortMode = which
+                        sortReverse = false
                     }
-                    .show()
-            }
+                    prefs.edit().putInt("sort_mode", sortMode)
+                        .putBoolean("sort_reverse", sortReverse).apply()
+                    btnSort.text =
+                        "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
+                    rebuildList()
+                }
+                .show()
         }
 
         searchField.addTextChangedListener(object : TextWatcher {
@@ -256,6 +263,7 @@ class LibraryActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java))
         }
 
+        selectTab(0)
         ensurePermission()
     }
 
@@ -268,6 +276,33 @@ class LibraryActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         PlayerEngine.onUpdated = null
+    }
+
+    private fun selectTab(index: Int) {
+        currentTab = index
+        for (i in tabIds.indices) {
+            val tv = findViewById<TextView>(tabIds[i])
+            if (i == index) {
+                tv.setTextColor(0xFFFFFFFF.toInt())
+                tv.setBackgroundResource(R.drawable.tab_underline)
+            } else {
+                tv.setTextColor(0xFF8E8E93.toInt())
+                tv.background = null
+            }
+        }
+        if (index == 0) {
+            searchField.visibility = View.VISIBLE
+            btnSort.visibility = View.VISIBLE
+            btnFav.visibility = View.VISIBLE
+            rebuildList()
+        } else {
+            searchField.visibility = View.GONE
+            btnSort.visibility = View.GONE
+            btnFav.visibility = View.GONE
+            trackList.visibility = View.GONE
+            emptyText.visibility = View.VISIBLE
+            emptyText.text = "Раздел «${tabNames[index]}» появится в следующем заходе"
+        }
     }
 
     private fun updateFavButton() {
@@ -283,7 +318,6 @@ class LibraryActivity : AppCompatActivity() {
         searchField.visibility = View.GONE
         btnSort.visibility = View.GONE
         btnFav.visibility = View.GONE
-        btnPlaylists.visibility = View.GONE
         selBar.visibility = View.VISIBLE
         updateSelBar()
         trackList.invalidateViews()
@@ -296,7 +330,6 @@ class LibraryActivity : AppCompatActivity() {
         searchField.visibility = View.VISIBLE
         btnSort.visibility = View.VISIBLE
         btnFav.visibility = View.VISIBLE
-        btnPlaylists.visibility = View.VISIBLE
         trackList.invalidateViews()
     }
 
@@ -511,6 +544,16 @@ class LibraryActivity : AppCompatActivity() {
         rebuildList()
     }
 
+    private fun isRu(t: Track): Boolean {
+        val c = t.title.trim().firstOrNull() ?: return false
+        return c.code in 0x0400..0x04FF
+    }
+
+    private fun startsWithDigit(s: String): Boolean {
+        val c = s.trim().firstOrNull() ?: return false
+        return c.isDigit()
+    }
+
     private fun headerFor(t: Track): String = when (sortMode) {
         0 -> letterOf(t.title)
         1 -> letterOf(t.artist)
@@ -575,7 +618,9 @@ class LibraryActivity : AppCompatActivity() {
             okQuery && (!onlyFav || isFav(t.uri))
         }
 
-        val byTitle = compareBy<Track> { it.title.lowercase() }
+        val byTitle = compareBy<Track> { if (isRu(it)) 1 else 0 }
+            .thenBy { if (startsWithDigit(it.title)) 0 else 1 }
+            .thenBy { it.title.lowercase() }
         val byArtist = compareBy<Track> { it.artist.lowercase() }
             .thenBy { it.title.lowercase() }
         val byAlbum = compareBy<Track> { it.album.lowercase() }
