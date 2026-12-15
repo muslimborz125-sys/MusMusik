@@ -694,49 +694,86 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun buildArtists() {
         artists.clear()
-        val solo = LinkedHashMap<String, ArtistCard>()
-        val duet = LinkedHashMap<String, MutableList<Pair<Track, String>>>()
+
+        val soloTracks = LinkedHashMap<String, MutableList<Track>>()
+        val soloNames = HashMap<String, String>()
+        val duetTracks = LinkedHashMap<String, Pair<String, MutableList<Track>>>()
 
         for (t in tracks) {
             val parts = splitArtist(t.artist)
             if (parts.size <= 1) {
                 val key = normalize(t.artist)
-                if (key.isNotEmpty()) {
-                    val c = solo.getOrPut(key) { ArtistCard(parts.getOrElse(0) { key }) }
-                    c.uris.add(t.uri)
-                    c.durations.add(t.duration)
-                    c.albums.add(t.album.trim().lowercase())
-                }
+                if (key.isEmpty()) continue
+                soloTracks.getOrPut(key) { mutableListOf() }.add(t)
+                if (!soloNames.containsKey(key)) soloNames[key] = t.artist.trim()
             } else {
                 val key = normalize(t.artist)
-                duet.getOrPut(key) { mutableListOf() }.add(Pair(t, t.artist))
+                duetTracks.getOrPut(key) { Pair(t.artist.trim(), mutableListOf()) }.second.add(t)
             }
         }
 
-        for ((_, list) in duet) {
+        val bigDuets = HashMap<String, Pair<String, MutableList<Track>>>()
+        for ((key, p) in duetTracks) {
+            if (p.second.size >= 3) bigDuets[key] = p
+        }
+
+        val soloInBig = HashSet<String>()
+        for ((_, p) in bigDuets) {
+            for (part in splitArtist(p.first)) {
+                val sk = normalize(part)
+                if (sk.isNotEmpty()) soloInBig.add(sk)
+            }
+        }
+
+        val soloCards = HashMap<String, ArtistCard>()
+        val mergedSolo = HashMap<String, MutableList<Track>>()
+
+        for ((key, list) in soloTracks) {
             if (list.size >= 3) {
-                val card = ArtistCard(list.first().second)
-                for ((t, _) in list) {
+                val card = ArtistCard(soloNames[key] ?: key)
+                for (t in list) {
                     card.uris.add(t.uri)
                     card.durations.add(t.duration)
                     card.albums.add(t.album.trim().lowercase())
                 }
                 artists.add(card)
-            } else {
-                for ((t, str) in list) {
-                    for (p in splitArtist(str)) {
-                        val key = p.lowercase()
-                        val c = solo.getOrPut(key) { ArtistCard(p) }
-                        c.uris.add(t.uri)
-                        c.durations.add(t.duration)
-                        c.albums.add(t.album.trim().lowercase())
-                    }
-                }
+                soloCards[key] = card
+            } else if (soloInBig.contains(key)) {
+                mergedSolo[key] = list
             }
         }
 
-        for ((_, c) in solo) {
-            if (c.uris.size >= 3) artists.add(c)
+        for ((_, p) in duetTracks) {
+            val name = p.first
+            val list = p.second
+            if (list.size >= 3) {
+                val card = ArtistCard(name)
+                for (t in list) {
+                    card.uris.add(t.uri)
+                    card.durations.add(t.duration)
+                    card.albums.add(t.album.trim().lowercase())
+                }
+                for (part in splitArtist(name)) {
+                    val sk = normalize(part)
+                    for (t in mergedSolo[sk] ?: emptyList()) {
+                        card.uris.add(t.uri)
+                        card.durations.add(t.duration)
+                        card.albums.add(t.album.trim().lowercase())
+                    }
+                }
+                artists.add(card)
+            } else {
+                for (t in list) {
+                    for (part in splitArtist(t.artist)) {
+                        val sk = normalize(part)
+                        soloCards[sk]?.let { c ->
+                            c.uris.add(t.uri)
+                            c.durations.add(t.duration)
+                            c.albums.add(t.album.trim().lowercase())
+                        }
+                    }
+                }
+            }
         }
 
         artists.sortBy { it.name.lowercase() }
