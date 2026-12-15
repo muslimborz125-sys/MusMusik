@@ -213,6 +213,29 @@
         android:fastScrollEnabled="true"
         android:fastScrollAlwaysVisible="true" />
 
+    <GridView
+        android:id="@+id/albumGrid"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="8dp"
+        android:numColumns="2"
+        android:horizontalSpacing="8dp"
+        android:verticalSpacing="12dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone" />
+
+    <GridView
+        android:id="@+id/artistGrid"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="8dp"
+        android:numColumns="1"
+        android:divider="@null"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/emptyText"
         android:layout_width="match_parent"
