@@ -60,7 +60,8 @@ class LibraryActivity : AppCompatActivity() {
         val name: String,
         val coverAlbumId: Long,
         val uris: MutableList<String> = mutableListOf(),
-        val durations: MutableList<Long> = mutableListOf()
+        val durations: MutableList<Long> = mutableListOf(),
+        val key: String = name.lowercase()
     )
 
     private data class ArtistCard(
@@ -833,7 +834,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         val adapter = SimpleCardAdapter<AlbumCard>(
             this, R.layout.item_album,
-            { it.name.lowercase().hashCode().toLong() }
+            { it.key.hashCode().toLong() }
         ) { v, a ->
             val art = v.findViewById<ImageView>(R.id.albumArt)
             val cover = loadCover(a.coverAlbumId, a.uris.firstOrNull())
@@ -1427,15 +1428,17 @@ class LibraryActivity : AppCompatActivity() {
                     )
                     if (isHidden(uri.toString())) continue
                     val rawGenre = if (iGenre >= 0) text(iGenre) else genreByTrackId[id] ?: ""
+                    val path = text(iData)
                     val rawTitle = FileNameParser.cleanDisplayTitle(text(iTitle))
                         .ifEmpty { "Без названия" }
-                    val rawArtist = FileNameParser.sanitize(text(iArtist))
-                        .ifEmpty { "Неизвестный исполнитель" }
-                    val rawAlbum = FileNameParser.sanitize(text(iAlbum))
                     val meta = MetadataStore.get(uri.toString())
-                    val title = meta?.title?.takeIf { it.isNotBlank() } ?: rawTitle
-                    val artist = meta?.artist?.takeIf { it.isNotBlank() } ?: rawArtist
-                    val album = meta?.album?.takeIf { it.isNotBlank() } ?: rawAlbum
+                    val rawArtist = FileNameParser.sanitize(text(iArtist))
+                    val rawAlbum = FileNameParser.sanitize(text(iAlbum))
+                    val title = meta?.title?.takeIf {
+                        it.isNotBlank() && !FileNameParser.isJunk(it)
+                    } ?: rawTitle
+                    val artist = resolveArtist(meta, rawArtist, path)
+                    val album = resolveAlbum(meta, rawAlbum, path)
                     val genreRaw = meta?.genre?.takeIf { it.isNotBlank() } ?: rawGenre
                     val genre = GenreNormalizer.label(genreRaw)
                     val year = if (meta != null && meta.year > 0) meta.year else int(iYear)
@@ -1455,7 +1458,7 @@ class LibraryActivity : AppCompatActivity() {
                             dateAdded = num(iAdded),
                             dateModified = num(iModified),
                             trackNo = int(iTrack),
-                            path = text(iData),
+                            path = path,
                             language = language
                         )
                     )
@@ -1465,6 +1468,45 @@ class LibraryActivity : AppCompatActivity() {
             return emptyList()
         }
         return result
+    }
+
+    /** Real artist only: never a folder name or "unknown" placeholder. */
+    private fun resolveArtist(meta: TrackMeta?, rawArtist: String, path: String): String {
+        val unknownPlaceholders = setOf(
+            "<unknown>", "unknown", "unknown artist", "неизвестный исполнитель"
+        )
+        val m = meta?.artist?.trim().orEmpty()
+        val metaValid = m.isNotBlank() && m.lowercase() !in unknownPlaceholders &&
+            !FileNameParser.isJunk(m) && !FileNameParser.isGenericTitle(m) &&
+            !FileNameParser.looksBad(m) &&
+            (meta?.source == MetadataStore.SOURCE_ONLINE || !FileNameParser.isFolderLike(m, path))
+        if (metaValid) return m
+        val raw = rawArtist.trim()
+        if (raw.isNotBlank() && raw.lowercase() !in unknownPlaceholders &&
+            !FileNameParser.isJunk(raw) && !FileNameParser.isGenericTitle(raw) &&
+            !FileNameParser.looksBad(raw) && !FileNameParser.isFolderLike(raw, path)
+        ) return raw
+        return "Неизвестный исполнитель"
+    }
+
+    /** Real album only: folder names and placeholders fall back to "Без альбома". */
+    private fun resolveAlbum(meta: TrackMeta?, rawAlbum: String, path: String): String {
+        val m = meta?.album?.trim().orEmpty()
+        val online = meta?.source == MetadataStore.SOURCE_ONLINE
+        if (m.isNotBlank() &&
+            !FileNameParser.isBadAlbum(m, path, rejectFolders = !online) &&
+            (online || !FileNameParser.isFolderLike(m, path))
+        ) return m
+        val raw = rawAlbum.trim()
+        if (raw.isNotBlank() &&
+            !FileNameParser.isBadAlbum(raw, path, rejectFolders = true)
+        ) return raw
+        return ""
+    }
+
+    private fun mainArtistKey(artist: String): String {
+        val first = FileNameParser.splitArtists(artist).firstOrNull()?.trim().orEmpty()
+        return (first.ifBlank { artist.trim() }).lowercase()
     }
 
     private fun loadGenresFromTable(): Map<Long, String> {
@@ -1517,11 +1559,19 @@ class LibraryActivity : AppCompatActivity() {
         albums.clear()
         val map = LinkedHashMap<String, AlbumCard>()
         for (t in tracks) {
-            val key = t.album.trim().lowercase().ifEmpty { "без альбома" }
+            val albumName = t.album.trim()
+            // Composite key: album name + main artist so identically named
+            // albums by different artists never merge into one card.
+            val key = if (albumName.isEmpty()) {
+                "без альбома"
+            } else {
+                albumName.lowercase() + "|" + mainArtistKey(t.artist)
+            }
             val card = map.getOrPut(key) {
                 AlbumCard(
-                    name = t.album.trim().ifEmpty { "Без альбома" },
-                    coverAlbumId = t.albumId
+                    name = albumName.ifEmpty { "Без альбома" },
+                    coverAlbumId = t.albumId,
+                    key = key
                 )
             }
             card.uris.add(t.uri)
@@ -1646,7 +1696,11 @@ class LibraryActivity : AppCompatActivity() {
     private fun headerFor(t: Track): String = when (sortMode) {
         0 -> letterOf(t.title)
         1 -> letterOf(t.artist)
-        2 -> t.album
+        2 -> {
+            val album = t.album.trim().ifEmpty { "Без альбома" }
+            val artist = FileNameParser.splitArtists(t.artist).firstOrNull()?.trim().orEmpty()
+            if (album == "Без альбома" || artist.isBlank()) album else "$album — $artist"
+        }
         3 -> if (t.year > 0) t.year.toString() else "Год неизвестен"
         4 -> sizeBucket(t.size)
         5 -> durationBucket(t.duration)
@@ -1715,6 +1769,7 @@ class LibraryActivity : AppCompatActivity() {
         val byArtist = compareBy<Track> { it.artist.lowercase() }
             .thenBy { it.title.lowercase() }
         val byAlbum = compareBy<Track> { it.album.lowercase() }
+            .thenBy { mainArtistKey(it.artist) }
             .thenBy { it.trackNo }
             .thenBy { it.title.lowercase() }
         val bySize = compareBy<Track> { it.size }.thenBy { it.title.lowercase() }

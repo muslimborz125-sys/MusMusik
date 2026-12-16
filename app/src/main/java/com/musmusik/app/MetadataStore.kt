@@ -24,11 +24,44 @@ data class TrackMeta(
         get() = title.isNotBlank() || artist.isNotBlank() || album.isNotBlank() ||
                 year > 0 || genre.isNotBlank()
 
-    /** Native tags are good enough to skip all network requests. */
+    /** Complete enough to skip every network request (all 6 fields + valid cover). */
     val hasCompleteNativeData: Boolean
-        get() = title.isNotBlank() && artist.isNotBlank() && album.isNotBlank() &&
-                !FileNameParser.isJunk(album) && year > 0 && coverPath.isNotBlank() &&
-                genre.isNotBlank()
+        get() = MetadataCompleteness.isComplete(this)
+}
+
+/**
+ * Strict completeness rule for skipping online enrichment. Network lookup may
+ * be skipped ONLY when title, artist, album, year, real genre and cover are all
+ * present, and album/artist are not folder names or placeholders.
+ */
+object MetadataCompleteness {
+
+    private val unknownArtists = setOf(
+        "<unknown>", "unknown", "unknown artist", "неизвестный исполнитель",
+        "неизвестен", "unknown_artist"
+    )
+
+    fun isComplete(meta: TrackMeta?, path: String = ""): Boolean {
+        if (meta == null) return false
+        val title = meta.title.trim()
+        if (title.isBlank() || FileNameParser.isJunk(title) ||
+            FileNameParser.isGenericTitle(title) || FileNameParser.looksBad(title)
+        ) return false
+        val artist = meta.artist.trim()
+        if (artist.isBlank() || artist.lowercase() in unknownArtists ||
+            FileNameParser.isJunk(artist) || FileNameParser.isGenericTitle(artist) ||
+            FileNameParser.looksBad(artist) || FileNameParser.isFolderLike(artist, path)
+        ) return false
+        val album = meta.album.trim()
+        if (album.isBlank() || FileNameParser.isBadAlbum(album, path, rejectFolders = true)) {
+            return false
+        }
+        if (meta.year <= 0) return false
+        val genre = GenreNormalizer.normalize(meta.genre)
+        if (genre.isBlank() || !GenreNormalizer.isReal(genre)) return false
+        if (meta.coverPath.isBlank() || !java.io.File(meta.coverPath).exists()) return false
+        return true
+    }
 }
 
 /**
@@ -112,29 +145,21 @@ object MetadataStore {
         synchronized(lock) { return map[uri]?.isManuallyEdited == true }
     }
 
-    fun hasCompleteNativeData(uri: String): Boolean {
+    fun hasCompleteNativeData(uri: String, path: String = ""): Boolean {
         initIfNeeded()
         synchronized(lock) {
             val meta = map[uri] ?: return false
-            return isCompleteStoredMeta(meta)
+            return MetadataCompleteness.isComplete(meta, path)
         }
     }
 
-    fun isMetadataComplete(uri: String, meta: TrackMeta? = get(uri)): Boolean {
+    fun isMetadataComplete(
+        uri: String,
+        path: String = "",
+        meta: TrackMeta? = get(uri)
+    ): Boolean {
         if (meta == null) return false
-        return isCompleteStoredMeta(meta)
-    }
-
-    private fun isCompleteStoredMeta(meta: TrackMeta): Boolean {
-        if (!meta.hasCompleteNativeData) return false
-        if (!java.io.File(meta.coverPath).exists()) return false
-        if (FileNameParser.isJunk(meta.title) || FileNameParser.isJunk(meta.artist) ||
-            FileNameParser.isJunk(meta.album) || FileNameParser.isJunk(meta.genre)
-        ) return false
-        if (FileNameParser.looksBad(meta.title) || FileNameParser.looksBad(meta.artist) ||
-            FileNameParser.looksBad(meta.album) || FileNameParser.isGenericTitle(meta.title)
-        ) return false
-        return true
+        return MetadataCompleteness.isComplete(meta, path)
     }
 
     /** Full rebuild: forget every cached card except manually edited tracks. */
@@ -650,6 +675,15 @@ object FileNameParser {
         "(?i)\\b(?:audio\\s*cutter|audiocutter|audio\\s*format|audioformat|cutter|convert(?:er)?)\\b"
     )
     private val featTail = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+.*$")
+    private val unclosedBracket = Regex("\\s*[\\[(\\{][^\\])}]*$")
+    private val emptyBrackets = Regex("\\(\\s*\\)|\\[\\s*\\]|\\{\\s*\\}")
+    private val searchNoiseWords = Regex(
+        "(?i)russian\\s*music\\s*stars|lyrics?\\s*video|" +
+            "\\b(?:official\\s+video|official\\s+audio|official)\\b"
+    )
+    private val unknownToken = Regex(
+        "(?i)<\\s*unknown\\s*>|\\bunknown(?:\\s+artist)?\\b|неизвестный\\s+исполнитель"
+    )
     private val artistSeparator = Regex(
         "(?i)\\s*(?:,|;|&|×|\\s+x\\s+|\\bfeat\\.?(?=\\s|$)|\\bfeature\\b|\\bft\\.?(?=\\s|$)|(?<=\\s)with(?=\\s)|(?<=\\s)vs\\.?(?=\\s|$))\\s*"
     )
@@ -666,7 +700,17 @@ object FileNameParser {
         "whatsapp", "whatsapp audio", "загрузки", "музыка", "аудио", "мои треки",
         "mymusic", "my music", "music files", "файлы", "прочее",
         "без альбома", "нет альбома", "unknown album", "no album", "album unknown",
-        "<unknown album>", "неизвестный альбом"
+        "<unknown album>", "неизвестный альбом", "unnamed", "unnamed album",
+        "unnamed artist", "unknown_artist"
+    )
+
+    private val folderNames = setOf(
+        "audios", "audio", "music", "musik", "mymusic", "my music", "music files",
+        "telegram", "telegram audio", "tg", "download", "downloads", "download music",
+        "downloads music", "music download", "bluetooth", "unnamed", "untitled",
+        "sdcard", "storage", "emulated", "0", "whatsapp", "whatsapp audio",
+        "recordings", "recording", "rec", "voice", "voice notes", "sounds", "sound",
+        "files", "загрузки", "музыка", "аудио", "мои треки", "прочее"
     )
 
     private val typoPattern = Regex(
@@ -699,8 +743,6 @@ object FileNameParser {
         name = name.replace(Regex("(?i)^\\s*\\[?audio\\]?\\s*"), " ")
         name = spaces.replace(name, " ").trim()
 
-        val folder = path.substringBeforeLast('/', "").substringAfterLast('/').trim()
-
         val m = dashSplit.find(name)
         if (m != null) {
             var artist = sanitize(m.groupValues[1].trim())
@@ -711,22 +753,71 @@ object FileNameParser {
                 artist = ""
             }
             if (title.isBlank()) title = artist
-            if (artist.isBlank() || isJunk(artist)) {
-                return title to folderArtist(folder)
+            if (artist.isBlank() || isJunk(artist) || isFolderLike(artist, path)) {
+                return title to ""
             }
             return title to artist
         }
-        return name to folderArtist(folder)
+        // Never use the parent folder name as the artist.
+        return name to ""
     }
 
-    fun cleanForSearch(title: String): String {
+    /** Last path segment of the parent directory ("/storage/.../Music/a.mp3" -> "Music"). */
+    fun folderName(path: String): String =
+        path.replace('\\', '/').substringBeforeLast('/', "")
+            .substringAfterLast('/').trim()
+
+    /**
+     * True when [value] is a known storage folder name or equals the actual
+     * parent folder of the track. Such values must never be shown as an album
+     * or artist in place of real metadata.
+     */
+    fun isKnownFolderName(value: String): Boolean =
+        value.trim().lowercase() in folderNames
+
+    fun isFolderLike(value: String, path: String = "", includeKnownNames: Boolean = true): Boolean {
+        val v = value.trim().lowercase()
+        if (v.isBlank()) return false
+        if (includeKnownNames && v in folderNames) return true
+        val folder = folderName(path).lowercase()
+        if (folder.isNotBlank()) {
+            if (v == folder || v == folder.replace('_', ' ').trim()) return true
+        }
+        return false
+    }
+
+    private fun stripFolderNames(text: String, path: String): String {
+        var s = text
+        val names = LinkedHashSet<String>()
+        val folder = folderName(path)
+        if (folder.isNotBlank()) names.add(folder)
+        names.addAll(folderNames)
+        for (name in names) {
+            if (name.isBlank()) continue
+            s = s.replace(
+                Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(name) + "(?![\\p{L}\\p{N}])"),
+                " "
+            )
+        }
+        return spaces.replace(s, " ").trim()
+    }
+
+    fun cleanForSearch(title: String, path: String = ""): String {
         var t = sanitize(title)
         t = t.replace(featBrackets, " ")
         t = t.replace(junkBrackets, " ")
         t = t.replace(featTail, " ")
         t = t.replace(techTail, " ")
         t = t.replace(techAny, " ")
+        t = t.replace(unclosedBracket, " ")
+        t = t.replace(searchNoiseWords, " ")
+        t = t.replace(unknownToken, " ")
+        t = t.replace(Regex("[<>]"), " ")
+        t = t.replace(emptyBrackets, " ")
+        val withoutFolders = stripFolderNames(t, path)
+        if (withoutFolders.isNotBlank()) t = withoutFolders
         t = spaces.replace(t, " ").trim()
+        if (isJunk(t) || isGenericTitle(t)) return ""
         return t
     }
 
@@ -740,13 +831,19 @@ object FileNameParser {
         return spaces.replace(s, " ").trim()
     }
 
-    fun isBadAlbum(album: String): Boolean {
+    fun isBadAlbum(
+        album: String,
+        path: String = "",
+        rejectFolders: Boolean = path.isNotBlank()
+    ): Boolean {
         val a = album.trim()
         if (a.isBlank()) return true
         if (isJunk(a) || looksBad(a)) return true
+        if (rejectFolders && isFolderLike(a, path, includeKnownNames = true)) return true
         val lower = a.lowercase()
         return lower == "без альбома" || lower == "нет альбома" ||
-            lower == "unknown album" || lower == "no album"
+            lower == "unknown album" || lower == "no album" ||
+            lower == "unnamed" || lower == "unedited"
     }
 
     /** Cleans technical noise but keeps "feat./ft." so contributors are not lost. */
@@ -778,15 +875,10 @@ object FileNameParser {
     fun cleanTitle(title: String): String {
         var t = title.replace(featBrackets, " ")
         t = t.replace(featTail, " ")
+        t = t.replace(unclosedBracket, " ")
+        t = t.replace(searchNoiseWords, " ")
+        t = t.replace(emptyBrackets, " ")
         return spaces.replace(sanitize(t), " ").trim()
-    }
-
-    private fun folderArtist(folder: String): String {
-        val f = folder.trim()
-        if (f.isBlank()) return ""
-        if (isJunk(f)) return ""
-        if (f.matches(Regex("^\\d+$"))) return ""
-        return f
     }
 
     fun isFileNameLike(title: String, displayName: String): Boolean {

@@ -552,7 +552,8 @@ class SectionActivity : AppCompatActivity() {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.YEAR,
-            MediaStore.Audio.Media.TRACK
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DATA
         )
         val byUri = HashMap<String, Array<Any>>()
         contentResolver.query(
@@ -570,14 +571,16 @@ class SectionActivity : AppCompatActivity() {
                 )
                 val uriStr = uri.toString()
                 val meta = MetadataStore.get(uriStr)
+                val path = c.getString(9) ?: ""
                 val rawTitle = FileNameParser.cleanDisplayTitle(c.getString(1) ?: "")
                     .ifEmpty { "Без названия" }
                 val rawArtist = FileNameParser.sanitize(c.getString(2) ?: "")
-                    .ifEmpty { "Неизвестный исполнитель" }
                 val rawAlbum = FileNameParser.sanitize(c.getString(5) ?: "")
-                val title = meta?.title?.takeIf { it.isNotBlank() } ?: rawTitle
-                val artist = meta?.artist?.takeIf { it.isNotBlank() } ?: rawArtist
-                val album = meta?.album?.takeIf { it.isNotBlank() } ?: rawAlbum
+                val title = meta?.title?.takeIf {
+                    it.isNotBlank() && !FileNameParser.isJunk(it)
+                } ?: rawTitle
+                val artist = resolveArtist(meta, rawArtist, path)
+                val album = resolveAlbum(meta, rawAlbum, path)
                 val year = if (meta != null && meta.year > 0) meta.year else c.getInt(7)
                 val genre = meta?.genre?.takeIf { it.isNotBlank() }
                     ?.let { GenreNormalizer.label(it) } ?: ""
@@ -647,6 +650,36 @@ class SectionActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    private fun resolveArtist(meta: TrackMeta?, rawArtist: String, path: String): String {
+        val unknown = setOf("<unknown>", "unknown", "unknown artist", "неизвестный исполнитель")
+        val m = meta?.artist?.trim().orEmpty()
+        if (m.isNotBlank() && m.lowercase() !in unknown &&
+            !FileNameParser.isJunk(m) && !FileNameParser.isGenericTitle(m) &&
+            !FileNameParser.looksBad(m) &&
+            (meta?.source == MetadataStore.SOURCE_ONLINE || !FileNameParser.isFolderLike(m, path))
+        ) return m
+        val raw = rawArtist.trim()
+        if (raw.isNotBlank() && raw.lowercase() !in unknown &&
+            !FileNameParser.isJunk(raw) && !FileNameParser.isGenericTitle(raw) &&
+            !FileNameParser.looksBad(raw) && !FileNameParser.isFolderLike(raw, path)
+        ) return raw
+        return "Неизвестный исполнитель"
+    }
+
+    private fun resolveAlbum(meta: TrackMeta?, rawAlbum: String, path: String): String {
+        val m = meta?.album?.trim().orEmpty()
+        val online = meta?.source == MetadataStore.SOURCE_ONLINE
+        if (m.isNotBlank() &&
+            !FileNameParser.isBadAlbum(m, path, rejectFolders = !online) &&
+            (online || !FileNameParser.isFolderLike(m, path))
+        ) return m
+        val raw = rawAlbum.trim()
+        if (raw.isNotBlank() &&
+            !FileNameParser.isBadAlbum(raw, path, rejectFolders = true)
+        ) return raw
+        return ""
     }
 
     private fun fillHeader() {

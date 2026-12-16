@@ -385,15 +385,15 @@ object MetadataScanner {
                         if (MetadataStore.isManuallyEdited(uri)) {
                             done.incrementAndGet()
                         } else if (!ignoreCache && !force &&
-                            MetadataStore.hasCompleteNativeData(uri)
+                            MetadataStore.hasCompleteNativeData(uri, track.path)
                         ) {
                             done.incrementAndGet()
                         } else {
-                            val local = LocalTags.read(ctx, uri)
+                            val local = LocalTags.read(ctx, uri, track.path)
                             var needsNetwork = true
                             if (local != null) {
                                 track.localMeta = local
-                                if (!ignoreCache && !force && LocalTags.isComplete(local)) {
+                                if (!ignoreCache && !force && LocalTags.isComplete(local, track.path)) {
                                     MetadataStore.put(uri, local, save = false)
                                     needsNetwork = false
                                     try {
@@ -405,7 +405,7 @@ object MetadataScanner {
                             if (needsNetwork && !ignoreCache && !force) {
                                 // Only skip the network when the stored card is truly complete:
                                 // title, artist, valid album, cover, year and genre.
-                                if (MetadataStore.isMetadataComplete(uri)) {
+                                if (MetadataStore.isMetadataComplete(uri, track.path)) {
                                     needsNetwork = false
                                 }
                             }

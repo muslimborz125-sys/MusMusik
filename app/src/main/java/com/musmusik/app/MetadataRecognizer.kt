@@ -58,7 +58,8 @@ object MetadataRecognizer {
             FileNameParser.isJunk(nativeArtistRaw) ||
             FileNameParser.isGenericTitle(nativeArtistRaw) ||
             nativeArtistRaw.trim().equals("<unknown>", ignoreCase = true) ||
-            FileNameParser.looksBad(nativeArtistRaw)
+            FileNameParser.looksBad(nativeArtistRaw) ||
+            FileNameParser.isFolderLike(nativeArtistRaw, track.path)
 
         val featuredFromNativeTitle = FileNameParser.featuredArtists(nativeTitleRaw)
         var tagTitle = if (FileNameParser.looksBad(nativeTitleRaw) ||
@@ -66,10 +67,13 @@ object MetadataRecognizer {
         ) "" else FileNameParser.cleanTitle(FileNameParser.sanitize(nativeTitleRaw))
         var tagArtist = if (FileNameParser.isJunk(nativeArtistRaw) ||
             FileNameParser.looksBad(nativeArtistRaw) ||
-            FileNameParser.isGenericTitle(nativeArtistRaw)
+            FileNameParser.isGenericTitle(nativeArtistRaw) ||
+            FileNameParser.isFolderLike(nativeArtistRaw, track.path)
         ) "" else FileNameParser.sanitize(nativeArtistRaw)
-        val tagAlbum = if (FileNameParser.isJunk(nativeAlbumRaw)) "" else
+        val tagAlbum = if (FileNameParser.isBadAlbum(nativeAlbumRaw, track.path, rejectFolders = true)) "" else
             FileNameParser.sanitize(nativeAlbumRaw)
+        val artistUnknownEffective = rawArtistIsUnknown ||
+            FileNameParser.cleanForSearch(nativeArtistRaw).isBlank()
 
         if (featuredFromNativeTitle.isNotEmpty()) {
             val names = LinkedHashSet<String>()
@@ -97,7 +101,11 @@ object MetadataRecognizer {
         }
 
         val queryTitle = tagTitle.ifBlank { parsedTitle }
-        val queryArtist = tagArtist.ifBlank { parsedArtist }
+        val queryArtistRaw = tagArtist.ifBlank { parsedArtist }
+        val queryArtist = if (queryArtistRaw.isBlank()) "" else {
+            val cleaned = FileNameParser.cleanForSearch(queryArtistRaw)
+            if (cleaned.isBlank() || FileNameParser.isJunk(queryArtistRaw)) "" else cleaned
+        }
         val titleUsable = queryTitle.isNotBlank() &&
             !FileNameParser.isGenericTitle(queryTitle) &&
             !FileNameParser.looksBad(queryTitle)
@@ -112,7 +120,7 @@ object MetadataRecognizer {
         // Glued "<unknown>" cards like "Музыка нас связала МИРАЖ" or
         // "Группа Блестящие За четыре моря": top-5 iTunes/Deezer, ±4 s,
         // bag-of-words >= 60 % independent of word order.
-        if (rawArtistIsUnknown && queryTitle.isNotBlank()) {
+        if (artistUnknownEffective && queryTitle.isNotBlank()) {
             val artistGluedInTitle = queryArtist.isNotBlank() &&
                 TrackMatcher.containsAllTokens(queryTitle, queryArtist)
             if (queryArtist.isBlank() || artistGluedInTitle) {
@@ -163,6 +171,24 @@ object MetadataRecognizer {
             )
         }
 
+        // Unknown artist with no direct online match: try AcoustID/Chromaprint
+        // before giving up so <unknown> can still be replaced with a real artist.
+        if (artistUnknownEffective) {
+            val fingerprinted = try {
+                recognizeByFingerprint(
+                    context, track, apiKey, tagTitle, tagArtist, parsedTitle, parsedArtist,
+                    nativeAlbumRaw, nativeYear, nativeGenreRaw, nativeCover
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (fingerprinted != null && fingerprinted.source == MetadataStore.SOURCE_ONLINE) {
+                return fingerprinted
+            }
+        }
+
         val goodNative = tagTitle.isNotBlank() && tagArtist.isNotBlank()
         if (goodNative) {
             // Tags are good, but cover, year, real genre or album may still be missing.
@@ -189,7 +215,7 @@ object MetadataRecognizer {
                         }
                     } else ""
                     val coverOut = downloaded.ifBlank { existingCover }
-                    val albumOut = sanitizeAlbum(tagAlbum).ifBlank {
+                    val albumOut = sanitizeAlbum(tagAlbum, track.path).ifBlank {
                         sanitizeAlbum(candidate.album)
                     }
                     val candidateGenre = GenreNormalizer.normalize(candidate.genre)
@@ -290,7 +316,7 @@ object MetadataRecognizer {
                     }
                 } else null
                 val album = sanitizeAlbum(mb?.album?.ifBlank { rec.album } ?: rec.album)
-                    .ifBlank { FileNameParser.sanitize(nativeAlbum) }
+                    .ifBlank { sanitizeAlbum(nativeAlbum, track.path) }
                 val genre = GenreNormalizer.firstReal(
                     listOfNotNull(mb?.genre, nativeGenre)
                 )
@@ -325,7 +351,7 @@ object MetadataRecognizer {
         }
         return fallbackMeta(
             track, tagTitle, tagArtist, parsedTitle, parsedArtist,
-            FileNameParser.sanitize(nativeAlbum), nativeYear, nativeGenre, nativeCover
+            sanitizeAlbum(nativeAlbum, track.path), nativeYear, nativeGenre, nativeCover
         )
     }
 
@@ -335,11 +361,11 @@ object MetadataRecognizer {
         artist: String,
         allowMusicBrainz: Boolean
     ): List<Candidate> {
-        val cleanTitle = FileNameParser.cleanForSearch(title)
+        val cleanTitle = FileNameParser.cleanForSearch(title, track.path)
         val cleanArtist = FileNameParser.cleanForSearch(artist)
         if (cleanTitle.isBlank()) return emptyList()
         val queries = LinkedHashSet<String>()
-        val fullQuery = buildQuery(title, artist)
+        val fullQuery = buildQuery(title, artist, track.path)
         if (fullQuery.isNotBlank()) queries.add(fullQuery)
         if (cleanTitle.isNotBlank()) queries.add(cleanTitle)
 
@@ -388,7 +414,7 @@ object MetadataRecognizer {
         track: ScanTrack,
         combinedTitle: String
     ): List<Candidate> {
-        val query = FileNameParser.cleanForSearch(combinedTitle)
+        val query = FileNameParser.cleanForSearch(combinedTitle, track.path)
         if (query.isBlank()) return emptyList()
         val raw = searchRawWithLimit(query, 5)
         val enriched = enrichDeezerAll(raw, 5)
@@ -396,11 +422,11 @@ object MetadataRecognizer {
             c.title.isNotBlank() &&
                 TrackMatcher.durationMatches(track.duration, c.durationMs) &&
                 TrackMatcher.bagOfWordsSimilarity(
-                    combinedTitle, "${c.artist} ${c.title}"
+                    query, "${c.artist} ${c.title}"
                 ) >= 0.60
         }.sortedByDescending { c ->
-            TrackMatcher.bagOfWordsSimilarity(combinedTitle, "${c.artist} ${c.title}") +
-                TrackMatcher.score(combinedTitle, "", track.duration, c) * 0.1 -
+            TrackMatcher.bagOfWordsSimilarity(query, "${c.artist} ${c.title}") +
+                TrackMatcher.score(query, "", track.duration, c) * 0.1 -
                 if (TrackMatcher.isCompilationAlbum(c.album)) 0.2 else 0.0
         }.take(10)
     }
@@ -509,23 +535,32 @@ object MetadataRecognizer {
         title: String,
         artist: String
     ): Candidate? {
-        val query = buildQuery(title, artist)
-        if (query.isBlank()) return null
-        val raw = try {
-            searchRaw(query)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return null
+        val cleanTitle = FileNameParser.cleanForSearch(title, track.path)
+        if (cleanTitle.isBlank()) return null
+        val queries = LinkedHashSet<String>()
+        buildQuery(title, artist, track.path).takeIf { it.isNotBlank() }?.let { queries.add(it) }
+        queries.add(cleanTitle)
+        for (query in queries) {
+            val raw = try {
+                searchRaw(query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            val lookupArtist = if (query == cleanTitle) "" else artist
+            val enriched = enrichDeezer(raw, title, lookupArtist, track.duration)
+            val acceptable = enriched.filter {
+                TrackMatcher.isAcceptable(title, lookupArtist, track.duration, it)
+            }
+            if (acceptable.isNotEmpty()) {
+                return acceptable.maxByOrNull { candidate ->
+                    TrackMatcher.score(title, artist, track.duration, candidate) +
+                        (if (candidate.coverUrl.isNotBlank()) 0.05 else 0.0)
+                }
+            }
         }
-        val enriched = enrichDeezer(raw, title, artist, track.duration)
-        val acceptable = enriched.filter {
-            TrackMatcher.isAcceptable(title, artist, track.duration, it)
-        }
-        return acceptable.maxByOrNull { candidate ->
-            TrackMatcher.score(title, artist, track.duration, candidate) +
-                (if (candidate.coverUrl.isNotBlank()) 0.05 else 0.0)
-        }
+        return null
     }
 
     private suspend fun buildFromAccepted(
@@ -613,7 +648,10 @@ object MetadataRecognizer {
             allAccepted.firstOrNull { sanitizeAlbum(it.album).isNotBlank() }
                 ?.let { sanitizeAlbum(it.album) }.orEmpty()
         }.ifBlank {
-            sanitizeAlbum(track.localMeta?.album?.takeIf { it.isNotBlank() } ?: track.tagAlbum)
+            sanitizeAlbum(
+                track.localMeta?.album?.takeIf { it.isNotBlank() } ?: track.tagAlbum,
+                track.path
+            )
         }
 
         val coverUrl = best.coverUrl.ifBlank {
@@ -721,7 +759,7 @@ object MetadataRecognizer {
             !FileNameParser.looksBad(nativeArtist) &&
             !FileNameParser.isGenericTitle(nativeArtist)
         if (goodNative) {
-            val cleanAlbum = sanitizeAlbum(nativeAlbum)
+            val cleanAlbum = sanitizeAlbum(nativeAlbum, track.path)
             return TrackMeta(
                 title = nativeTitle,
                 artist = nativeArtist,
@@ -741,7 +779,7 @@ object MetadataRecognizer {
             !FileNameParser.isGenericTitle(parsedTitle)
         ) {
             val artist = parsedArtist.ifBlank { nativeArtist }
-            val cleanAlbum = sanitizeAlbum(nativeAlbum)
+            val cleanAlbum = sanitizeAlbum(nativeAlbum, track.path)
             return TrackMeta(
                 title = parsedTitle,
                 artist = artist,
@@ -759,9 +797,12 @@ object MetadataRecognizer {
         return null
     }
 
-    private fun sanitizeAlbum(value: String): String {
+    private fun sanitizeAlbum(value: String, path: String = ""): String {
         val s = FileNameParser.sanitize(value)
-        if (s.isBlank() || FileNameParser.isBadAlbum(s)) return ""
+        // Local/tag albums reject folder names; online candidates may legitimately
+        // have an album titled like a folder (e.g. Madonna — Music).
+        val rejectFolders = path.isNotBlank()
+        if (s.isBlank() || FileNameParser.isBadAlbum(s, path, rejectFolders)) return ""
         return s
     }
 
@@ -783,11 +824,11 @@ object MetadataRecognizer {
         return names.values.joinToString(", ")
     }
 
-    private fun buildQuery(title: String, artist: String): String {
-        val t = FileNameParser.cleanForSearch(title)
+    private fun buildQuery(title: String, artist: String, path: String = ""): String {
+        val t = FileNameParser.cleanForSearch(title, path)
         val a = FileNameParser.cleanForSearch(artist)
         return buildString {
-            append(t)
+            if (t.isNotBlank()) append(t)
             if (a.isNotBlank()) {
                 if (isNotEmpty()) append(' ')
                 append(a)
