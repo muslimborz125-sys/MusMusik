@@ -58,6 +58,8 @@ class SectionActivity : AppCompatActivity() {
     private lateinit var nowPlayingCover: ImageView
     private lateinit var barPlay: ImageButton
 
+    private val engineListener: () -> Unit = { runOnUiThread { updateNowPlayingBar() } }
+
     private val deleteLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -142,8 +144,12 @@ class SectionActivity : AppCompatActivity() {
 
         trackList.setOnItemLongClickListener { _, _, position, _ ->
             val e = entries.getOrNull(position) ?: return@setOnItemLongClickListener false
-            if (e.available && !selectionMode) showTrackMenu(e)
-            true
+            if (e.available && !selectionMode) {
+                showTrackMenu(e)
+                true
+            } else {
+                false
+            }
         }
 
         findViewById<Button>(R.id.btnSelClose).setOnClickListener { exitSelection() }
@@ -209,7 +215,7 @@ class SectionActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        PlayerEngine.onUpdated = { runOnUiThread { updateNowPlayingBar() } }
+        PlayerEngine.addListener(engineListener)
         updateNowPlayingBar()
         if (type == "playlist") {
             loadContent()
@@ -220,7 +226,7 @@ class SectionActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        PlayerEngine.onUpdated = null
+        PlayerEngine.removeListener(engineListener)
     }
 
     private fun markPlayed(uri: String) {

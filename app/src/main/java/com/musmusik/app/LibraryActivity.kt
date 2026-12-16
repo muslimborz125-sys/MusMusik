@@ -140,6 +140,8 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var barPlay: ImageButton
     private lateinit var prefs: SharedPreferences
 
+    private val engineListener: () -> Unit = { runOnUiThread { updateNowPlayingBar() } }
+
     private val requestAudio = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -182,6 +184,7 @@ class LibraryActivity : AppCompatActivity() {
         cardSort = prefs.getInt("cards_sort", 0)
         cardSortReverse = prefs.getBoolean("cards_reverse", false)
         addToPlaylist = intent.getStringExtra("add_to_playlist")
+        showCrashReportIfExists()
 
         trackList = findViewById(R.id.trackList)
         albumGrid = findViewById(R.id.albumGrid)
@@ -398,14 +401,27 @@ class LibraryActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        PlayerEngine.onUpdated = { runOnUiThread { updateNowPlayingBar() } }
+        PlayerEngine.addListener(engineListener)
         updateNowPlayingBar()
         if (currentTab == 5) refreshPlaylists()
     }
 
     override fun onPause() {
         super.onPause()
-        PlayerEngine.onUpdated = null
+        PlayerEngine.removeListener(engineListener)
+    }
+
+    private fun showCrashReportIfExists() {
+        val crash = prefs.getString("last_crash", null) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Отчёт о сбое")
+            .setMessage(crash)
+            .setPositiveButton("Понятно, стереть") { d, _ ->
+                prefs.edit().remove("last_crash").apply()
+                d.dismiss()
+            }
+            .setNegativeButton("Оставить") { d, _ -> d.dismiss() }
+            .show()
     }
 
     private fun markPlayed(uri: String) {
@@ -1092,14 +1108,28 @@ class LibraryActivity : AppCompatActivity() {
     private fun loadTracks() {
         tracks.clear()
         coverCache.clear()
-        val projection = arrayOf(
+        val useGenreColumn = Build.VERSION.SDK_INT >= 30
+        var loaded = queryTracks(includeGenreColumn = useGenreColumn)
+        if (loaded.isEmpty() && useGenreColumn) {
+            loaded = queryTracks(includeGenreColumn = false)
+        }
+        tracks.addAll(loaded)
+        buildAlbums()
+        buildArtists()
+        buildGenres()
+        buildYears()
+        buildFolders()
+        if (currentTab == 0) rebuildList()
+    }
+
+    private fun queryTracks(includeGenreColumn: Boolean): List<Track> {
+        val projection = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.GENRE,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DATE_ADDED,
@@ -1107,45 +1137,107 @@ class LibraryActivity : AppCompatActivity() {
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DATA
         )
-        contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-            null,
-            null
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val uri = Uri.withAppendedPath(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    id.toString()
-                )
-                if (isHidden(uri.toString())) continue
-                tracks.add(
-                    Track(
-                        uri = uri.toString(),
-                        title = c.getString(1) ?: "Без названия",
-                        artist = c.getString(2) ?: "Неизвестный исполнитель",
-                        duration = c.getLong(3),
-                        albumId = c.getLong(4),
-                        album = c.getString(5) ?: "",
-                        genre = c.getString(6) ?: "",
-                        size = c.getLong(7),
-                        year = c.getInt(8),
-                        dateAdded = c.getLong(9),
-                        dateModified = c.getLong(10),
-                        trackNo = c.getInt(11),
-                        path = c.getString(12) ?: ""
+        if (includeGenreColumn) projection.add(MediaStore.Audio.Media.GENRE)
+        val genreByTrackId: Map<Long, String> =
+            if (includeGenreColumn) emptyMap() else loadGenresFromTable()
+        val result = mutableListOf<Track>()
+        try {
+            contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection.toTypedArray(),
+                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                null,
+                null
+            )?.use { c ->
+                fun idx(column: String): Int = c.getColumnIndex(column)
+                fun text(i: Int): String = if (i >= 0) c.getString(i) ?: "" else ""
+                fun num(i: Int): Long = if (i >= 0) c.getLong(i) else 0L
+                fun int(i: Int): Int = if (i >= 0) c.getInt(i) else 0
+                val iId = idx(MediaStore.Audio.Media._ID)
+                val iTitle = idx(MediaStore.Audio.Media.TITLE)
+                val iArtist = idx(MediaStore.Audio.Media.ARTIST)
+                val iDuration = idx(MediaStore.Audio.Media.DURATION)
+                val iAlbumId = idx(MediaStore.Audio.Media.ALBUM_ID)
+                val iAlbum = idx(MediaStore.Audio.Media.ALBUM)
+                val iGenre = idx(MediaStore.Audio.Media.GENRE)
+                val iSize = idx(MediaStore.Audio.Media.SIZE)
+                val iYear = idx(MediaStore.Audio.Media.YEAR)
+                val iAdded = idx(MediaStore.Audio.Media.DATE_ADDED)
+                val iModified = idx(MediaStore.Audio.Media.DATE_MODIFIED)
+                val iTrack = idx(MediaStore.Audio.Media.TRACK)
+                val iData = idx(MediaStore.Audio.Media.DATA)
+                if (iId < 0) return@use
+                while (c.moveToNext()) {
+                    val id = c.getLong(iId)
+                    val uri = Uri.withAppendedPath(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
                     )
-                )
+                    if (isHidden(uri.toString())) continue
+                    val genre = if (iGenre >= 0) text(iGenre) else genreByTrackId[id] ?: ""
+                    result.add(
+                        Track(
+                            uri = uri.toString(),
+                            title = text(iTitle).ifEmpty { "Без названия" },
+                            artist = text(iArtist).ifEmpty { "Неизвестный исполнитель" },
+                            duration = num(iDuration),
+                            albumId = num(iAlbumId),
+                            album = text(iAlbum),
+                            genre = genre,
+                            size = num(iSize),
+                            year = int(iYear),
+                            dateAdded = num(iAdded),
+                            dateModified = num(iModified),
+                            trackNo = int(iTrack),
+                            path = text(iData)
+                        )
+                    )
+                }
             }
+        } catch (e: Exception) {
+            return emptyList()
         }
-        buildAlbums()
-        buildArtists()
-        buildGenres()
-        buildYears()
-        buildFolders()
-        if (currentTab == 0) rebuildList()
+        return result
+    }
+
+    private fun loadGenresFromTable(): Map<Long, String> {
+        val map = HashMap<Long, String>()
+        try {
+            val genresUri = MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI
+            contentResolver.query(
+                genresUri,
+                arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
+                null,
+                null,
+                null
+            )?.use genreList@{ gc ->
+                val iId = gc.getColumnIndex(MediaStore.Audio.Genres._ID)
+                val iName = gc.getColumnIndex(MediaStore.Audio.Genres.NAME)
+                if (iId < 0 || iName < 0) return@genreList
+                while (gc.moveToNext()) {
+                    val genreId = gc.getLong(iId)
+                    val name = gc.getString(iName) ?: continue
+                    if (name.isBlank()) continue
+                    try {
+                        val membersUri = MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+                        contentResolver.query(
+                            membersUri,
+                            arrayOf(MediaStore.Audio.Media._ID),
+                            null,
+                            null,
+                            null
+                        )?.use memberList@{ mc ->
+                            val mi = mc.getColumnIndex(MediaStore.Audio.Media._ID)
+                            if (mi < 0) return@memberList
+                            while (mc.moveToNext()) map[mc.getLong(mi)] = name
+                        }
+                    } catch (e: Exception) {
+                    }
+                }
+            }
+        } catch (e: Exception) {
+        }
+        return map
     }
 
     private fun normalize(s: String): String =

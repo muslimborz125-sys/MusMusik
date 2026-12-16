@@ -39,13 +39,15 @@ class PlaybackService : Service() {
 
     private var mediaSession: MediaSession? = null
 
+    private val engineListener: () -> Unit = { updateSessionAndNotification() }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
         setupSession()
-        PlayerEngine.onUpdated = { updateSessionAndNotification() }
+        PlayerEngine.addListener(engineListener)
         startInForeground()
         updateSessionAndNotification()
     }
@@ -72,7 +74,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        PlayerEngine.onUpdated = null
+        PlayerEngine.removeListener(engineListener)
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
@@ -188,7 +190,7 @@ class PlaybackService : Service() {
             builder.addAction(0, "Играть", piPlay)
         }
         builder.addAction(0, "Стоп", piStop)
-                                        builder = builder.setStyle(
+        builder = builder.setStyle(
             androidx.media.app.NotificationCompat.MediaStyle()
                 .setMediaSession(
                     android.support.v4.media.session.MediaSessionCompat.Token

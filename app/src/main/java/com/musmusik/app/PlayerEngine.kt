@@ -36,7 +36,24 @@ object PlayerEngine {
     var cover: Bitmap? = null
         private set
 
-    var onUpdated: (() -> Unit)? = null
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun addListener(listener: () -> Unit) {
+        if (!listeners.contains(listener)) listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyUpdated() {
+        for (listener in listeners) {
+            try {
+                listener()
+            } catch (e: Exception) {
+            }
+        }
+    }
 
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
@@ -60,7 +77,7 @@ object PlayerEngine {
     fun cycleRepeat(): Int {
         val next = (repeatMode() + 1) % 3
         prefs()?.edit()?.putInt("repeat_mode", next)?.apply()
-        onUpdated?.invoke()
+        notifyUpdated()
         return next
     }
 
@@ -70,7 +87,7 @@ object PlayerEngine {
         val p = prefs() ?: return
         if (queue.size < 2) {
             p.edit().putBoolean("shuffle", !isShuffled()).apply()
-            onUpdated?.invoke()
+            notifyUpdated()
             return
         }
         if (!isShuffled()) {
@@ -100,7 +117,7 @@ object PlayerEngine {
             queuePos = currentUri?.let { queue.indexOf(it) } ?: -1
             p.edit().putBoolean("shuffle", false).apply()
         }
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun setQueue(uris: List<String>, startIndex: Int) {
@@ -132,7 +149,7 @@ object PlayerEngine {
             queueTitles.addAll(othersT)
             queuePos = 0
         }
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun addToQueueEnd(uri: String, name: String) {
@@ -141,7 +158,7 @@ object PlayerEngine {
         } else {
             queue.add(uri); queueTitles.add(name)
         }
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun insertAfterCurrent(uri: String, name: String) {
@@ -151,7 +168,7 @@ object PlayerEngine {
             queue.add(queuePos + 1, uri)
             queueTitles.add(queuePos + 1, name)
         }
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun removeFromQueue(index: Int) {
@@ -173,7 +190,7 @@ object PlayerEngine {
         } else if (index < queuePos) {
             queuePos--
         }
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun playAt(index: Int) {
@@ -224,13 +241,12 @@ object PlayerEngine {
             .putString("last_uri", uri.toString())
             .putBoolean("last_dismissed", false)
             .apply()
+        val retriever = MediaMetadataRetriever()
         try {
-            val r = MediaMetadataRetriever()
-            r.setDataSource(context, uri)
-            val t = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-            val a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-            val art = r.embeddedPicture
-            r.release()
+            retriever.setDataSource(context, uri)
+            val t = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            val a = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            val art = retriever.embeddedPicture
             cover = if (art != null) scale(BitmapFactory.decodeByteArray(art, 0, art.size)) else null
             title = t ?: cleanFileName(getFileName(uri))
             artist = a
@@ -246,6 +262,8 @@ object PlayerEngine {
             cover = null
             title = cleanFileName(getFileName(uri))
             artist = null
+        } finally {
+            try { retriever.release() } catch (e: Exception) {}
         }
         try {
             val p = MediaPlayer()
@@ -257,19 +275,24 @@ object PlayerEngine {
             )
             p.setDataSource(context, uri)
             p.setOnCompletionListener {
+                val size = queue.size
+                if (size == 0 || queuePos !in 0 until size) {
+                    finished = true
+                    notifyUpdated()
+                    return@setOnCompletionListener
+                }
                 when (repeatMode()) {
-                    REPEAT_ONE -> play(Uri.parse(queue[queuePos]), 0)
+                    REPEAT_ONE -> playAt(queuePos)
                     REPEAT_QUEUE -> {
-                        queuePos = (queuePos + 1) % queue.size
-                        play(Uri.parse(queue[queuePos]), 0)
+                        queuePos = (queuePos + 1) % size
+                        playAt(queuePos)
                     }
                     else -> {
-                        if (queuePos < queue.size - 1) {
-                            queuePos++
-                            play(Uri.parse(queue[queuePos]), 0)
+                        if (queuePos < size - 1) {
+                            playAt(queuePos + 1)
                         } else {
                             finished = true
-                            onUpdated?.invoke()
+                            notifyUpdated()
                         }
                     }
                 }
@@ -287,12 +310,12 @@ object PlayerEngine {
             artist = null
             cover = null
         }
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun pause() {
         try { player?.pause() } catch (e: Exception) {}
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun resume() {
@@ -305,12 +328,12 @@ object PlayerEngine {
                 player?.start()
             }
         } catch (e: Exception) {}
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun seekTo(pos: Int) {
         try { player?.seekTo(pos) } catch (e: Exception) {}
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     fun stop() {
@@ -325,7 +348,7 @@ object PlayerEngine {
         originalTitles.clear()
         queuePos = -1
         PlaybackService.stopFor(context)
-        onUpdated?.invoke()
+        notifyUpdated()
     }
 
     private fun release() {

@@ -16,6 +16,8 @@ class QueueActivity : AppCompatActivity() {
     private lateinit var listView: ListView
     private lateinit var emptyText: TextView
 
+    private val engineListener: () -> Unit = { runOnUiThread { refresh() } }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_queue)
@@ -44,13 +46,13 @@ class QueueActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        PlayerEngine.onUpdated = { runOnUiThread { refresh() } }
+        PlayerEngine.addListener(engineListener)
         refresh()
     }
 
     override fun onPause() {
         super.onPause()
-        PlayerEngine.onUpdated = null
+        PlayerEngine.removeListener(engineListener)
     }
 
     private fun refresh() {
