@@ -552,8 +552,8 @@ object LanguageDetector {
         val cleaned = lyricSyncedTags.replace(raw, " ").trim()
         if (cleaned.isBlank()) return ""
         val letters = cleaned.filter { it.isLetter() }
-        if (letters.size < 4) return ""
-        val total = letters.size.toDouble()
+        if (letters.length < 4) return ""
+        val total = letters.length.toDouble()
         fun share(predicate: (Char) -> Boolean): Double =
             letters.count(predicate) / total
 
@@ -622,7 +622,7 @@ object LanguageDetector {
     private fun detectUniqueScriptAndDiacritics(joined: String, lower: String): String {
         val letters = joined.filter { it.isLetter() }
         if (letters.isEmpty()) return ""
-        val total = letters.size.toDouble()
+        val total = letters.length.toDouble()
         fun share(predicate: (Char) -> Boolean): Double =
             letters.count(predicate) / total
 
