@@ -101,6 +101,12 @@ object MetadataRecognizer {
         return out.toList()
     }
 
+    private data class ResolvedVariant(
+        val score: Double,
+        val rec: Candidate,
+        val accepted: List<Candidate>
+    )
+
     private fun resolveGenres(
         context: Context,
         title: String,
@@ -534,11 +540,6 @@ object MetadataRecognizer {
         }
 
         // Try to resolve each AcoustID variant via iTunes/Deezer and pick the most popular official.
-        data class ResolvedVariant(
-            val score: Double,
-            val rec: Candidate,
-            val accepted: List<Candidate>
-        )
         val resolved = ArrayList<ResolvedVariant>()
         for (m in matches.take(5)) {
             val rec = m.candidate
