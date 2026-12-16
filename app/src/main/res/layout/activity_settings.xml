@@ -61,6 +61,36 @@
         android:textColor="#FF8E8E93"
         android:textSize="12sp" />
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="API-ключ Last.fm (необязательно)"
+        android:textColor="#FFE0E0E0"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/lastFmKey"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:hint="Ключ Last.fm (для жанров/тегов)"
+        android:inputType="text"
+        android:maxLines="1"
+        android:padding="12dp"
+        android:textColor="#FFE0E0E0"
+        android:textColorHint="#FF808080"
+        android:background="#FF2C2C2E" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="Если ключ пустой, вызовы Last.fm пропускаются. Нужен только для улучшения жанров."
+        android:textColor="#FF8E8E93"
+        android:textSize="12sp" />
+
     <Button
         android:id="@+id/btnRescan"
         android:layout_width="match_parent"

@@ -58,6 +58,17 @@ class SettingsActivity : AppCompatActivity() {
             }
         })
 
+        val lastFmField = findViewById<EditText>(R.id.lastFmKey)
+        lastFmField.setText(prefs.getString("lastfm_api_key", "").orEmpty())
+        lastFmField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val value = s?.toString()?.trim() ?: ""
+                prefs.edit().putString("lastfm_api_key", value).apply()
+            }
+        })
+
         findViewById<Button>(R.id.btnRescan).setOnClickListener {
             if (MetadataScanner.isRunning()) {
                 Toast.makeText(this, "Распознавание уже выполняется", Toast.LENGTH_SHORT).show()

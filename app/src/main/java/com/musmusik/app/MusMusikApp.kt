@@ -10,6 +10,7 @@ class MusMusikApp : Application() {
         super.onCreate()
         PlayerEngine.init(this)
         MetadataStore.init(this)
+        LyricsStore.init(this)
         installCrashReporter()
     }
 

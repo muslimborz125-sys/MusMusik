@@ -462,60 +462,150 @@ object LanguageDetector {
 
     private val latinWordLists: Map<String, Set<String>> = mapOf(
         "Английский" to setOf(
-            "the", "you", "love", "my", "me", "is", "in", "on", "to", "all",
-            "what", "how", "dirty", "bird", "i", "and", "night", "we", "she",
-            "he", "they", "dont", "are", "was", "were", "with", "for",
+            "the", "you", "love", "my", "is", "in", "we", "i", "me", "to",
+            "and", "on", "all", "what", "how", "dirty", "bird", "night",
+            "she", "he", "they", "dont", "are", "was", "were", "with", "for",
             "this", "that", "when", "where", "why", "of", "it", "be", "not",
             "have", "has", "had", "can", "will", "just", "like", "want", "feel",
             "heart", "baby", "tonight", "forever", "know", "go", "been", "from",
-            "at", "as", "but", "or", "so", "if", "no", "yes", "oh", "hey", "stay", "time"
+            "at", "as", "but", "or", "so", "if", "no", "yes", "oh", "hey", "stay",
+            "time", "do", "does", "did", "im", "ive", "ill", "id", "youre", "youve",
+            "your", "yourself", "we're", "were", "theyre", "dont", "cant", "wont",
+            "never", "always", "together", "world", "life", "dream", "away"
         ),
         "Испанский" to setOf(
             "el", "la", "los", "las", "de", "del", "que", "con", "por", "mi",
-            "te", "y", "canción", "cancion", "uno", "una", "para",
-            "corazon", "corazón", "amor", "vida", "noche", "fuego", "bailar",
-            "es", "son", "como", "pero", "todo", "nada", "tu", "yo", "quiero",
-            "amo", "sin", "ti", "solo", "toca", "mucho", "poco", "aqui",
-            "aquí", "siempre", "nunca", "bien", "loco", "loca", "beso",
-            "besos", "música", "musica"
+            "te", "y", "en", "un", "una", "uno", "para", "es", "son", "como",
+            "pero", "todo", "nada", "tu", "tú", "yo", "quiero", "siento", "eres",
+            "soy", "estoy", "sin", "ti", "solo", "sólo", "toca", "mucho", "poco",
+            "aqui", "aquí", "siempre", "nunca", "bien", "loco", "loca", "beso",
+            "besos", "amor", "corazon", "corazón", "vida", "noche", "fuego",
+            "bailar", "música", "musica", "canción", "cancion", "se", "su", "sus",
+            "al", "lo", "le", "les", "nos", "hay", "muy", "sobre", "cuando",
+            "donde", "porque", "más", "mas", "también", "tambien", "sí"
         ),
         "Французский" to setOf(
-            "le", "la", "les", "des", "je", "tu", "amour", "mon", "une",
-            "dans", "pour", "avec", "vous", "nous", "pas", "quoi", "coeur",
-            "cœur", "nuit", "et", "est", "suis", "ma", "mes", "ce", "cette",
-            "qui", "sur", "sans", "elle", "bonjour", "merci", "toujours",
-            "jamais", "aime", "toi", "moi", "bien", "tres", "très", "monde",
-            "de", "du", "au", "aux", "un"
+            "le", "la", "les", "des", "je", "tu", "amour", "mon", "une", "de",
+            "du", "au", "aux", "un", "et", "est", "dans", "pour", "avec", "vous",
+            "nous", "pas", "quoi", "coeur", "cœur", "nuit", "suis", "ma", "mes",
+            "ce", "cette", "ces", "qui", "sur", "sans", "elle", "bonjour", "merci",
+            "toujours", "jamais", "aime", "toi", "moi", "bien", "très", "tres",
+            "monde", "il", "ils", "elles", "ne", "se", "me", "lui", "ton", "ta",
+            "tes", "son", "sa", "ses", "plus", "comme", "tout", "tous", "toute",
+            "toutes", "es", "sommes", "êtes", "sont", "ai", "as", "avons", "avez",
+            "ont", "à", "a", "en"
         ),
         "Немецкий" to setOf(
             "der", "die", "das", "und", "ich", "nicht", "mit", "ein", "eine",
-            "liebe", "nacht", "mein", "dein", "bist", "ist", "wir", "ihr",
-            "sie", "auf", "für", "fur", "von", "zu", "den", "dem", "du",
-            "hast", "willst", "kannst", "mich", "dich", "dir", "mir", "kein",
-            "keine", "oder", "aber", "immer", "nie", "herz", "schön", "schon",
-            "zeit", "welt", "leben"
+            "einen", "einem", "einer", "liebe", "nacht", "mein", "meine", "dein",
+            "deine", "bist", "ist", "wir", "ihr", "sie", "es", "auf", "für", "fur",
+            "von", "zu", "den", "dem", "des", "du", "er", "hast", "willst",
+            "kannst", "mich", "dich", "dir", "mir", "uns", "euch", "kein", "keine",
+            "oder", "aber", "immer", "nie", "herz", "schön", "schon", "zeit",
+            "welt", "leben", "bin", "sind", "seid", "habe", "hat", "haben", "sehr",
+            "auch", "noch", "nur", "wie", "was", "wer", "wo", "wann", "warum"
         ),
         "Румынский" to setOf(
-            "și", "sunt", "este", "nu", "pe", "cu", "pentru", "iubire",
-            "iubesc", "noapte", "eu", "te", "în", "din", "ce", "mai",
-            "dragoste", "inima", "inimă", "vreau", "știu", "stiu", "doi",
-            "frumoasa", "frumoasă", "ochii", "tine", "mine", "viața",
-            "viata", "azi", "mereu", "niciodata", "niciodată", "dor"
+            "și", "să", "în", "cu", "mă", "si", "sa", "in", "ma", "sunt", "este",
+            "nu", "pe", "la", "pentru", "iubire", "iubesc", "noapte", "eu", "tu",
+            "el", "ea", "noi", "voi", "ei", "ele", "te", "din", "ce", "mai",
+            "dragoste", "inima", "inimă", "vreau", "știu", "stiu", "doi", "doi",
+            "frumoasa", "frumoasă", "ochii", "tine", "mine", "viața", "viata",
+            "azi", "mereu", "niciodata", "niciodată", "dor", "care", "cine",
+            "unde", "când", "cand", "cum", "dar", "sau", "foarte", "visez", "vise"
         ),
         "Итальянский" to setOf(
-            "il", "lo", "gli", "che", "sono", "amore", "notte", "ciao",
-            "bella", "bello", "della", "dello", "degli", "delle", "non",
-            "sei", "mio", "mia", "tuo", "tua", "voglio", "cuore", "sempre",
-            "mai", "perché", "perche", "questo", "questa", "anche", "più",
-            "piu", "bene", "grazie", "mondo", "vita", "solo", "tutto"
+            "il", "lo", "la", "gli", "le", "che", "sono", "amore", "notte", "ciao",
+            "bella", "bello", "della", "dello", "degli", "delle", "non", "sei",
+            "mio", "mia", "tuo", "tua", "suo", "sua", "voglio", "cuore", "sempre",
+            "mai", "perché", "perche", "questo", "questa", "anche", "più", "piu",
+            "bene", "grazie", "mondo", "vita", "solo", "tutto", "tutti", "un",
+            "uno", "una", "di", "del", "dei", "e", "è", "a", "ad", "al", "alla",
+            "in", "nel", "nella", "con", "su", "sul", "sulla", "da", "dal",
+            "dalla", "tra", "fra", "come", "dove", "quando", "ma", "o", "se",
+            "molto", "poco", "noi", "voi", "loro", "io", "tu", "lui", "lei",
+            "per", "ti"
         ),
         "Португальский" to setOf(
-            "não", "nao", "você", "voce", "meu", "minha", "coração",
-            "coracao", "obrigado", "muito", "bem", "estou", "sou", "ela",
-            "ele", "já", "ja", "so", "só", "tudo", "nada", "amor", "noite",
-            "saudade", "quero", "sempre", "nunca"
+            "não", "nao", "você", "voce", "meu", "minha", "coração", "coracao",
+            "obrigado", "muito", "bem", "estou", "sou", "ela", "ele", "já", "ja",
+            "só", "so", "tudo", "nada", "amor", "noite", "saudade", "quero",
+            "sempre", "nunca", "de", "do", "da", "dos", "das", "em", "no", "na",
+            "que", "com", "para", "por", "um", "uma", "e", "é", "o", "a", "os",
+            "as", "se", "te", "me", "meu", "minha", "seu", "sua"
         )
     )
+
+    private val lyricDiacriticHints: Map<String, String> = mapOf(
+        "Румынский" to "șțăîâ",
+        "Испанский" to "ñ¿¡",
+        "Немецкий" to "ßäöü",
+        "Французский" to "çœèêà",
+        "Португальский" to "ãõ"
+    )
+
+    private val lyricSyncedTags = Regex("\\[[^\\]]*]")
+
+    /** Detect language strictly from the actual song lyrics text. */
+    fun detectFromLyrics(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val cleaned = lyricSyncedTags.replace(raw, " ").trim()
+        if (cleaned.isBlank()) return ""
+        val letters = cleaned.filter { it.isLetter() }
+        if (letters.size < 4) return ""
+        val total = letters.size.toDouble()
+        fun share(predicate: (Char) -> Boolean): Double =
+            letters.count(predicate) / total
+
+        if (share { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' || it in '\u3130'..'\u318F' } >= 0.30) {
+            return "Корейский"
+        }
+        if (share { it in '\u3040'..'\u30FF' } >= 0.05) return "Японский"
+        if (share { it in '\u4E00'..'\u9FFF' } >= 0.30) return "Китайский"
+        val cyrCount = letters.count { it in '\u0400'..'\u04FF' }
+        if (cyrCount.toDouble() / total >= 0.30) {
+            val ukr = letters.count { it in "іїєґІЇЄҐ" }
+            return if (ukr > 0 && ukr.toDouble() / cyrCount >= 0.03) "Украинский" else "Русский"
+        }
+        if (share { it in '\u0590'..'\u05FF' } >= 0.30) return "Иврит"
+        if (share { it in '\u0600'..'\u06FF' } >= 0.30) return "Арабский"
+        if (share { it in '\u0900'..'\u097F' } >= 0.30) return "Хинди"
+        if (share { it in '\u0E00'..'\u0E7F' } >= 0.30) return "Тайский"
+        if (share { it in '\u0530'..'\u058F' } >= 0.30) return "Армянский"
+        if (share { it in '\u10A0'..'\u10FF' } >= 0.30) return "Грузинский"
+        if (share { it in '\u0370'..'\u03FF' } >= 0.30) return "Греческий"
+
+        val lower = cleaned.lowercase()
+            .replace(Regex("[’'`´]"), "")
+            .replace(Regex("[^\\p{L}]+"), " ")
+            .trim()
+        if (lower.isBlank()) return ""
+        val tokens = lower.split(' ').filter { it.isNotBlank() }
+        if (tokens.size < 2) return ""
+        val freq = HashMap<String, Int>()
+        for (t in tokens) freq[t] = (freq[t] ?: 0) + 1
+
+        val scores = HashMap<String, Int>()
+        for ((language, dictionary) in latinWordLists) {
+            var score = 0
+            for (w in dictionary) {
+                val c = freq[w] ?: 0
+                if (c > 0) score += minOf(c, 5)
+            }
+            if (score > 0) scores[language] = score
+        }
+        // Distinctive characters are a useful tie-breaker but never dominate
+        // the real function-word frequency.
+        val lowerChars = cleaned.lowercase()
+        for ((language, chars) in lyricDiacriticHints) {
+            val count = lowerChars.count { it in chars }
+            if (count > 0) {
+                scores[language] = (scores[language] ?: 0) + minOf(count, 10) * 2
+            }
+        }
+        if (scores.isEmpty()) return ""
+        return scores.maxByOrNull { it.value }?.key.orEmpty()
+    }
 
     private fun latinWordScores(words: String): Map<String, Int> {
         if (words.isBlank()) return emptyMap()
@@ -530,21 +620,32 @@ object LanguageDetector {
     }
 
     private fun detectUniqueScriptAndDiacritics(joined: String, lower: String): String {
-        if (joined.any { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' || it in '\u3130'..'\u318F' }) {
+        val letters = joined.filter { it.isLetter() }
+        if (letters.isEmpty()) return ""
+        val total = letters.size.toDouble()
+        fun share(predicate: (Char) -> Boolean): Double =
+            letters.count(predicate) / total
+
+        // Rare alphabets must make up at least 30% of the letters, otherwise
+        // a single decorative symbol (e.g. "Λ" in "T0X!cΛN†") would falsely
+        // classify the whole track as Greek.
+        if (share { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' || it in '\u3130'..'\u318F' } >= 0.30) {
             return "Корейский"
         }
-        if (joined.any { it in '\u3040'..'\u30FF' }) return "Японский"
-        if (joined.any { it in '\u4E00'..'\u9FFF' }) return "Китайский"
-        if (joined.any { it in '\u0400'..'\u04FF' }) {
-            return if (joined.any { it in "іїєґІЇЄҐ" }) "Украинский" else "Русский"
+        if (share { it in '\u3040'..'\u30FF' } >= 0.30) return "Японский"
+        if (share { it in '\u4E00'..'\u9FFF' } >= 0.30) return "Китайский"
+        val cyrCount = letters.count { it in '\u0400'..'\u04FF' }
+        if (cyrCount.toDouble() / total >= 0.30) {
+            val ukr = letters.count { it in "іїєґІЇЄҐ" }
+            return if (ukr > 0) "Украинский" else "Русский"
         }
-        if (joined.any { it in '\u0590'..'\u05FF' }) return "Иврит"
-        if (joined.any { it in '\u0600'..'\u06FF' }) return "Арабский"
-        if (joined.any { it in '\u0900'..'\u097F' }) return "Хинди"
-        if (joined.any { it in '\u0E00'..'\u0E7F' }) return "Тайский"
-        if (joined.any { it in '\u0530'..'\u058F' }) return "Армянский"
-        if (joined.any { it in '\u10A0'..'\u10FF' }) return "Грузинский"
-        if (joined.any { it in '\u0370'..'\u03FF' }) return "Греческий"
+        if (share { it in '\u0590'..'\u05FF' } >= 0.30) return "Иврит"
+        if (share { it in '\u0600'..'\u06FF' } >= 0.30) return "Арабский"
+        if (share { it in '\u0900'..'\u097F' } >= 0.30) return "Хинди"
+        if (share { it in '\u0E00'..'\u0E7F' } >= 0.30) return "Тайский"
+        if (share { it in '\u0530'..'\u058F' } >= 0.30) return "Армянский"
+        if (share { it in '\u10A0'..'\u10FF' } >= 0.30) return "Грузинский"
+        if (share { it in '\u0370'..'\u03FF' } >= 0.30) return "Греческий"
 
         // Strict language-specific Latin characters (checked before heuristics).
         if (lower.any { it in "șțăîâ" }) return "Румынский"
@@ -622,8 +723,14 @@ object LanguageDetector {
         if (joined.isBlank()) return ""
         val lower = joined.lowercase()
 
-        // 1) Unique scripts and language-specific characters.
-        val unique = detectUniqueScriptAndDiacritics(joined, lower)
+        // 1) Unique scripts and language-specific characters. Check the title
+        // first so a long Latin artist name does not drown out a Cyrillic title.
+        val unique = listOfNotNull(title, artist, album)
+            .asSequence()
+            .filter { it.isNotBlank() }
+            .map { detectUniqueScriptAndDiacritics(it, it.lowercase()) }
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
         if (unique.isNotBlank()) return unique
 
         // 2) Service words for Latin script + artist country of origin.
@@ -680,6 +787,10 @@ object FileNameParser {
     private val searchNoiseWords = Regex(
         "(?i)russian\\s*music\\s*stars|lyrics?\\s*video|" +
             "\\b(?:official\\s+video|official\\s+audio|official)\\b"
+    )
+    // Junk words that should be stripped from search queries (user-requested).
+    private val queryJunkWords = Regex(
+        "(?i)\\b(?:группа|песня|трек|музыка|слушать|скачать|полная\\s+версия|full|original|hq|hd)\\b"
     )
     private val unknownToken = Regex(
         "(?i)<\\s*unknown\\s*>|\\bunknown(?:\\s+artist)?\\b|неизвестный\\s+исполнитель"
@@ -811,6 +922,7 @@ object FileNameParser {
         t = t.replace(techAny, " ")
         t = t.replace(unclosedBracket, " ")
         t = t.replace(searchNoiseWords, " ")
+        t = t.replace(queryJunkWords, " ")
         t = t.replace(unknownToken, " ")
         t = t.replace(Regex("[<>]"), " ")
         t = t.replace(emptyBrackets, " ")

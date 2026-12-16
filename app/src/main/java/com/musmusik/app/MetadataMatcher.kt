@@ -7,11 +7,15 @@ import kotlin.math.min
 
 /**
  * Strict metadata matching helpers. Online candidates are accepted only when
- * both the duration (±4 s) and the normalized title/artist match well enough.
+ * both the duration and the normalized title/artist match well enough.
+ *
+ * Duration tolerance is intentionally relaxed to ±12 seconds because different
+ * releases/remasters often differ slightly, and we still rely on title/artist
+ * matching to avoid wrong merges.
  */
 object TrackMatcher {
 
-    private const val MAX_DURATION_DIFF_MS = 4000L
+    const val MAX_DURATION_DIFF_MS = 12000L
     private const val MIN_SIMILARITY = 0.75
 
     private val compilationRegex = Regex(

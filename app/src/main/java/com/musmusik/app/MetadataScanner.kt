@@ -351,6 +351,7 @@ object MetadataScanner {
         } catch (e: Exception) {
         } finally {
             MetadataStore.flush()
+            LyricsStore.flush()
             synchronized(this) {
                 running = false
                 job = null

@@ -131,7 +131,9 @@ data class Candidate(
     val releaseGroupId: String = "",
     val albumId: Long = 0L,
     val trackId: String = "",
-    val contributors: List<String> = emptyList()
+    val contributors: List<String> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val popularity: Int = 0
 )
 
 private fun parseYearStrict(date: String): Int {
@@ -185,7 +187,8 @@ object ItunesApi {
                     mbid = trackId,
                     albumId = 0L,
                     trackId = trackId,
-                    contributors = FileNameParser.splitArtists(artist)
+                    contributors = FileNameParser.splitArtists(artist),
+                    genres = if (genre.isNotBlank()) listOf(genre) else emptyList()
                 )
             )
         }
@@ -215,7 +218,8 @@ data class AlbumInfo(
     val year: Int,
     val genre: String,
     val coverUrl: String,
-    val title: String
+    val title: String,
+    val genres: List<String> = emptyList()
 )
 
 /**
@@ -257,6 +261,7 @@ object DeezerApi {
             }
             if (contributors.isEmpty()) contributors.addAll(FileNameParser.splitArtists(artist))
             val trackId = o.optString("id")
+            val popularity = o.optInt("rank", 0)
             list.add(
                 Candidate(
                     title = title,
@@ -267,7 +272,8 @@ object DeezerApi {
                     source = "deezer",
                     albumId = albumId,
                     trackId = trackId,
-                    contributors = contributors
+                    contributors = contributors,
+                    popularity = popularity
                 )
             )
         }
@@ -284,20 +290,26 @@ object DeezerApi {
             val root = retryJson(url) ?: return null
             if (root.has("error")) return null
             val year = parseYearStrict(root.optString("release_date"))
-            var genre = ""
-            val genres = root.optJSONArray("genres")?.let { g ->
-                if (g.length() > 0) g.optJSONObject(0) else null
-            }
-            if (genres != null) genre = genres.optString("name").trim()
-            if (genre.isBlank()) {
-                val nested = root.optJSONObject("genres")?.optJSONArray("data")
-                if (nested != null && nested.length() > 0) {
-                    genre = nested.optJSONObject(0)?.optString("name")?.trim() ?: ""
+            val genreList = ArrayList<String>()
+            val nested = root.optJSONObject("genres")?.optJSONArray("data")
+            if (nested != null) {
+                for (i in 0 until nested.length()) {
+                    val name = nested.optJSONObject(i)?.optString("name")?.trim().orEmpty()
+                    if (name.isNotBlank() && name !in genreList) genreList.add(name)
                 }
             }
+            val direct = root.optJSONArray("genres")
+            if (direct != null) {
+                for (i in 0 until direct.length()) {
+                    val obj = direct.optJSONObject(i)
+                    val name = (obj?.optString("name") ?: direct.optString(i)).trim()
+                    if (name.isNotBlank() && name !in genreList) genreList.add(name)
+                }
+            }
+            val genre = genreList.firstOrNull().orEmpty()
             val cover = root.optString("cover_xl").ifBlank { root.optString("cover_big") }
             val title = root.optString("title").trim()
-            val info = AlbumInfo(year, genre, cover, title)
+            val info = AlbumInfo(year, genre, cover, title, genreList)
             albumCache[albumId] = info
             return info
         } catch (e: IOException) {
@@ -356,6 +368,155 @@ object DeezerApi {
 }
 
 /**
+ * LRCLIB — free, keyless lyrics API. Used together with MusicBrainz language
+ * metadata to detect the real song language from the actual lyrics words.
+ */
+object LrclibApi {
+    private val cache = ConcurrentHashMap<String, String>()
+    private val miss = ConcurrentHashMap.newKeySet<String>()
+    private val limiter = Semaphore(6, true)
+
+    private fun key(artist: String, title: String): String =
+        artist.trim().lowercase() + "|" + title.trim().lowercase()
+
+    fun getLyrics(
+        artist: String,
+        title: String,
+        album: String = "",
+        durationSec: Int = 0
+    ): String {
+        val cleanArtist = FileNameParser.cleanForSearch(artist)
+        val cleanTitle = FileNameParser.cleanForSearch(title)
+        if (cleanArtist.isBlank() || cleanTitle.isBlank()) return ""
+        val k = key(cleanArtist, cleanTitle)
+        cache[k]?.let { return it }
+        if (miss.contains(k)) return ""
+        LyricsStore.get(cleanArtist, cleanTitle)?.let {
+            cache[k] = it
+            return it
+        }
+        limiter.acquire()
+        try {
+            cache[k]?.let { return it }
+            val base = "https://lrclib.net/api/get?artist_name=${encodeQuery(artist.trim())}" +
+                "&track_name=${encodeQuery(title.trim())}"
+            var root: JSONObject? = null
+            var networkFailed = false
+            try {
+                root = fetchWithRetry(base)
+                if (root == null && (album.isNotBlank() || durationSec > 0)) {
+                    val extra = buildString {
+                        if (album.isNotBlank()) append("&album_name=${encodeQuery(album.trim())}")
+                        if (durationSec > 0) append("&duration=$durationSec")
+                    }
+                    root = fetchWithRetry(base + extra)
+                }
+            } catch (e: IOException) {
+                networkFailed = true
+            }
+            if (root == null) {
+                if (!networkFailed) miss.add(k)
+                return ""
+            }
+            val plain = root.optString("plainLyrics").trim()
+            val synced = root.optString("syncedLyrics").trim()
+            val lyrics = if (plain.isNotBlank()) plain else synced
+            if (lyrics.isBlank()) {
+                miss.add(k)
+                return ""
+            }
+            cache[k] = lyrics
+            LyricsStore.put(cleanArtist, cleanTitle, lyrics)
+            return lyrics
+        } finally {
+            limiter.release()
+        }
+    }
+
+    private fun fetchWithRetry(url: String): JSONObject? {
+        return try {
+            HttpClient.getJson(url)
+        } catch (e: IOException) {
+            try {
+                Thread.sleep(300)
+            } catch (ignored: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            HttpClient.getJson(url)
+        }
+    }
+}
+
+/**
+ * Last.fm top tags for a concrete track and for the artist. The API key is
+ * optional (configured in Settings); without a key the other tag sources are
+ * still combined.
+ */
+object LastFmApi {
+    data class TagWeight(val name: String, val weight: Double)
+
+    private val trackCache = ConcurrentHashMap<String, List<TagWeight>>()
+    private val artistCache = ConcurrentHashMap<String, List<TagWeight>>()
+
+    fun trackTopTags(artist: String, title: String, apiKey: String): List<TagWeight> {
+        if (apiKey.isBlank() || artist.isBlank() || title.isBlank()) return emptyList()
+        val k = apiKey.trim() + "|" + artist.trim().lowercase() + "|" + title.trim().lowercase()
+        trackCache[k]?.let { return it }
+        val url = "https://ws.audioscrobbler.com/2.0/?method=track.gettoptags" +
+            "&artist=${encodeQuery(artist.trim())}&track=${encodeQuery(title.trim())}" +
+            "&api_key=${encodeQuery(apiKey.trim())}&format=json&autocorrect=1"
+        val tags = parseTags(fetch(url))
+        if (tags.isNotEmpty()) trackCache[k] = tags
+        return tags
+    }
+
+    fun artistTopTags(artist: String, apiKey: String): List<TagWeight> {
+        if (apiKey.isBlank() || artist.isBlank()) return emptyList()
+        val k = apiKey.trim() + "|" + artist.trim().lowercase()
+        artistCache[k]?.let { return it }
+        val url = "https://ws.audioscrobbler.com/2.0/?method=artist.gettoptags" +
+            "&artist=${encodeQuery(artist.trim())}" +
+            "&api_key=${encodeQuery(apiKey.trim())}&format=json&autocorrect=1"
+        val tags = parseTags(fetch(url))
+        if (tags.isNotEmpty()) artistCache[k] = tags
+        return tags
+    }
+
+    private fun fetch(url: String): JSONObject? {
+        return try {
+            HttpClient.getJson(url)
+        } catch (e: IOException) {
+            try {
+                Thread.sleep(300)
+            } catch (ignored: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            try {
+                HttpClient.getJson(url)
+            } catch (e2: IOException) {
+                null
+            }
+        }
+    }
+
+    private fun parseTags(root: JSONObject?): List<TagWeight> {
+        if (root == null || root.has("error")) return emptyList()
+        val arr = root.optJSONObject("toptags")?.optJSONArray("tag") ?: return emptyList()
+        val out = ArrayList<TagWeight>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = o.optString("name").trim()
+            if (name.isBlank()) continue
+            val count = o.optString("count").toDoubleOrNull()
+                ?: o.optInt("count", 0).toDouble()
+            val weight = if (count > 0.0) count else 1.0
+            out.add(TagWeight(name, weight))
+        }
+        return out
+    }
+}
+
+/**
  * AcoustID lookup. Requires a real Chromaprint fingerprint generated by
  * [AudioFingerprint].
  */
@@ -364,62 +525,85 @@ object AcoustId {
     // Can be replaced by the user in Settings.
     const val DEFAULT_KEY = "dsewdZIhPR"
 
+    data class Match(
+        val score: Double,
+        val candidate: Candidate
+    )
+
     fun lookup(key: String, fingerprint: String, durationSec: Int): Candidate? {
-        if (key.isBlank() || fingerprint.isBlank() || durationSec <= 0) return null
+        return lookupAll(key, fingerprint, durationSec).firstOrNull()?.candidate
+    }
+
+    /**
+     * Returns multiple plausible AcoustID recordings (score >= 0.65), sorted by score.
+     * Caller should disambiguate using duration/title/artist/popularity to avoid spoofed matches.
+     */
+    fun lookupAll(key: String, fingerprint: String, durationSec: Int): List<Match> {
+        if (key.isBlank() || fingerprint.isBlank() || durationSec <= 0) return emptyList()
         val url = "https://api.acoustid.org/v2/lookup" +
             "?client=${encodeQuery(key)}&format=json" +
             "&meta=recordings+releasegroups+compress" +
             "&duration=$durationSec&fingerprint=${encodeQuery(fingerprint)}"
-        val root = HttpClient.getJson(url) ?: return null
-        if (root.optString("status") != "ok") return null
-        val results = root.optJSONArray("results") ?: return null
-        var bestJson: JSONObject? = null
-        var bestScore = 0.0
+        val root = try {
+            HttpClient.getJson(url)
+        } catch (e: Exception) {
+            return emptyList()
+        } ?: return emptyList()
+        if (root.optString("status") != "ok") return emptyList()
+        val results = root.optJSONArray("results") ?: return emptyList()
+
+        val scored = ArrayList<Pair<Double, JSONObject>>(results.length())
         for (i in 0 until results.length()) {
             val r = results.optJSONObject(i) ?: continue
             val score = r.optDouble("score", 0.0)
-            if (score >= 0.65 && score > bestScore) {
-                bestScore = score
-                bestJson = r
-            }
+            if (score >= 0.65) scored.add(score to r)
         }
-        val best = bestJson ?: return null
-        val recordings = best.optJSONArray("recordings") ?: return null
-        var fallbackCandidate: Candidate? = null
-        for (i in 0 until recordings.length()) {
-            val rec = recordings.optJSONObject(i) ?: continue
-            val title = rec.optString("title").trim()
-            if (title.isBlank()) continue
-            val contributors = ArrayList<String>()
-            val artists = rec.optJSONArray("artists")
-            if (artists != null) {
-                for (j in 0 until artists.length()) {
-                    val name = artists.optJSONObject(j)?.optString("name")?.trim()
-                    if (!name.isNullOrBlank()) contributors.add(name)
+        scored.sortByDescending { it.first }
+        val out = ArrayList<Match>()
+        val seen = HashSet<String>()
+        for ((score, resultObj) in scored.take(5)) {
+            val recordings = resultObj.optJSONArray("recordings") ?: continue
+            for (i in 0 until recordings.length()) {
+                val rec = recordings.optJSONObject(i) ?: continue
+                val title = rec.optString("title").trim()
+                if (title.isBlank()) continue
+                val contributors = ArrayList<String>()
+                val artists = rec.optJSONArray("artists")
+                if (artists != null) {
+                    for (j in 0 until artists.length()) {
+                        val name = artists.optJSONObject(j)?.optString("name")?.trim()
+                        if (!name.isNullOrBlank()) contributors.add(name)
+                    }
                 }
+                val artist = contributors.firstOrNull().orEmpty()
+                var album = ""
+                var releaseGroupId = ""
+                val groups = rec.optJSONArray("releasegroups")
+                if (groups != null && groups.length() > 0) {
+                    val g = groups.optJSONObject(0)
+                    album = g?.optString("title")?.trim() ?: ""
+                    releaseGroupId = g?.optString("id") ?: ""
+                }
+                val keyId = (rec.optString("id").ifBlank { "$artist|$title|$album" }).lowercase()
+                if (!seen.add(keyId)) continue
+                out.add(
+                    Match(
+                        score = score,
+                        candidate = Candidate(
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            source = "acoustid",
+                            mbid = rec.optString("id"),
+                            releaseGroupId = releaseGroupId,
+                            contributors = contributors
+                        )
+                    )
+                )
+                if (out.size >= 8) return out
             }
-            val artist = contributors.firstOrNull().orEmpty()
-            var album = ""
-            var releaseGroupId = ""
-            val groups = rec.optJSONArray("releasegroups")
-            if (groups != null && groups.length() > 0) {
-                val g = groups.optJSONObject(0)
-                album = g?.optString("title")?.trim() ?: ""
-                releaseGroupId = g?.optString("id") ?: ""
-            }
-            val candidate = Candidate(
-                title = title,
-                artist = artist,
-                album = album,
-                source = "acoustid",
-                mbid = rec.optString("id"),
-                releaseGroupId = releaseGroupId,
-                contributors = contributors
-            )
-            if (artist.isNotBlank()) return candidate
-            if (fallbackCandidate == null) fallbackCandidate = candidate
         }
-        return fallbackCandidate
+        return out
     }
 }
 
@@ -581,6 +765,67 @@ object MusicBrainz {
             releaseId = releaseId,
             releaseGroupId = groupId
         )
+    }
+
+    fun recordingGenres(recordingId: String): List<String> {
+        if (recordingId.isBlank()) return emptyList()
+        val url = "https://musicbrainz.org/ws/2/recording/$recordingId?inc=genres+tags&fmt=json"
+        val rec = try {
+            HttpClient.getJson(url, throttle = true)
+        } catch (e: Exception) {
+            null
+        } ?: return emptyList()
+        return extractTagNames(rec)
+    }
+
+    fun artistGenres(artist: String): List<String> {
+        val clean = FileNameParser.cleanForSearch(artist)
+        if (clean.isBlank()) return emptyList()
+        val query = "artist:\"${escape(clean)}\""
+        val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
+        val root = try {
+            HttpClient.getJson(url, throttle = true)
+        } catch (e: Exception) {
+            null
+        } ?: return emptyList()
+        val first = root.optJSONArray("artists")?.optJSONObject(0) ?: return emptyList()
+        val artistId = first.optString("id")
+        if (artistId.isBlank()) return emptyList()
+        val detailsUrl = "https://musicbrainz.org/ws/2/artist/$artistId?inc=genres+tags&fmt=json"
+        val details = try {
+            HttpClient.getJson(detailsUrl, throttle = true)
+        } catch (e: Exception) {
+            null
+        } ?: return emptyList()
+        return extractTagNames(details)
+    }
+
+    fun releaseLanguage(releaseId: String): String {
+        if (releaseId.isBlank()) return ""
+        val url = "https://musicbrainz.org/ws/2/release/$releaseId?inc=release-groups&fmt=json"
+        val root = try {
+            HttpClient.getJson(url, throttle = true)
+        } catch (e: Exception) {
+            null
+        } ?: return ""
+        val langCode = root.optJSONObject("text-representation")?.optString("language") ?: ""
+        return LanguageDetector.fromCode(langCode)
+    }
+
+    private fun extractTagNames(obj: JSONObject?): List<String> {
+        if (obj == null) return emptyList()
+        val out = LinkedHashSet<String>()
+        fun collect(arr: JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name").trim()
+                if (name.isNotBlank()) out.add(name)
+            }
+        }
+        collect(obj.optJSONArray("genres"))
+        collect(obj.optJSONArray("tags"))
+        return out.toList()
     }
 
     fun enrich(candidate: Candidate): Candidate {
