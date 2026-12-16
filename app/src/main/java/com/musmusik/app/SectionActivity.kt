@@ -8,6 +8,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
@@ -37,7 +39,8 @@ class SectionActivity : AppCompatActivity() {
         val size: Long,
         val year: Int,
         val trackNo: Int,
-        val available: Boolean
+        val available: Boolean,
+        val language: String = ""
     )
 
     private val entries = mutableListOf<Entry>()
@@ -59,6 +62,27 @@ class SectionActivity : AppCompatActivity() {
     private lateinit var barPlay: ImageButton
 
     private val engineListener: () -> Unit = { runOnUiThread { updateNowPlayingBar() } }
+
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private var refreshScheduled = false
+
+    private val metadataListener: (MetadataScanner.Progress) -> Unit = { p ->
+        if (p.done > 0) {
+            runOnUiThread {
+                if (!refreshScheduled && !isFinishing) {
+                    refreshScheduled = true
+                    refreshHandler.postDelayed({
+                        refreshScheduled = false
+                        if (!isFinishing && !isDestroyed) {
+                            loadContent()
+                            fillHeader()
+                            buildList()
+                        }
+                    }, 1200)
+                }
+            }
+        }
+    }
 
     private val deleteLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -216,6 +240,7 @@ class SectionActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
+        MetadataScanner.addListener(metadataListener)
         updateNowPlayingBar()
         if (type == "playlist") {
             loadContent()
@@ -227,6 +252,7 @@ class SectionActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         PlayerEngine.removeListener(engineListener)
+        MetadataScanner.removeListener(metadataListener)
     }
 
     private fun markPlayed(uri: String) {
@@ -395,12 +421,15 @@ class SectionActivity : AppCompatActivity() {
                     }
                     6 -> {
                         val sizeMb = e.size / (1024 * 1024)
+                        val meta = MetadataStore.get(e.uri)
                         AlertDialog.Builder(this)
                             .setTitle(e.title)
                             .setMessage(
                                 "Исполнитель: ${e.artist}\n" +
                                 "Альбом: ${e.album.ifEmpty { "Без альбома" }}\n" +
+                                "Жанр: ${meta?.genre?.takeIf { it.isNotEmpty() } ?: "неизвестен"}\n" +
                                 "Год: ${if (e.year > 0) e.year.toString() else "неизвестен"}\n" +
+                                "Язык: ${e.language.ifEmpty { meta?.language ?: "неизвестен" }}\n" +
                                 "Длительность: ${formatDuration(e.duration)}\n" +
                                 "Размер: ~$sizeMb МБ\n" +
                                 "Слушали: ${prefs.getInt("play_${e.uri}", 0)} раз"
@@ -475,15 +504,27 @@ class SectionActivity : AppCompatActivity() {
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     id.toString()
                 )
-                byUri[uri.toString()] = arrayOf(
-                    c.getString(1) ?: "Без названия",
-                    c.getString(2) ?: "Неизвестный исполнитель",
+                val uriStr = uri.toString()
+                val meta = MetadataStore.get(uriStr)
+                val rawTitle = c.getString(1) ?: "Без названия"
+                val rawArtist = c.getString(2) ?: "Неизвестный исполнитель"
+                val rawAlbum = c.getString(5) ?: ""
+                val title = meta?.title?.takeIf { it.isNotBlank() } ?: rawTitle
+                val artist = meta?.artist?.takeIf { it.isNotBlank() } ?: rawArtist
+                val album = meta?.album?.takeIf { it.isNotBlank() } ?: rawAlbum
+                val year = if (meta != null && meta.year > 0) meta.year else c.getInt(7)
+                val language = meta?.language?.takeIf { it.isNotBlank() }
+                    ?: LanguageDetector.detect(title, artist, album)
+                byUri[uriStr] = arrayOf(
+                    title,
+                    artist,
                     c.getLong(3),
                     c.getLong(4),
-                    c.getString(5) ?: "",
+                    album,
                     c.getLong(6),
-                    c.getInt(7),
-                    c.getInt(8)
+                    year,
+                    c.getInt(8),
+                    language
                 )
             }
         }
@@ -505,7 +546,8 @@ class SectionActivity : AppCompatActivity() {
                             size = row[5] as Long,
                             year = row[6] as Int,
                             trackNo = row[7] as Int,
-                            available = true
+                            available = true,
+                            language = row[8] as String
                         )
                     )
                 } else {
@@ -528,7 +570,8 @@ class SectionActivity : AppCompatActivity() {
                         size = row[5] as Long,
                         year = row[6] as Int,
                         trackNo = row[7] as Int,
-                        available = true
+                        available = true,
+                        language = row[8] as String
                     )
                 )
             }
@@ -536,11 +579,11 @@ class SectionActivity : AppCompatActivity() {
     }
 
     private fun fillHeader() {
-        val ids = LinkedHashSet<Long>()
+        val ids = LinkedHashMap<Long, String>()
         for (e in entries) {
-            if (e.available) ids.add(e.albumId)
+            if (e.available && !ids.containsKey(e.albumId)) ids[e.albumId] = e.uri
         }
-        val list = ids.toList().take(4)
+        val list = ids.keys.toList().take(4)
         val arts = listOf(
             findViewById<ImageView>(R.id.art1),
             findViewById<ImageView>(R.id.art2),
@@ -552,7 +595,8 @@ class SectionActivity : AppCompatActivity() {
             return
         }
         for (i in arts.indices) {
-            val bmp = loadCover(list[i % list.size])
+            val albumId = list[i % list.size]
+            val bmp = loadCover(albumId, ids[albumId])
             if (bmp != null) arts[i].setImageBitmap(bmp)
             else arts[i].setImageResource(R.drawable.ic_music_note)
         }
@@ -613,7 +657,7 @@ class SectionActivity : AppCompatActivity() {
                 if (playing) t1.setTextColor(0xFFB388FF.toInt())
                 val art = v.findViewById<ImageView>(R.id.albumArt)
                 if (e.available) {
-                    val cover = loadCover(e.albumId)
+                    val cover = loadCover(e.albumId, e.uri)
                     if (cover != null) art.setImageBitmap(cover)
                     else art.setImageResource(R.drawable.ic_music_note)
                 } else {
@@ -639,7 +683,11 @@ class SectionActivity : AppCompatActivity() {
         trackList.adapter = adapter
     }
 
-    private fun loadCover(albumId: Long): Bitmap? {
+    private fun loadCover(albumId: Long, uri: String? = null): Bitmap? {
+        if (uri != null) {
+            val metaCover = MetadataStore.cover(uri)
+            if (metaCover != null) return metaCover
+        }
         if (coverCache.containsKey(albumId)) return coverCache[albumId]
         val artUri = ContentUris.withAppendedId(
             Uri.parse("content://media/external/audio/albumart"),

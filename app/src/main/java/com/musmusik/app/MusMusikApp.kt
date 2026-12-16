@@ -9,6 +9,7 @@ class MusMusikApp : Application() {
     override fun onCreate() {
         super.onCreate()
         PlayerEngine.init(this)
+        MetadataStore.init(this)
         installCrashReporter()
     }
 

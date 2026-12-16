@@ -1,0 +1,321 @@
+package com.musmusik.app
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.core.app.NotificationCompat
+import java.util.concurrent.CopyOnWriteArrayList
+
+data class ScanTrack(
+    val uri: String,
+    val path: String,
+    val displayName: String,
+    val tagTitle: String,
+    val tagArtist: String,
+    val tagAlbum: String,
+    val tagYear: Int,
+    val tagGenre: String,
+    val duration: Long
+)
+
+object ScanLibrary {
+
+    fun load(context: Context): List<ScanTrack> {
+        val prefs = context.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
+        val useGenre = Build.VERSION.SDK_INT >= 30
+        val projection = mutableListOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.DATA
+        )
+        if (useGenre) projection.add(MediaStore.Audio.Media.GENRE)
+
+        val result = mutableListOf<ScanTrack>()
+        try {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection.toTypedArray(),
+                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                null,
+                null
+            )?.use { c ->
+                val iId = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                val iTitle = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                val iArtist = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val iAlbum = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val iYear = c.getColumnIndex(MediaStore.Audio.Media.YEAR)
+                val iDuration = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                val iName = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val iData = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val iGenre = if (useGenre) c.getColumnIndex(MediaStore.Audio.Media.GENRE) else -1
+                if (iId < 0) return@use
+                while (c.moveToNext()) {
+                    val id = c.getLong(iId)
+                    val uri = Uri.withAppendedPath(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    ).toString()
+                    if (prefs.getBoolean("hidden_$uri", false)) continue
+                    fun text(i: Int): String = if (i >= 0) c.getString(i) ?: "" else ""
+                    result.add(
+                        ScanTrack(
+                            uri = uri,
+                            path = text(iData),
+                            displayName = text(iName),
+                            tagTitle = text(iTitle),
+                            tagArtist = text(iArtist),
+                            tagAlbum = text(iAlbum),
+                            tagYear = if (iYear >= 0) c.getInt(iYear) else 0,
+                            tagGenre = text(iGenre),
+                            duration = if (iDuration >= 0) c.getLong(iDuration) else 0L
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+        }
+        return result
+    }
+}
+
+object TagWriter {
+    fun write(context: Context, uri: String, meta: TrackMeta) {
+        try {
+            val values = ContentValues()
+            if (meta.title.isNotBlank()) values.put(MediaStore.Audio.Media.TITLE, meta.title)
+            if (meta.artist.isNotBlank()) values.put(MediaStore.Audio.Media.ARTIST, meta.artist)
+            if (meta.album.isNotBlank()) values.put(MediaStore.Audio.Media.ALBUM, meta.album)
+            if (meta.year > 0) values.put(MediaStore.Audio.Media.YEAR, meta.year)
+            if (values.size() == 0) return
+            context.contentResolver.update(Uri.parse(uri), values, null, null)
+        } catch (e: Exception) {
+        }
+    }
+}
+
+object MetadataNotification {
+    private const val CHANNEL_ID = "musmusik_metadata"
+    private const val NOTIFICATION_ID = 4201
+
+    private fun ensureChannel(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID, "Распознавание музыки", NotificationManager.IMPORTANCE_LOW
+                )
+                channel.setShowBadge(false)
+                nm.createNotificationChannel(channel)
+            }
+        }
+    }
+
+    private fun builder(ctx: Context): NotificationCompat.Builder {
+        val open = PendingIntent.getActivity(
+            ctx, 0,
+            Intent(ctx, LibraryActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Распознавание музыки")
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+    }
+
+    fun showProgress(ctx: Context, done: Int, total: Int) {
+        try {
+            ensureChannel(ctx)
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val n = builder(ctx)
+                .setContentText("Распознано $done из $total треков…")
+                .setProgress(total.coerceAtLeast(1), done, false)
+                .setOngoing(true)
+                .build()
+            nm.notify(NOTIFICATION_ID, n)
+        } catch (e: Exception) {
+        }
+    }
+
+    fun showDone(ctx: Context, done: Int, total: Int) {
+        try {
+            ensureChannel(ctx)
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val n = builder(ctx)
+                .setContentText("Распознавание завершено: $done из $total треков")
+                .setProgress(0, 0, false)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(NOTIFICATION_ID, n)
+        } catch (e: Exception) {
+        }
+    }
+
+    fun cancel(ctx: Context) {
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            nm.cancel(NOTIFICATION_ID)
+        } catch (e: Exception) {
+        }
+    }
+}
+
+object MetadataScanner {
+
+    data class Progress(
+        val running: Boolean,
+        val done: Int,
+        val total: Int,
+        val current: String
+    )
+
+    private val listeners = CopyOnWriteArrayList<(Progress) -> Unit>()
+
+    @Volatile
+    var currentProgress = Progress(false, 0, 0, "")
+        private set
+
+    @Volatile
+    private var running = false
+
+    @Volatile
+    private var cancelled = false
+
+    private var worker: Thread? = null
+
+    fun addListener(listener: (Progress) -> Unit) {
+        if (!listeners.contains(listener)) listeners.add(listener)
+        try {
+            listener(currentProgress)
+        } catch (e: Exception) {
+        }
+    }
+
+    fun removeListener(listener: (Progress) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun isRunning(): Boolean = running
+
+    fun startAuto(context: Context) {
+        val ctx = context.applicationContext
+        val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("auto_metadata", true)) return
+        if (!NetworkUtils.isOnline(ctx)) return
+        start(ctx, false)
+    }
+
+    fun start(context: Context, force: Boolean) {
+        val ctx = context.applicationContext
+        if (!NetworkUtils.isOnline(ctx)) return
+        synchronized(this) {
+            if (running) return
+            running = true
+            cancelled = false
+        }
+        publish(Progress(true, 0, 0, ""))
+        val t = Thread({ scan(ctx, force) }, "musmusik-metadata-scanner")
+        worker = t
+        t.start()
+    }
+
+    fun cancel() {
+        cancelled = true
+    }
+
+    private fun scan(ctx: Context, force: Boolean) {
+        var done = 0
+        var total = 0
+        try {
+            val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
+            val savedKey = prefs.getString("acoustid_key", null)
+            val apiKey = if (savedKey.isNullOrBlank()) AcoustId.DEFAULT_KEY else savedKey
+            val all = ScanLibrary.load(ctx)
+            val pending = if (force) all else all.filter { !MetadataStore.isScanned(it.uri) }
+            total = pending.size
+            if (total == 0) return
+            publish(Progress(true, 0, total, ""))
+            MetadataNotification.showProgress(ctx, 0, total)
+            for (track in pending) {
+                if (cancelled || !NetworkUtils.isOnline(ctx)) break
+                val label = track.tagTitle.ifBlank { track.displayName }
+                publish(Progress(true, done, total, label))
+                try {
+                    val local = buildFromTagsIfComplete(track)
+                    val meta = local ?: MetadataRecognizer.recognize(ctx, track, apiKey)
+                    if (meta != null) {
+                        val fixed = if (meta.coverPath.isBlank()) {
+                            val old = MetadataStore.get(track.uri)
+                            if (old != null && old.coverPath.isNotBlank() &&
+                                java.io.File(old.coverPath).exists()) {
+                                meta.copy(coverPath = old.coverPath)
+                            } else meta
+                        } else meta
+                        MetadataStore.put(track.uri, fixed)
+                        TagWriter.write(ctx, track.uri, fixed)
+                        PlayerEngine.onMetadataUpdated(track.uri)
+                    } else if (!MetadataStore.isScanned(track.uri)) {
+                        MetadataStore.markNotFound(track.uri)
+                    }
+                } catch (e: Exception) {
+                    // Leave the track unscanned so it is retried next launch.
+                }
+                done++
+                MetadataNotification.showProgress(ctx, done, total)
+                publish(Progress(true, done, total, label))
+            }
+        } catch (e: Exception) {
+        } finally {
+            synchronized(this) {
+                running = false
+                worker = null
+            }
+            cancelled = false
+            publish(Progress(false, done, total, ""))
+            if (done > 0) MetadataNotification.showDone(ctx, done, total)
+            else MetadataNotification.cancel(ctx)
+        }
+    }
+
+    private fun buildFromTagsIfComplete(t: ScanTrack): TrackMeta? {
+        val title = t.tagTitle.trim()
+        val artist = t.tagArtist.trim()
+        val album = t.tagAlbum.trim()
+        if (title.isBlank() || FileNameParser.looksBad(title)) return null
+        if (FileNameParser.isFileNameLike(title, t.displayName)) return null
+        if (artist.isBlank() || artist.equals("Неизвестный исполнитель", true)) return null
+        if (album.isBlank() || t.tagYear <= 0 || t.tagGenre.isBlank()) return null
+        return TrackMeta(
+            title = title,
+            artist = artist,
+            album = album,
+            year = t.tagYear,
+            genre = t.tagGenre.trim(),
+            language = LanguageDetector.detect(title, artist, album),
+            source = MetadataStore.SOURCE_TAGS,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    private fun publish(progress: Progress) {
+        currentProgress = progress
+        for (listener in listeners) {
+            try {
+                listener(progress)
+            } catch (e: Exception) {
+            }
+        }
+    }
+}

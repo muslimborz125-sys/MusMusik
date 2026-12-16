@@ -84,6 +84,19 @@
                 android:textColor="#FF8E8E93" />
 
             <TextView
+                android:id="@+id/tabLanguages"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="8dp"
+                android:text="ЯЗЫКИ"
+                android:textStyle="bold"
+                android:textSize="15sp"
+                android:textColor="#FF8E8E93" />
+
+            <TextView
                 android:id="@+id/tabPlaylists"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -131,13 +144,40 @@
             android:padding="12dp"
             android:background="#FF2C2C2E" />
 
-        <Button
-            android:id="@+id/btnSort"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="СОРТИРОВКА: НАЗВАНИЕ"
-            android:textSize="12sp" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <Button
+                android:id="@+id/btnSort"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="СОРТИРОВКА: НАЗВАНИЕ"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="НАСТРОЙКИ"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/metadataProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:textColor="#FFB388FF"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/selBar"

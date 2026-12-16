@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 
 object PlayerEngine {
@@ -57,6 +59,38 @@ object PlayerEngine {
 
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
+        MetadataStore.init(context)
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun onMetadataUpdated(uri: String) {
+        if (uri.isBlank()) return
+        mainHandler.post {
+            val current = currentUri() ?: return@post
+            if (current != uri) return@post
+            val meta = MetadataStore.get(uri) ?: return@post
+            var changed = false
+            if (meta.title.isNotBlank() && meta.title != title) {
+                title = meta.title
+                changed = true
+            }
+            if (meta.artist.isNotBlank() && meta.artist != artist) {
+                artist = meta.artist
+                changed = true
+            }
+            val metaCover = MetadataStore.cover(uri)
+            if (metaCover != null) {
+                cover = metaCover
+                changed = true
+            }
+            if (!changed) return@post
+            if (queuePos in queueTitles.indices) queueTitles[queuePos] = title
+            originalTitles.clear()
+            originalTitles.addAll(queueTitles)
+            prefs()?.edit()?.putString("last_title", title)?.apply()
+            notifyUpdated()
+        }
     }
 
     private fun prefs() =
@@ -241,15 +275,20 @@ object PlayerEngine {
             .putString("last_uri", uri.toString())
             .putBoolean("last_dismissed", false)
             .apply()
+        val uriStr = uri.toString()
+        val meta = MetadataStore.get(uriStr)
+        val metaTitle = meta?.title?.takeIf { it.isNotBlank() }
+        val metaArtist = meta?.artist?.takeIf { it.isNotBlank() }
+        val metaCover = MetadataStore.cover(uriStr)
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
             val t = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
             val a = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             val art = retriever.embeddedPicture
-            cover = if (art != null) scale(BitmapFactory.decodeByteArray(art, 0, art.size)) else null
-            title = t ?: cleanFileName(getFileName(uri))
-            artist = a
+            cover = metaCover ?: if (art != null) scale(BitmapFactory.decodeByteArray(art, 0, art.size)) else null
+            title = metaTitle ?: t?.takeIf { it.isNotBlank() } ?: cleanFileName(getFileName(uri))
+            artist = metaArtist ?: a
             if (queuePos >= 0 && queuePos < queueTitles.size) {
                 queueTitles[queuePos] = title
                 originalQueue.clear()
@@ -259,9 +298,9 @@ object PlayerEngine {
             }
             prefs.edit().putString("last_title", title).apply()
         } catch (e: Exception) {
-            cover = null
-            title = cleanFileName(getFileName(uri))
-            artist = null
+            cover = metaCover
+            title = metaTitle ?: cleanFileName(getFileName(uri))
+            artist = metaArtist
         } finally {
             try { retriever.release() } catch (e: Exception) {}
         }

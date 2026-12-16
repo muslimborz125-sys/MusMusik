@@ -1,6 +1,8 @@
 package com.musmusik.app
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +19,23 @@ class QueueActivity : AppCompatActivity() {
     private lateinit var emptyText: TextView
 
     private val engineListener: () -> Unit = { runOnUiThread { refresh() } }
+
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private var refreshScheduled = false
+
+    private val metadataListener: (MetadataScanner.Progress) -> Unit = { p ->
+        if (p.done > 0) {
+            runOnUiThread {
+                if (!refreshScheduled && !isFinishing) {
+                    refreshScheduled = true
+                    refreshHandler.postDelayed({
+                        refreshScheduled = false
+                        if (!isFinishing && !isDestroyed) refresh()
+                    }, 1200)
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,12 +66,14 @@ class QueueActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
+        MetadataScanner.addListener(metadataListener)
         refresh()
     }
 
     override fun onPause() {
         super.onPause()
         PlayerEngine.removeListener(engineListener)
+        MetadataScanner.removeListener(metadataListener)
     }
 
     private fun refresh() {
@@ -83,8 +104,10 @@ class QueueActivity : AppCompatActivity() {
                     t1.setTextColor(0xFFE0E0E0.toInt())
                     t2.setTextColor(0xFF8E8E93.toInt())
                 }
-                t1.text = PlayerEngine.queueTitleAt(position)
-                t2.text = "${position + 1}"
+                val meta = MetadataStore.get(q[position])
+                t1.text = meta?.title?.takeIf { it.isNotBlank() }
+                    ?: PlayerEngine.queueTitleAt(position)
+                t2.text = meta?.artist?.takeIf { it.isNotBlank() } ?: "${position + 1}"
                 return v
             }
         }

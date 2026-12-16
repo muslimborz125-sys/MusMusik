@@ -10,6 +10,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.text.Editable
 import android.text.TextWatcher
@@ -48,7 +50,8 @@ class LibraryActivity : AppCompatActivity() {
         val dateAdded: Long,
         val dateModified: Long,
         val trackNo: Int,
-        val path: String
+        val path: String,
+        val language: String = ""
     )
 
     private data class AlbumCard(
@@ -85,6 +88,13 @@ class LibraryActivity : AppCompatActivity() {
         val durations: MutableList<Long> = mutableListOf()
     )
 
+    private data class LanguageCard(
+        val name: String,
+        val coverAlbumId: Long,
+        val uris: MutableList<String> = mutableListOf(),
+        val durations: MutableList<Long> = mutableListOf()
+    )
+
     private sealed class Row {
         data class Header(val label: String) : Row()
         data class TrackRow(val track: Track) : Row()
@@ -95,6 +105,7 @@ class LibraryActivity : AppCompatActivity() {
     private val artists = mutableListOf<ArtistCard>()
     private val genres = mutableListOf<GenreCard>()
     private val years = mutableListOf<YearCard>()
+    private val languages = mutableListOf<LanguageCard>()
     private val folders = mutableListOf<FolderCard>()
     private val shown = mutableListOf<Row>()
     private val coverCache = HashMap<Long, Bitmap?>()
@@ -118,10 +129,10 @@ class LibraryActivity : AppCompatActivity() {
 
     private val tabIds = intArrayOf(
         R.id.tabTracks, R.id.tabAlbums, R.id.tabArtists, R.id.tabGenres,
-        R.id.tabYears, R.id.tabPlaylists, R.id.tabFolders
+        R.id.tabYears, R.id.tabLanguages, R.id.tabPlaylists, R.id.tabFolders
     )
     private val tabNames = arrayOf(
-        "ТРЕКИ", "АЛЬБОМЫ", "ИСПОЛНИТЕЛИ", "ЖАНРЫ", "ГОДА", "ПЛЕЙЛИСТЫ", "ПАПКИ"
+        "ТРЕКИ", "АЛЬБОМЫ", "ИСПОЛНИТЕЛИ", "ЖАНРЫ", "ГОДА", "ЯЗЫКИ", "ПЛЕЙЛИСТЫ", "ПАПКИ"
     )
 
     private lateinit var trackList: ListView
@@ -138,15 +149,25 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var nowPlayingText: TextView
     private lateinit var nowPlayingCover: ImageView
     private lateinit var barPlay: ImageButton
+    private lateinit var metadataProgress: TextView
     private lateinit var prefs: SharedPreferences
 
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private var refreshScheduled = false
+    private var wasScanRunning = false
+
     private val engineListener: () -> Unit = { runOnUiThread { updateNowPlayingBar() } }
+
+    private val metadataListener: (MetadataScanner.Progress) -> Unit = { p ->
+        runOnUiThread { onMetadataProgress(p) }
+    }
 
     private val requestAudio = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             loadTracks()
+            MetadataScanner.startAuto(this)
         } else {
             Toast.makeText(this, "Нет доступа к музыке на телефоне", Toast.LENGTH_LONG).show()
             finish()
@@ -200,6 +221,10 @@ class LibraryActivity : AppCompatActivity() {
         nowPlayingText = findViewById(R.id.nowPlayingText)
         nowPlayingCover = findViewById(R.id.nowPlayingCover)
         barPlay = findViewById(R.id.barPlay)
+        metadataProgress = findViewById(R.id.metadataProgress)
+        findViewById<Button>(R.id.btnSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
 
         if (addToPlaylist != null) {
             findViewById<View>(R.id.tabScroll).visibility = View.GONE
@@ -281,6 +306,12 @@ class LibraryActivity : AppCompatActivity() {
                     val title = if (y.year > 0) y.year.toString() else "Год неизвестен"
                     openSection("year", title, "${y.uris.size} Песни",
                         formatTotal(y.durations.sum()), y.uris)
+                }
+                5 -> {
+                    val list = sortedLanguages()
+                    val l = list.getOrNull(position) ?: return@setOnItemClickListener
+                    openSection("language", l.name, "${l.uris.size} Песни",
+                        formatTotal(l.durations.sum()), l.uris)
                 }
             }
         }
@@ -402,13 +433,50 @@ class LibraryActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
+        MetadataScanner.addListener(metadataListener)
         updateNowPlayingBar()
-        if (currentTab == 5) refreshPlaylists()
+        if (currentTab == 6) refreshPlaylists()
     }
 
     override fun onPause() {
         super.onPause()
         PlayerEngine.removeListener(engineListener)
+        MetadataScanner.removeListener(metadataListener)
+    }
+
+    private fun onMetadataProgress(p: MetadataScanner.Progress) {
+        if (p.running && p.total > 0) {
+            metadataProgress.visibility = View.VISIBLE
+            metadataProgress.text = "Распознано ${p.done} из ${p.total} треков…"
+        } else {
+            metadataProgress.visibility = View.GONE
+        }
+        val hasResult = p.done > 0 || wasScanRunning
+        wasScanRunning = p.running
+        if (hasResult) scheduleLibraryRefresh()
+    }
+
+    private fun scheduleLibraryRefresh() {
+        if (refreshScheduled) return
+        refreshScheduled = true
+        refreshHandler.postDelayed({
+            refreshScheduled = false
+            refreshLibraryFromStore()
+        }, 1200)
+    }
+
+    private fun refreshLibraryFromStore() {
+        if (isFinishing || isDestroyed) return
+        if (currentTab == 0) {
+            val first = trackList.firstVisiblePosition
+            val top = trackList.getChildAt(0)?.top ?: 0
+            loadTracks()
+            trackList.setSelectionFromTop(first, top)
+        } else {
+            loadTracks()
+            applyCardSort()
+        }
+        PlayerEngine.onMetadataUpdated(PlayerEngine.currentUri() ?: "")
     }
 
     private fun showCrashReportIfExists() {
@@ -541,8 +609,19 @@ class LibraryActivity : AppCompatActivity() {
             2 -> showArtists()
             3 -> showGenres()
             4 -> showYears()
-            5 -> refreshPlaylists()
-            6 -> refreshFolders()
+            5 -> showLanguages()
+            6 -> refreshPlaylists()
+            7 -> refreshFolders()
+        }
+    }
+
+    private fun sortedLanguages(): List<LanguageCard> {
+        val base = languages.sortedBy { it.name.lowercase() }
+        return if (cardSort == 1) {
+            val s = base.sortedByDescending { it.uris.size }
+            if (cardSortReverse) s.reversed() else s
+        } else {
+            if (cardSortReverse) base.reversed() else base
         }
     }
 
@@ -641,8 +720,9 @@ class LibraryActivity : AppCompatActivity() {
             2 -> { artistGrid.visibility = View.VISIBLE; showArtists() }
             3 -> { albumGrid.visibility = View.VISIBLE; showGenres() }
             4 -> { albumGrid.visibility = View.VISIBLE; showYears() }
-            5 -> { playlistList.visibility = View.VISIBLE; refreshPlaylists() }
-            6 -> { folderList.visibility = View.VISIBLE; refreshFolders() }
+            5 -> { albumGrid.visibility = View.VISIBLE; showLanguages() }
+            6 -> { playlistList.visibility = View.VISIBLE; refreshPlaylists() }
+            7 -> { folderList.visibility = View.VISIBLE; refreshFolders() }
         }
     }
 
@@ -663,7 +743,7 @@ class LibraryActivity : AppCompatActivity() {
                 val v = convertView ?: inflater.inflate(R.layout.item_album, parent, false)
                 val a = list[position]
                 val art = v.findViewById<ImageView>(R.id.albumArt)
-                val cover = loadCover(a.coverAlbumId)
+                val cover = loadCover(a.coverAlbumId, a.uris.firstOrNull())
                 if (cover != null) {
                     art.setImageBitmap(cover)
                 } else {
@@ -693,7 +773,7 @@ class LibraryActivity : AppCompatActivity() {
                 val v = convertView ?: inflater.inflate(R.layout.item_album, parent, false)
                 val g = list[position]
                 val art = v.findViewById<ImageView>(R.id.albumArt)
-                val cover = loadCover(g.coverAlbumId)
+                val cover = loadCover(g.coverAlbumId, g.uris.firstOrNull())
                 if (cover != null) {
                     art.setImageBitmap(cover)
                 } else {
@@ -736,6 +816,36 @@ class LibraryActivity : AppCompatActivity() {
         }
     }
 
+    private fun showLanguages() {
+        if (languages.isEmpty()) {
+            albumGrid.visibility = View.GONE
+            emptyText.visibility = View.VISIBLE
+            emptyText.text = "Языков не найдено"
+            return
+        }
+        albumGrid.visibility = View.VISIBLE
+        val list = sortedLanguages()
+        val inflater = LayoutInflater.from(this)
+        albumGrid.adapter = object : ArrayAdapter<LanguageCard>(
+            this, R.layout.item_album, list
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = convertView ?: inflater.inflate(R.layout.item_album, parent, false)
+                val l = list[position]
+                val art = v.findViewById<ImageView>(R.id.albumArt)
+                val cover = loadCover(l.coverAlbumId, l.uris.firstOrNull())
+                if (cover != null) {
+                    art.setImageBitmap(cover)
+                } else {
+                    art.setImageResource(R.drawable.ic_music_note)
+                }
+                v.findViewById<TextView>(R.id.albumName).text = l.name
+                v.findViewById<TextView>(R.id.albumCount).text = "${l.uris.size} Песни"
+                return v
+            }
+        }
+    }
+
     private fun showArtists() {
         if (artists.isEmpty()) {
             artistGrid.visibility = View.GONE
@@ -753,7 +863,7 @@ class LibraryActivity : AppCompatActivity() {
                 val v = convertView ?: inflater.inflate(R.layout.item_artist, parent, false)
                 val c = list[position]
                 val art = v.findViewById<ImageView>(R.id.artistArt)
-                val cover = loadCover(coverIdOf(c))
+                val cover = loadCover(coverIdOf(c), c.uris.firstOrNull())
                 if (cover != null) {
                     val rd = RoundedBitmapDrawableFactory.create(resources, cover)
                     rd.isCircular = true
@@ -802,7 +912,7 @@ class LibraryActivity : AppCompatActivity() {
                 val art = v.findViewById<ImageView>(R.id.playlistCover)
                 val firstUri = PlaylistStore.tracks(this@LibraryActivity, name).firstOrNull()
                 val cover = firstUri?.let { u -> tracks.firstOrNull { it.uri == u }?.albumId }
-                    ?.let { loadCover(it) }
+                    ?.let { loadCover(it, firstUri) }
                 if (cover != null) art.setImageBitmap(cover)
                 else art.setImageResource(R.drawable.ic_music_note)
                 v.findViewById<TextView>(R.id.playlistMore).setOnClickListener {
@@ -858,7 +968,7 @@ class LibraryActivity : AppCompatActivity() {
         for (i in 0 until 4) {
             val root = playlistList.findViewById<View>(coverIds[i]).parent as View
             val (title, list, idx) = smart[i]
-            val cover = list.firstOrNull()?.let { loadCover(it.albumId) }
+            val cover = list.firstOrNull()?.let { loadCover(it.albumId, it.uri) }
             val img = root.findViewById<ImageView>(coverIds[i])
             if (cover != null) img.setImageBitmap(cover)
             else img.setImageResource(R.drawable.ic_music_note)
@@ -1019,6 +1129,7 @@ class LibraryActivity : AppCompatActivity() {
                                 "Альбом: ${track.album.ifEmpty { "Без альбома" }}\n" +
                                 "Жанр: ${track.genre.ifEmpty { "неизвестен" }}\n" +
                                 "Год: ${if (track.year > 0) track.year.toString() else "неизвестен"}\n" +
+                                "Язык: ${track.language.ifEmpty { "неизвестен" }}\n" +
                                 "Длительность: ${formatDuration(track.duration)}\n" +
                                 "Размер: ~$sizeMb МБ\n" +
                                 "Слушали: ${playCount(track.uri)} раз"
@@ -1100,6 +1211,7 @@ class LibraryActivity : AppCompatActivity() {
         else Manifest.permission.READ_EXTERNAL_STORAGE
         if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
             loadTracks()
+            MetadataScanner.startAuto(this)
         } else {
             requestAudio.launch(perm)
         }
@@ -1118,6 +1230,7 @@ class LibraryActivity : AppCompatActivity() {
         buildArtists()
         buildGenres()
         buildYears()
+        buildLanguages()
         buildFolders()
         if (currentTab == 0) rebuildList()
     }
@@ -1174,22 +1287,34 @@ class LibraryActivity : AppCompatActivity() {
                         id.toString()
                     )
                     if (isHidden(uri.toString())) continue
-                    val genre = if (iGenre >= 0) text(iGenre) else genreByTrackId[id] ?: ""
+                    val rawGenre = if (iGenre >= 0) text(iGenre) else genreByTrackId[id] ?: ""
+                    val rawTitle = text(iTitle).ifEmpty { "Без названия" }
+                    val rawArtist = text(iArtist).ifEmpty { "Неизвестный исполнитель" }
+                    val rawAlbum = text(iAlbum)
+                    val meta = MetadataStore.get(uri.toString())
+                    val title = meta?.title?.takeIf { it.isNotBlank() } ?: rawTitle
+                    val artist = meta?.artist?.takeIf { it.isNotBlank() } ?: rawArtist
+                    val album = meta?.album?.takeIf { it.isNotBlank() } ?: rawAlbum
+                    val genre = meta?.genre?.takeIf { it.isNotBlank() } ?: rawGenre
+                    val year = if (meta != null && meta.year > 0) meta.year else int(iYear)
+                    val language = meta?.language?.takeIf { it.isNotBlank() }
+                        ?: LanguageDetector.detect(title, artist, album)
                     result.add(
                         Track(
                             uri = uri.toString(),
-                            title = text(iTitle).ifEmpty { "Без названия" },
-                            artist = text(iArtist).ifEmpty { "Неизвестный исполнитель" },
+                            title = title,
+                            artist = artist,
                             duration = num(iDuration),
                             albumId = num(iAlbumId),
-                            album = text(iAlbum),
+                            album = album,
                             genre = genre,
                             size = num(iSize),
-                            year = int(iYear),
+                            year = year,
                             dateAdded = num(iAdded),
                             dateModified = num(iModified),
                             trackNo = int(iTrack),
-                            path = text(iData)
+                            path = text(iData),
+                            language = language
                         )
                     )
                 }
@@ -1280,7 +1405,26 @@ class LibraryActivity : AppCompatActivity() {
             card.uris.add(t.uri)
             card.durations.add(t.duration)
         }
-        genres.addAll(map.values.filter { it.uris.size >= 3 })
+        val known = map.values.filter { it.name != "Неизвестный жанр" && it.uris.isNotEmpty() }
+        genres.addAll(if (known.isNotEmpty()) known else map.values.filter { it.uris.isNotEmpty() })
+    }
+
+    private fun buildLanguages() {
+        languages.clear()
+        val map = LinkedHashMap<String, LanguageCard>()
+        for (t in tracks) {
+            val raw = t.language.trim().ifEmpty { LanguageDetector.UNKNOWN }
+            val key = raw.lowercase()
+            val card = map.getOrPut(key) {
+                LanguageCard(
+                    name = raw,
+                    coverAlbumId = t.albumId
+                )
+            }
+            card.uris.add(t.uri)
+            card.durations.add(t.duration)
+        }
+        languages.addAll(map.values)
     }
 
     private fun buildYears() {
@@ -1576,7 +1720,7 @@ class LibraryActivity : AppCompatActivity() {
                 val playing = PlayerEngine.isPrepared && PlayerEngine.currentUri() == t.uri
                 t1.setTextColor(if (playing) 0xFFB388FF.toInt() else 0xFFE0E0E0.toInt())
                 val art = v.findViewById<ImageView>(R.id.albumArt)
-                val cover = loadCover(t.albumId)
+                val cover = loadCover(t.albumId, t.uri)
                 if (cover != null) {
                     art.setImageBitmap(cover)
                 } else {
@@ -1602,7 +1746,11 @@ class LibraryActivity : AppCompatActivity() {
         trackList.adapter = adapter
     }
 
-    private fun loadCover(albumId: Long): Bitmap? {
+    private fun loadCover(albumId: Long, uri: String? = null): Bitmap? {
+        if (uri != null) {
+            val metaCover = MetadataStore.cover(uri)
+            if (metaCover != null) return metaCover
+        }
         if (coverCache.containsKey(albumId)) return coverCache[albumId]
         val artUri = ContentUris.withAppendedId(
             Uri.parse("content://media/external/audio/albumart"),

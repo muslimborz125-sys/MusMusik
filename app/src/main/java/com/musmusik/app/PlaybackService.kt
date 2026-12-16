@@ -11,7 +11,9 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 
 class PlaybackService : Service() {
@@ -39,7 +41,11 @@ class PlaybackService : Service() {
 
     private var mediaSession: MediaSession? = null
 
-    private val engineListener: () -> Unit = { updateSessionAndNotification() }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val engineListener: () -> Unit = {
+        mainHandler.post { updateSessionAndNotification() }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
