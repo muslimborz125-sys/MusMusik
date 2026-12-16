@@ -40,6 +40,7 @@ object MetadataStore {
     private val coverCache = HashMap<String, Bitmap?>()
     private var appContext: Context? = null
     private var loaded = false
+    private var dirty = false
 
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
@@ -94,18 +95,26 @@ object MetadataStore {
         synchronized(lock) { return map.containsKey(uri) }
     }
 
-    fun put(uri: String, meta: TrackMeta) {
+    fun put(uri: String, meta: TrackMeta, save: Boolean = true) {
         initIfNeeded()
         synchronized(lock) {
             map[uri] = meta
             coverCache.remove(uri)
-            saveLocked()
+            if (save) saveLocked() else dirty = true
+        }
+    }
+
+    /** Writes all deferred [put] changes to disk. */
+    fun flush() {
+        initIfNeeded()
+        synchronized(lock) {
+            if (dirty) saveLocked()
         }
     }
 
     /** Marks a track as processed online even if nothing was found. */
-    fun markNotFound(uri: String) {
-        put(uri, TrackMeta(source = SOURCE_NONE, updatedAt = System.currentTimeMillis()))
+    fun markNotFound(uri: String, save: Boolean = true) {
+        put(uri, TrackMeta(source = SOURCE_NONE, updatedAt = System.currentTimeMillis()), save)
     }
 
     fun remove(uri: String) {
@@ -148,7 +157,14 @@ object MetadataStore {
                 o.put("updatedAt", m.updatedAt)
                 root.put(uri, o)
             }
-            File(ctx.filesDir, FILE_NAME).writeText(root.toString())
+            val target = File(ctx.filesDir, FILE_NAME)
+            val tmp = File(ctx.filesDir, "$FILE_NAME.tmp")
+            tmp.writeText(root.toString())
+            if (!tmp.renameTo(target)) {
+                target.writeText(root.toString())
+                tmp.delete()
+            }
+            dirty = false
         } catch (e: Exception) {
         }
     }
@@ -271,6 +287,59 @@ object LanguageDetector {
         "ind" to "Индонезийский"
     )
 
+    private val countryMap = mapOf(
+        "RO" to "Румынский", "ROU" to "Румынский", "MD" to "Румынский", "MDA" to "Румынский",
+        "ES" to "Испанский", "ESP" to "Испанский", "MX" to "Испанский", "MEX" to "Испанский",
+        "AR" to "Испанский", "ARG" to "Испанский", "CO" to "Испанский", "COL" to "Испанский",
+        "CL" to "Испанский", "CHL" to "Испанский", "PE" to "Испанский", "PER" to "Испанский",
+        "VE" to "Испанский", "VEN" to "Испанский", "EC" to "Испанский", "ECU" to "Испанский",
+        "GT" to "Испанский", "GTM" to "Испанский", "CU" to "Испанский", "CUB" to "Испанский",
+        "BO" to "Испанский", "BOL" to "Испанский", "DO" to "Испанский", "DOM" to "Испанский",
+        "HN" to "Испанский", "HND" to "Испанский", "PY" to "Испанский", "PRY" to "Испанский",
+        "SV" to "Испанский", "SLV" to "Испанский", "NI" to "Испанский", "NIC" to "Испанский",
+        "CR" to "Испанский", "CRI" to "Испанский", "PA" to "Испанский", "PAN" to "Испанский",
+        "UY" to "Испанский", "URY" to "Испанский", "PR" to "Испанский", "PRI" to "Испанский",
+        "PT" to "Португальский", "PRT" to "Португальский", "BR" to "Португальский",
+        "BRA" to "Португальский", "AO" to "Португальский", "AGO" to "Португальский",
+        "MZ" to "Португальский", "MOZ" to "Португальский", "CV" to "Португальский",
+        "CPV" to "Португальский",
+        "FR" to "Французский", "FRA" to "Французский", "BE" to "Французский",
+        "BEL" to "Французский", "SN" to "Французский", "SEN" to "Французский",
+        "CI" to "Французский", "CIV" to "Французский", "ML" to "Французский",
+        "MLI" to "Французский", "BF" to "Французский", "BFA" to "Французский",
+        "NE" to "Французский", "NER" to "Французский", "TG" to "Французский",
+        "TGO" to "Французский", "BJ" to "Французский", "BEN" to "Французский",
+        "GA" to "Французский", "GAB" to "Французский", "CG" to "Французский",
+        "COG" to "Французский", "CD" to "Французский", "COD" to "Французский",
+        "MG" to "Французский", "MDG" to "Французский", "HT" to "Французский",
+        "HTI" to "Французский", "LU" to "Французский", "LUX" to "Французский",
+        "MC" to "Французский", "MCO" to "Французский",
+        "DE" to "Немецкий", "DEU" to "Немецкий", "AT" to "Немецкий", "AUT" to "Немецкий",
+        "LI" to "Немецкий", "LIE" to "Немецкий",
+        "IT" to "Итальянский", "ITA" to "Итальянский", "SM" to "Итальянский",
+        "SMR" to "Итальянский", "VA" to "Итальянский", "VAT" to "Итальянский",
+        "TR" to "Турецкий", "TUR" to "Турецкий",
+        "PL" to "Польский", "POL" to "Польский",
+        "NL" to "Нидерландский", "NLD" to "Нидерландский",
+        "SE" to "Шведский", "SWE" to "Шведский",
+        "NO" to "Норвежский", "NOR" to "Норвежский",
+        "DK" to "Датский", "DNK" to "Датский",
+        "FI" to "Финский", "FIN" to "Финский",
+        "CZ" to "Чешский", "CZE" to "Чешский",
+        "SK" to "Словацкий", "SVK" to "Словацкий",
+        "HU" to "Венгерский", "HUN" to "Венгерский",
+        "BG" to "Болгарский", "BGR" to "Болгарский",
+        "HR" to "Хорватский", "HRV" to "Хорватский",
+        "RS" to "Сербский", "SRB" to "Сербский",
+        "SI" to "Словенский", "SVN" to "Словенский",
+        "LT" to "Литовский", "LTU" to "Литовский",
+        "LV" to "Латышский", "LVA" to "Латышский",
+        "EE" to "Эстонский", "EST" to "Эстонский",
+        "UA" to "Украинский", "UKR" to "Украинский",
+        "VN" to "Вьетнамский", "VNM" to "Вьетнамский",
+        "ID" to "Индонезийский", "IDN" to "Индонезийский"
+    )
+
     const val UNKNOWN = "Язык не определён"
 
     fun fromCode(code: String): String {
@@ -278,13 +347,25 @@ object LanguageDetector {
         return codeMap[code.trim().lowercase()] ?: ""
     }
 
-    fun detect(vararg texts: String?): String {
-        val joined = texts.filterNotNull().filter { it.isNotBlank() }.joinToString(" ")
+    fun detect(
+        title: String? = null,
+        artist: String? = null,
+        album: String? = null,
+        country: String? = null,
+        genre: String? = null
+    ): String {
+        val joined = listOfNotNull(title, artist, album)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
         if (joined.isBlank()) return ""
+
+        // 1) Script of the title/artist/album.
         for (ch in joined) {
             val code = ch.code
             when {
-                code in 0x0400..0x04FF -> return "Русский"
+                code in 0x0400..0x04FF -> {
+                    return if (joined.any { it in "ІіЇїЄєҐґ" }) "Украинский" else "Русский"
+                }
                 code in 0x0370..0x03FF -> return "Греческий"
                 code in 0x0590..0x05FF -> return "Иврит"
                 code in 0x0600..0x06FF -> return "Арабский"
@@ -297,6 +378,52 @@ object LanguageDetector {
                 code in 0x4E00..0x9FFF -> return "Китайский"
             }
         }
+
+        val lower = joined.lowercase()
+        // 2) Distinctive Latin diacritics.
+        if (lower.any { it in "ășțşţ" }) return "Румынский"
+        if (lower.any { it in "ñ¿¡" }) return "Испанский"
+        if (lower.any { it in "ãõ" }) return "Португальский"
+        if (lower.contains('ß')) return "Немецкий"
+        if (lower.any { it in "ğı" }) return "Турецкий"
+        if (lower.any { it in "œ" }) return "Французский"
+        if (lower.any { it in "łąćęśźż" }) return "Польский"
+        if (lower.any { it in "řěůďťňľĺŕ" }) return "Чешский"
+        if (lower.any { it in "őű" }) return "Венгерский"
+
+        // 3) Genre hints from iTunes / Deezer / MusicBrainz.
+        val g = genre.orEmpty().lowercase()
+        if (g.isNotBlank()) {
+            when {
+                g.contains("romanian") || g.contains("manele") || g.contains("moldov") ||
+                    g.contains("румын") || g.contains("молдав") -> return "Румынский"
+                g.contains("russian") || g.contains("русск") -> return "Русский"
+                g.contains("ukrain") || g.contains("украин") -> return "Украинский"
+                g.contains("spanish") || g.contains("latina") || g.contains("latin") ||
+                    g.contains("reggaeton") || g.contains("flamenco") -> return "Испанский"
+                g.contains("portuguese") || g.contains("sertanejo") ||
+                    g.contains("bossa") || g.contains("fado") -> return "Португальский"
+                g.contains("french") || g.contains("chanson") -> return "Французский"
+                g.contains("german") || g.contains("schlager") ||
+                    g.contains("volksmusik") -> return "Немецкий"
+                g.contains("italian") || g.contains("canzone") -> return "Итальянский"
+                g.contains("turkish") || g.contains("arabesk") ||
+                    g.contains("turk") -> return "Турецкий"
+                g.contains("polish") || g.contains("disco polo") -> return "Польский"
+            }
+        }
+
+        // 4) Country from MusicBrainz / store metadata.
+        val c = country.orEmpty().trim().uppercase()
+        if (c.isNotBlank()) {
+            countryMap[c]?.let { return it }
+        }
+
+        // 5) Diacritics that are shared between several languages.
+        if (lower.any { it in "äöü" }) return "Немецкий"
+        if (lower.any { it in "àâçéèêëîïôùûüÿ" }) return "Французский"
+        if (lower.any { it in "áíóú" }) return "Испанский"
+
         return if (joined.any { it.isLetter() }) "Английский" else ""
     }
 }
@@ -304,7 +431,7 @@ object LanguageDetector {
 object FileNameParser {
 
     private val junkBrackets = Regex(
-        "(?i)\\s*[\\[(][^\\])]*(official|lyrics?|audio|video|visualizer|remaster(ed)?|hq|hd|mv|clip|music video|премьера|клип|премьера клипа)[^\\])]*[\\])]"
+        "(?i)\\s*[\\[(][^\\])]*(official|lyrics?|audio|video|visualizer|remaster(ed)?|hq|hd|mv|clip|music video|bass boosted|slowed|reverb|nightcore|speed up|radio edit|original mix|extended mix|single version|album version|премьера|клип|премьера клипа)[^\\])]*[\\])]"
     )
     private val featBrackets = Regex(
         "(?i)\\s*[\\[(](feat\\.?|ft\\.?|with|при участии)[^\\])]*[\\])]"
@@ -347,6 +474,8 @@ object FileNameParser {
 
     fun cleanForSearch(title: String): String {
         var t = title.replace(featBrackets, " ")
+        t = t.replace(junkBrackets, " ")
+        t = t.replace(Regex("(?i)\\s+(feat\\.?|ft\\.?)\\s+.*$"), " ")
         t = t.replace(Regex("\\s+"), " ").trim()
         return t
     }
@@ -368,10 +497,29 @@ object FileNameParser {
         return t.equals(base, true)
     }
 
+    fun isGenericTitle(s: String): Boolean {
+        val v = s.trim()
+        if (v.isBlank()) return true
+        val lower = v.lowercase()
+        if (lower in setOf(
+                "unknown", "<unknown>", "unknown artist", "unknown title",
+                "неизвестный исполнитель", "без названия", "untitled",
+                "track", "трек", "audio", "aud", "song", "recording", "file", "music", "музыка"
+            )
+        ) return true
+        if (Regex("^(track|трек|audio|aud|song|recording|file|mp3|music|музыка)[\\s._\\-#]*\\d+$",
+                RegexOption.IGNORE_CASE).matches(v)
+        ) return true
+        if (Regex("^[0-9\\s._\\-#]+$").matches(v)) return true
+        if (Regex("^[0-9a-fA-F]{8,}$").matches(v)) return true
+        return false
+    }
+
     fun looksBad(s: String): Boolean {
         val lower = s.lowercase()
         if (lower == "без названия" || lower == "<unknown>" || lower.isBlank()) return true
         if (lower.contains("official video") || lower.contains("official audio")) return true
+        if (lower.contains("bass boosted") || lower.contains("slowed + reverb")) return true
         if (Regex("(?i).*\\.(mp3|flac|wav|ogg|m4a|aac|opus)$").matches(s.trim())) return true
         return false
     }

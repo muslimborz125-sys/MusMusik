@@ -1,0 +1,163 @@
+package com.musmusik.app
+
+import java.text.Normalizer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Strict metadata matching helpers. Online candidates are accepted only when
+ * both the duration (±4 s) and the normalized title/artist match well enough.
+ */
+object TrackMatcher {
+
+    private const val MAX_DURATION_DIFF_MS = 4000L
+    private const val MIN_SIMILARITY = 0.75
+
+    private val bracketRegex = Regex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}")
+    private val featRegex = Regex(
+        "(?i)\\b(feat(?:uring)?|ft|при участии|с участием)\\b.*$"
+    )
+    private val noiseSuffix = Regex(
+        "(?i)(?:\\s+(?:official|video|audio|lyrics?|visualizer|remaster(?:ed)?|" +
+            "radio edit|original mix|extended mix|extended|single version|album version|" +
+            "bass boosted|slowed|reverb|nightcore|speed up|hq|hd|mv|clip))+$"
+    )
+    private val combining = Regex("\\p{Mn}+")
+    private val punctuation = Regex("[^\\p{L}\\p{N}\\s]+")
+    private val apostrophes = Regex("[’'`´]")
+    private val spaces = Regex("\\s+")
+
+    fun normalize(input: String): String {
+        if (input.isBlank()) return ""
+        var s = bracketRegex.replace(input, " ")
+        s = featRegex.replace(s, " ")
+        s = Normalizer.normalize(s, Normalizer.Form.NFKD)
+        s = combining.replace(s, "")
+        s = apostrophes.replace(s, "")
+        s = s.lowercase()
+        s = punctuation.replace(s, " ")
+        s = spaces.replace(s, " ").trim()
+        val stripped = spaces.replace(noiseSuffix.replace(s, " "), " ").trim()
+        return stripped.ifBlank { s }
+    }
+
+    fun levenshtein(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            val ca = a[i - 1]
+            for (j in 1..b.length) {
+                val cost = if (ca == b[j - 1]) 0 else 1
+                cur[j] = min(min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+            }
+            val tmp = prev
+            prev = cur
+            cur = tmp
+        }
+        return prev[b.length]
+    }
+
+    private fun tokens(s: String): Set<String> =
+        s.split(' ').filter { it.length > 1 }.toSet()
+
+    fun similarity(a: String, b: String): Double {
+        if (a.isBlank() || b.isBlank()) return 0.0
+        if (a == b) return 1.0
+        val lev = 1.0 - levenshtein(a, b).toDouble() / max(a.length, b.length)
+        val ta = tokens(a)
+        val tb = tokens(b)
+        val token = if (ta.isEmpty() || tb.isEmpty()) {
+            0.0
+        } else {
+            val common = ta.count { it in tb }
+            common.toDouble() / max(ta.size, tb.size)
+        }
+        var result = max(lev, token)
+        if (ta.isNotEmpty() && tb.isNotEmpty() &&
+            (ta.containsAll(tb) || tb.containsAll(ta)) &&
+            min(ta.size, tb.size) >= 2
+        ) {
+            result = max(result, 0.8)
+        }
+        return result
+    }
+
+    fun titleMatches(queryTitle: String, candidateTitle: String): Boolean {
+        val a = normalize(queryTitle)
+        val b = normalize(candidateTitle)
+        if (a.isBlank() || b.isBlank()) return false
+        if (a == b) return true
+        return similarity(a, b) >= MIN_SIMILARITY
+    }
+
+    fun artistMatches(queryArtist: String, candidateArtist: String): Boolean {
+        val a = normalize(queryArtist)
+        val b = normalize(candidateArtist)
+        if (a.isBlank()) return true
+        if (b.isBlank()) return false
+        if (a == b) return true
+        val ta = tokens(a)
+        val tb = tokens(b)
+        if (ta.isNotEmpty() && tb.isNotEmpty() &&
+            (ta.containsAll(tb) || tb.containsAll(ta))
+        ) {
+            val shorter = if (ta.size <= tb.size) ta else tb
+            if (shorter.sumOf { it.length } >= 3) return true
+        }
+        return similarity(a, b) >= MIN_SIMILARITY
+    }
+
+    fun durationMatches(fileDurationMs: Long, candidateDurationMs: Long): Boolean {
+        if (fileDurationMs <= 0L || candidateDurationMs <= 0L) return false
+        return abs(fileDurationMs - candidateDurationMs) <= MAX_DURATION_DIFF_MS
+    }
+
+    fun isAcceptable(
+        queryTitle: String,
+        queryArtist: String,
+        fileDurationMs: Long,
+        candidate: Candidate
+    ): Boolean {
+        if (candidate.title.isBlank()) return false
+        if (!durationMatches(fileDurationMs, candidate.durationMs)) return false
+        if (!titleMatches(queryTitle, candidate.title)) return false
+        if (queryArtist.isNotBlank()) {
+            if (!artistMatches(queryArtist, candidate.artist)) return false
+        }
+        return true
+    }
+
+    fun score(
+        queryTitle: String,
+        queryArtist: String,
+        fileDurationMs: Long,
+        candidate: Candidate
+    ): Double {
+        val nt = normalize(queryTitle)
+        val nct = normalize(candidate.title)
+        val titleSim = if (nt.isBlank() || nct.isBlank()) 0.0 else similarity(nt, nct)
+        val na = normalize(queryArtist)
+        val artistSim = if (na.isBlank()) {
+            0.85
+        } else {
+            val nca = normalize(candidate.artist)
+            if (nca.isBlank()) 0.0 else {
+                val s = similarity(na, nca)
+                if (artistMatches(na, nca)) max(s, 0.8) else s
+            }
+        }
+        val durScore = if (fileDurationMs > 0L && candidate.durationMs > 0L) {
+            val diff = abs(fileDurationMs - candidate.durationMs).toDouble()
+            (1.0 - (diff / MAX_DURATION_DIFF_MS).coerceIn(0.0, 1.0) * 0.5)
+        } else 0.0
+        var s = titleSim * 0.55 + artistSim * 0.30 + durScore * 0.15
+        if (candidate.year in 1850..2100) s += 0.01
+        if (candidate.coverUrl.isNotBlank()) s += 0.01
+        return s
+    }
+}

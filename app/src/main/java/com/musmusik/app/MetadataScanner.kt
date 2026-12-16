@@ -10,7 +10,18 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.min
 
 data class ScanTrack(
     val uri: String,
@@ -97,6 +108,9 @@ object TagWriter {
             if (meta.artist.isNotBlank()) values.put(MediaStore.Audio.Media.ARTIST, meta.artist)
             if (meta.album.isNotBlank()) values.put(MediaStore.Audio.Media.ALBUM, meta.album)
             if (meta.year > 0) values.put(MediaStore.Audio.Media.YEAR, meta.year)
+            if (meta.genre.isNotBlank() && Build.VERSION.SDK_INT >= 30) {
+                values.put(MediaStore.Audio.Media.GENRE, meta.genre)
+            }
             if (values.size() == 0) return
             context.contentResolver.update(Uri.parse(uri), values, null, null)
         } catch (e: Exception) {
@@ -181,7 +195,10 @@ object MetadataScanner {
         val current: String
     )
 
+    private const val WORKER_COUNT = 5
+
     private val listeners = CopyOnWriteArrayList<(Progress) -> Unit>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     var currentProgress = Progress(false, 0, 0, "")
@@ -193,7 +210,7 @@ object MetadataScanner {
     @Volatile
     private var cancelled = false
 
-    private var worker: Thread? = null
+    private var job: Job? = null
 
     fun addListener(listener: (Progress) -> Unit) {
         if (!listeners.contains(listener)) listeners.add(listener)
@@ -224,89 +241,88 @@ object MetadataScanner {
             if (running) return
             running = true
             cancelled = false
+            publish(Progress(true, 0, 0, ""))
+            job = scope.launch {
+                scan(ctx, force)
+            }
         }
-        publish(Progress(true, 0, 0, ""))
-        val t = Thread({ scan(ctx, force) }, "musmusik-metadata-scanner")
-        worker = t
-        t.start()
     }
 
     fun cancel() {
         cancelled = true
+        job?.cancel()
     }
 
-    private fun scan(ctx: Context, force: Boolean) {
-        var done = 0
+    private suspend fun scan(ctx: Context, force: Boolean) {
+        val done = AtomicInteger(0)
         var total = 0
         try {
             val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
             val savedKey = prefs.getString("acoustid_key", null)
             val apiKey = if (savedKey.isNullOrBlank()) AcoustId.DEFAULT_KEY else savedKey
-            val all = ScanLibrary.load(ctx)
+            val all = withContext(Dispatchers.IO) { ScanLibrary.load(ctx) }
             val pending = if (force) all else all.filter { !MetadataStore.isScanned(it.uri) }
             total = pending.size
             if (total == 0) return
             publish(Progress(true, 0, total, ""))
             MetadataNotification.showProgress(ctx, 0, total)
-            for (track in pending) {
-                if (cancelled || !NetworkUtils.isOnline(ctx)) break
-                val label = track.tagTitle.ifBlank { track.displayName }
-                publish(Progress(true, done, total, label))
-                try {
-                    val local = buildFromTagsIfComplete(track)
-                    val meta = local ?: MetadataRecognizer.recognize(ctx, track, apiKey)
-                    if (meta != null) {
-                        val fixed = if (meta.coverPath.isBlank()) {
-                            val old = MetadataStore.get(track.uri)
-                            if (old != null && old.coverPath.isNotBlank() &&
-                                java.io.File(old.coverPath).exists()) {
-                                meta.copy(coverPath = old.coverPath)
-                            } else meta
-                        } else meta
-                        MetadataStore.put(track.uri, fixed)
-                        TagWriter.write(ctx, track.uri, fixed)
-                        PlayerEngine.onMetadataUpdated(track.uri)
-                    } else if (!MetadataStore.isScanned(track.uri)) {
-                        MetadataStore.markNotFound(track.uri)
+
+            val index = AtomicInteger(0)
+            val workers = min(WORKER_COUNT, total)
+            coroutineScope {
+                repeat(workers) {
+                    launch(Dispatchers.IO) {
+                        while (isActive && !cancelled) {
+                            if (!NetworkUtils.isOnline(ctx)) break
+                            val i = index.getAndIncrement()
+                            if (i >= pending.size) break
+                            val track = pending[i]
+                            val label = track.tagTitle.ifBlank { track.displayName }
+                            try {
+                                val meta = MetadataRecognizer.recognize(ctx, track, apiKey)
+                                if (meta != null) {
+                                    val fixed = if (meta.coverPath.isBlank()) {
+                                        val old = MetadataStore.get(track.uri)
+                                        if (old != null && old.coverPath.isNotBlank() &&
+                                            java.io.File(old.coverPath).exists()
+                                        ) {
+                                            meta.copy(coverPath = old.coverPath)
+                                        } else meta
+                                    } else meta
+                                    MetadataStore.put(track.uri, fixed, save = false)
+                                    TagWriter.write(ctx, track.uri, fixed)
+                                    PlayerEngine.onMetadataUpdated(track.uri)
+                                } else if (!MetadataStore.isScanned(track.uri)) {
+                                    MetadataStore.markNotFound(track.uri, save = false)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // Leave the track unscanned so it is retried next launch.
+                            }
+                            val d = done.incrementAndGet()
+                            if (d % 10 == 0) MetadataStore.flush()
+                            MetadataNotification.showProgress(ctx, d, total)
+                            publish(Progress(true, d, total, label))
+                        }
                     }
-                } catch (e: Exception) {
-                    // Leave the track unscanned so it is retried next launch.
                 }
-                done++
-                MetadataNotification.showProgress(ctx, done, total)
-                publish(Progress(true, done, total, label))
             }
+        } catch (e: CancellationException) {
+            // Cancelled by the user.
         } catch (e: Exception) {
         } finally {
+            MetadataStore.flush()
             synchronized(this) {
                 running = false
-                worker = null
+                job = null
             }
             cancelled = false
-            publish(Progress(false, done, total, ""))
-            if (done > 0) MetadataNotification.showDone(ctx, done, total)
+            val d = done.get()
+            publish(Progress(false, d, total, ""))
+            if (d > 0) MetadataNotification.showDone(ctx, d, total)
             else MetadataNotification.cancel(ctx)
         }
-    }
-
-    private fun buildFromTagsIfComplete(t: ScanTrack): TrackMeta? {
-        val title = t.tagTitle.trim()
-        val artist = t.tagArtist.trim()
-        val album = t.tagAlbum.trim()
-        if (title.isBlank() || FileNameParser.looksBad(title)) return null
-        if (FileNameParser.isFileNameLike(title, t.displayName)) return null
-        if (artist.isBlank() || artist.equals("Неизвестный исполнитель", true)) return null
-        if (album.isBlank() || t.tagYear <= 0 || t.tagGenre.isBlank()) return null
-        return TrackMeta(
-            title = title,
-            artist = artist,
-            album = album,
-            year = t.tagYear,
-            genre = t.tagGenre.trim(),
-            language = LanguageDetector.detect(title, artist, album),
-            source = MetadataStore.SOURCE_TAGS,
-            updatedAt = System.currentTimeMillis()
-        )
     }
 
     private fun publish(progress: Progress) {
