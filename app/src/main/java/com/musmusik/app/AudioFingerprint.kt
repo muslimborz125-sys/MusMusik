@@ -15,7 +15,6 @@ import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.rint
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -278,7 +277,7 @@ private object PolyphaseResampler {
                 norm += y
             }
             for (i in 0 until tapCount) {
-                val v = rint(tab[i] * scale / norm).toInt().coerceIn(-32768, 32767)
+                val v = Math.rint(tab[i] * scale / norm).toInt().coerceIn(-32768, 32767)
                 bank[ph * tapCount + i] = v.toShort()
             }
         }
@@ -355,7 +354,7 @@ object Chromaprint {
 
     init {
         fun freqToIndex(freq: Double): Int =
-            rint(FRAME_SIZE * freq / SAMPLE_RATE).toInt()
+            Math.rint(FRAME_SIZE * freq / SAMPLE_RATE).toInt()
 
         minIndex = max(1, freqToIndex(MIN_FREQ.toDouble()))
         maxIndex = min(FRAME_SIZE / 2, freqToIndex(MAX_FREQ.toDouble()))
