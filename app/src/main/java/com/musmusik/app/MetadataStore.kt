@@ -27,7 +27,8 @@ data class TrackMeta(
     /** Native tags are good enough to skip all network requests. */
     val hasCompleteNativeData: Boolean
         get() = title.isNotBlank() && artist.isNotBlank() && album.isNotBlank() &&
-                year > 0 && coverPath.isNotBlank()
+                !FileNameParser.isJunk(album) && year > 0 && coverPath.isNotBlank() &&
+                genre.isNotBlank()
 }
 
 /**
@@ -115,15 +116,39 @@ object MetadataStore {
         initIfNeeded()
         synchronized(lock) {
             val meta = map[uri] ?: return false
-            return meta.hasCompleteNativeData &&
-                java.io.File(meta.coverPath).exists() &&
-                !FileNameParser.isJunk(meta.title) &&
-                !FileNameParser.isJunk(meta.artist) &&
-                !FileNameParser.isJunk(meta.album) &&
-                !FileNameParser.looksBad(meta.title) &&
-                !FileNameParser.isGenericTitle(meta.title) &&
-                !FileNameParser.looksBad(meta.artist) &&
-                !FileNameParser.looksBad(meta.album)
+            return isCompleteStoredMeta(meta)
+        }
+    }
+
+    fun isMetadataComplete(uri: String, meta: TrackMeta? = get(uri)): Boolean {
+        if (meta == null) return false
+        return isCompleteStoredMeta(meta)
+    }
+
+    private fun isCompleteStoredMeta(meta: TrackMeta): Boolean {
+        if (!meta.hasCompleteNativeData) return false
+        if (!java.io.File(meta.coverPath).exists()) return false
+        if (FileNameParser.isJunk(meta.title) || FileNameParser.isJunk(meta.artist) ||
+            FileNameParser.isJunk(meta.album) || FileNameParser.isJunk(meta.genre)
+        ) return false
+        if (FileNameParser.looksBad(meta.title) || FileNameParser.looksBad(meta.artist) ||
+            FileNameParser.looksBad(meta.album) || FileNameParser.isGenericTitle(meta.title)
+        ) return false
+        return true
+    }
+
+    /** Full rebuild: forget every cached card except manually edited tracks. */
+    fun clearNonManual() {
+        initIfNeeded()
+        synchronized(lock) {
+            val keys = map.filterValues { !it.isManuallyEdited }.keys.toList()
+            if (keys.isEmpty()) return
+            for (key in keys) {
+                map.remove(key)
+                coverCache.remove(key)
+            }
+            revision++
+            saveLocked()
         }
     }
 
@@ -374,7 +399,26 @@ object LanguageDetector {
         "EE" to "Эстонский", "EST" to "Эстонский",
         "UA" to "Украинский", "UKR" to "Украинский",
         "VN" to "Вьетнамский", "VNM" to "Вьетнамский",
-        "ID" to "Индонезийский", "IDN" to "Индонезийский"
+        "ID" to "Индонезийский", "IDN" to "Индонезийский",
+        "US" to "Английский", "USA" to "Английский",
+        "UNITED STATES" to "Английский", "UNITED KINGDOM" to "Английский",
+        "GB" to "Английский", "GBR" to "Английский", "UK" to "Английский",
+        "AU" to "Английский", "AUS" to "Английский",
+        "CA" to "Английский", "CAN" to "Английский",
+        "NZ" to "Английский", "NZL" to "Английский",
+        "IE" to "Английский", "IRL" to "Английский",
+        "ZA" to "Английский", "ZAF" to "Английский",
+        "RU" to "Русский", "RUS" to "Русский", "RUSSIA" to "Русский",
+        "BY" to "Русский", "BLR" to "Русский",
+        "KZ" to "Русский", "KAZ" to "Русский",
+        "KG" to "Русский", "KGZ" to "Русский",
+        "JP" to "Японский", "JPN" to "Японский",
+        "KR" to "Корейский", "KOR" to "Корейский",
+        "CN" to "Китайский", "CHN" to "Китайский",
+        "GE" to "Грузинский", "GEO" to "Грузинский",
+        "AM" to "Армянский", "ARM" to "Армянский",
+        "AZ" to "Азербайджанский", "AZE" to "Азербайджанский",
+        "UZ" to "Узбекский", "UZB" to "Узбекский"
     )
 
     const val UNKNOWN = "Язык не определён"
@@ -391,68 +435,147 @@ object LanguageDetector {
         "Индонезийский"
     )
 
-    private fun detectLatinLanguage(words: String): String {
-        if (words.isBlank()) return ""
-        val tokens = words.split(' ').filter { it.isNotBlank() }.toSet()
-        if (tokens.isEmpty()) return ""
-        fun score(vararg list: String): Int = list.count { it in tokens }
-
-        val languages = listOf(
-            "Английский" to score(
-                "i", "you", "the", "and", "love", "night", "my", "me", "we", "she",
-                "he", "they", "dont", "is", "are", "was", "were", "with", "for",
-                "this", "that", "what", "when", "where", "how", "why", "to", "of",
-                "in", "on", "it", "be", "not", "have", "has", "had", "can", "will",
-                "just", "like", "want", "feel", "heart", "baby", "tonight", "forever",
-                "know", "go", "been", "from", "at", "as", "but", "or", "so", "if",
-                "all", "no", "yes", "oh", "hey", "stay", "time"
-            ),
-            "Испанский" to score(
-                "que", "uno", "una", "los", "las", "por", "para", "con", "del",
-                "corazon", "corazón", "amor", "vida", "noche", "fuego", "bailar",
-                "es", "son", "como", "pero", "todo", "nada", "mi", "tu", "te",
-                "yo", "quiero", "amo", "sin", "ti", "solo", "toca",
-                "mucho", "poco", "aqui", "aquí", "siempre", "nunca", "bien",
-                "loco", "loca", "beso", "besos"
-            ),
-            "Французский" to score(
-                "le", "les", "des", "une", "dans", "pour", "avec", "vous",
-                "nous", "je", "pas", "quoi", "coeur", "cœur", "amour", "nuit",
-                "et", "est", "suis", "mon", "ma", "mes", "ce", "cette", "qui",
-                "sur", "sans", "elle", "bonjour", "merci", "toujours", "jamais",
-                "aime", "toi", "moi", "bien", "tres", "très", "monde"
-            ),
-            "Немецкий" to score(
-                "der", "die", "das", "und", "ich", "nicht", "mit", "ein",
-                "eine", "liebe", "nacht", "mein", "dein", "bist", "ist", "wir",
-                "ihr", "sie", "auf", "für", "von", "zu", "den", "dem", "du",
-                "hast", "willst", "kannst", "mich", "dich", "dir", "mir",
-                "kein", "keine", "oder", "aber", "immer", "nie", "herz",
-                "schön", "schon", "zeit", "welt", "leben"
-            ),
-            "Румынский" to score(
-                "și", "sunt", "este", "nu", "pe", "cu", "pentru", "iubire",
-                "iubesc", "noapte", "eu", "te", "în", "din", "ce", "mai",
-                "dragoste", "inima", "inimă", "vreau", "știu", "stiu", "doi",
-                "frumoasa", "frumoasă", "ochii", "tine", "mine", "viața",
-                "viata", "azi", "mereu", "niciodata", "niciodată", "dor"
-            ),
-            "Итальянский" to score(
-                "il", "lo", "gli", "che", "sono", "amore", "notte", "ciao",
-                "bella", "bello", "della", "dello", "degli", "delle", "non",
-                "sei", "mio", "mia", "tuo", "tua", "voglio", "cuore", "sempre",
-                "mai", "perché", "perche", "questo", "questa", "anche", "più",
-                "piu", "bene", "grazie", "mondo", "vita", "solo", "tutto"
-            ),
-            "Португальский" to score(
-                "não", "nao", "você", "voce", "meu", "minha", "coração",
-                "coracao", "obrigado", "muito", "bem", "estou", "sou", "ela",
-                "ele", "já", "so", "só", "tudo", "nada", "amor", "noite",
-                "saudade", "quero", "sempre", "nunca"
-            )
+    private val latinWordLists: Map<String, Set<String>> = mapOf(
+        "Английский" to setOf(
+            "the", "you", "love", "my", "me", "is", "in", "on", "to", "all",
+            "what", "how", "dirty", "bird", "i", "and", "night", "we", "she",
+            "he", "they", "dont", "are", "was", "were", "with", "for",
+            "this", "that", "when", "where", "why", "of", "it", "be", "not",
+            "have", "has", "had", "can", "will", "just", "like", "want", "feel",
+            "heart", "baby", "tonight", "forever", "know", "go", "been", "from",
+            "at", "as", "but", "or", "so", "if", "no", "yes", "oh", "hey", "stay", "time"
+        ),
+        "Испанский" to setOf(
+            "el", "la", "los", "las", "de", "del", "que", "con", "por", "mi",
+            "te", "y", "canción", "cancion", "uno", "una", "para",
+            "corazon", "corazón", "amor", "vida", "noche", "fuego", "bailar",
+            "es", "son", "como", "pero", "todo", "nada", "tu", "yo", "quiero",
+            "amo", "sin", "ti", "solo", "toca", "mucho", "poco", "aqui",
+            "aquí", "siempre", "nunca", "bien", "loco", "loca", "beso",
+            "besos", "música", "musica"
+        ),
+        "Французский" to setOf(
+            "le", "la", "les", "des", "je", "tu", "amour", "mon", "une",
+            "dans", "pour", "avec", "vous", "nous", "pas", "quoi", "coeur",
+            "cœur", "nuit", "et", "est", "suis", "ma", "mes", "ce", "cette",
+            "qui", "sur", "sans", "elle", "bonjour", "merci", "toujours",
+            "jamais", "aime", "toi", "moi", "bien", "tres", "très", "monde",
+            "de", "du", "au", "aux", "un"
+        ),
+        "Немецкий" to setOf(
+            "der", "die", "das", "und", "ich", "nicht", "mit", "ein", "eine",
+            "liebe", "nacht", "mein", "dein", "bist", "ist", "wir", "ihr",
+            "sie", "auf", "für", "fur", "von", "zu", "den", "dem", "du",
+            "hast", "willst", "kannst", "mich", "dich", "dir", "mir", "kein",
+            "keine", "oder", "aber", "immer", "nie", "herz", "schön", "schon",
+            "zeit", "welt", "leben"
+        ),
+        "Румынский" to setOf(
+            "și", "sunt", "este", "nu", "pe", "cu", "pentru", "iubire",
+            "iubesc", "noapte", "eu", "te", "în", "din", "ce", "mai",
+            "dragoste", "inima", "inimă", "vreau", "știu", "stiu", "doi",
+            "frumoasa", "frumoasă", "ochii", "tine", "mine", "viața",
+            "viata", "azi", "mereu", "niciodata", "niciodată", "dor"
+        ),
+        "Итальянский" to setOf(
+            "il", "lo", "gli", "che", "sono", "amore", "notte", "ciao",
+            "bella", "bello", "della", "dello", "degli", "delle", "non",
+            "sei", "mio", "mia", "tuo", "tua", "voglio", "cuore", "sempre",
+            "mai", "perché", "perche", "questo", "questa", "anche", "più",
+            "piu", "bene", "grazie", "mondo", "vita", "solo", "tutto"
+        ),
+        "Португальский" to setOf(
+            "não", "nao", "você", "voce", "meu", "minha", "coração",
+            "coracao", "obrigado", "muito", "bem", "estou", "sou", "ela",
+            "ele", "já", "ja", "so", "só", "tudo", "nada", "amor", "noite",
+            "saudade", "quero", "sempre", "nunca"
         )
-        val best = languages.maxByOrNull { it.second } ?: return ""
-        return if (best.second >= 1) best.first else ""
+    )
+
+    private fun latinWordScores(words: String): Map<String, Int> {
+        if (words.isBlank()) return emptyMap()
+        val tokens = words.split(' ').filter { it.isNotBlank() }.toSet()
+        if (tokens.isEmpty()) return emptyMap()
+        val scores = LinkedHashMap<String, Int>()
+        for ((language, dictionary) in latinWordLists) {
+            val score = dictionary.count { it in tokens }
+            if (score > 0) scores[language] = score
+        }
+        return scores
+    }
+
+    private fun detectUniqueScriptAndDiacritics(joined: String, lower: String): String {
+        if (joined.any { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' || it in '\u3130'..'\u318F' }) {
+            return "Корейский"
+        }
+        if (joined.any { it in '\u3040'..'\u30FF' }) return "Японский"
+        if (joined.any { it in '\u4E00'..'\u9FFF' }) return "Китайский"
+        if (joined.any { it in '\u0400'..'\u04FF' }) {
+            return if (joined.any { it in "іїєґІЇЄҐ" }) "Украинский" else "Русский"
+        }
+        if (joined.any { it in '\u0590'..'\u05FF' }) return "Иврит"
+        if (joined.any { it in '\u0600'..'\u06FF' }) return "Арабский"
+        if (joined.any { it in '\u0900'..'\u097F' }) return "Хинди"
+        if (joined.any { it in '\u0E00'..'\u0E7F' }) return "Тайский"
+        if (joined.any { it in '\u0530'..'\u058F' }) return "Армянский"
+        if (joined.any { it in '\u10A0'..'\u10FF' }) return "Грузинский"
+        if (joined.any { it in '\u0370'..'\u03FF' }) return "Греческий"
+
+        // Strict language-specific Latin characters (checked before heuristics).
+        if (lower.any { it in "șțăîâ" }) return "Румынский"
+        if (lower.any { it in "ñ¿¡" }) return "Испанский"
+        if (lower.any { it in "ßäöü" }) return "Немецкий"
+        if (lower.any { it in "çœèêà" }) return "Французский"
+        return ""
+    }
+
+    private fun countryLanguage(country: String?): String {
+        val key = country.orEmpty().trim().uppercase()
+        if (key.isBlank()) return ""
+        return countryMap[key].orEmpty()
+    }
+
+    private fun genreLanguage(genre: String?): String {
+        val g = genre.orEmpty().lowercase()
+        if (g.isBlank()) return ""
+        return when {
+            g.contains("romanian") || g.contains("manele") || g.contains("moldov") ||
+                g.contains("румын") || g.contains("молдав") -> "Румынский"
+            g.contains("russian") || g.contains("русск") -> "Русский"
+            g.contains("ukrain") || g.contains("украин") -> "Украинский"
+            g.contains("spanish") || g.contains("latina") || g.contains("latin") ||
+                g.contains("reggaeton") || g.contains("flamenco") -> "Испанский"
+            g.contains("portuguese") || g.contains("sertanejo") ||
+                g.contains("bossa") || g.contains("fado") -> "Португальский"
+            g.contains("french") || g.contains("chanson") -> "Французский"
+            g.contains("german") || g.contains("schlager") ||
+                g.contains("volksmusik") -> "Немецкий"
+            g.contains("italian") || g.contains("canzone") -> "Итальянский"
+            g.contains("turkish") || g.contains("arabesk") ||
+                g.contains("turk") -> "Турецкий"
+            g.contains("polish") || g.contains("disco polo") -> "Польский"
+            g.contains("japanese") || g.contains("j-pop") -> "Японский"
+            g.contains("korean") || g.contains("k-pop") -> "Корейский"
+            else -> ""
+        }
+    }
+
+    private fun latinWordsOf(lower: String): String =
+        lower.replace(Regex("[’'`]"), "")
+            .replace(Regex("[^\\p{L}]+"), " ")
+            .trim()
+
+    fun needsArtistOrigin(title: String? = null, artist: String? = null, album: String? = null): Boolean {
+        val joined = listOfNotNull(title, artist, album)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (joined.isBlank()) return false
+        val lower = joined.lowercase()
+        if (detectUniqueScriptAndDiacritics(joined, lower).isNotBlank()) return false
+        val scores = latinWordScores(latinWordsOf(lower))
+        if (scores.isEmpty()) return true
+        val max = scores.values.max()
+        return scores.values.count { it == max } > 1
     }
 
     fun fromCode(code: String): String {
@@ -465,84 +588,43 @@ object LanguageDetector {
         artist: String? = null,
         album: String? = null,
         country: String? = null,
-        genre: String? = null
+        genre: String? = null,
+        artistCountry: String? = null
     ): String {
         val joined = listOfNotNull(title, artist, album)
             .filter { it.isNotBlank() }
             .joinToString(" ")
         if (joined.isBlank()) return ""
-
-        // 1) Script of the title/artist/album.
-        for (ch in joined) {
-            val code = ch.code
-            when {
-                code in 0x0400..0x04FF -> {
-                    return if (joined.any { it in "ІіЇїЄєҐґ" }) "Украинский" else "Русский"
-                }
-                code in 0x0370..0x03FF -> return "Греческий"
-                code in 0x0590..0x05FF -> return "Иврит"
-                code in 0x0600..0x06FF -> return "Арабский"
-                code in 0x0900..0x097F -> return "Хинди"
-                code in 0x0E00..0x0E7F -> return "Тайский"
-                code in 0x0530..0x058F -> return "Армянский"
-                code in 0x10A0..0x10FF -> return "Грузинский"
-                code in 0x3040..0x30FF -> return "Японский"
-                code in 0xAC00..0xD7AF -> return "Корейский"
-                code in 0x4E00..0x9FFF -> return "Китайский"
-            }
-        }
-
         val lower = joined.lowercase()
-        // 2) Characteristic words for Latin-script languages (scored, not first-match).
-        val words = lower.replace(Regex("[’'`]"), "")
-            .replace(Regex("[^\\p{L}]+"), " ")
-            .trim()
-        val wordLang = detectLatinLanguage(words)
-        if (wordLang.isNotBlank()) return wordLang
 
-        // 3) Distinctive Latin diacritics.
-        if (lower.any { it in "ășțşţ" }) return "Румынский"
-        if (lower.any { it in "ñ¿¡" }) return "Испанский"
+        // 1) Unique scripts and language-specific characters.
+        val unique = detectUniqueScriptAndDiacritics(joined, lower)
+        if (unique.isNotBlank()) return unique
+
+        // 2) Service words for Latin script + artist country of origin.
+        val words = latinWordsOf(lower)
+        val scores = latinWordScores(words)
+        val countryLang = countryLanguage(artistCountry).ifBlank { countryLanguage(country) }
+        val genreLang = genreLanguage(genre)
+        if (scores.isNotEmpty()) {
+            val maxScore = scores.values.max()
+            val top = scores.filterValues { it == maxScore }.keys.toList()
+            if (top.size == 1) return top[0]
+            if (countryLang.isNotBlank()) return countryLang
+            if (genreLang.isNotBlank()) return genreLang
+            return top[0]
+        }
+        if (countryLang.isNotBlank()) return countryLang
+        if (genreLang.isNotBlank()) return genreLang
+
+        // 3) Remaining shared diacritics.
         if (lower.any { it in "ãõ" }) return "Португальский"
-        if (lower.contains('ß')) return "Немецкий"
         if (lower.any { it in "ğı" }) return "Турецкий"
-        if (lower.any { it in "œ" }) return "Французский"
         if (lower.any { it in "łąćęśźż" }) return "Польский"
         if (lower.any { it in "řěůďťňľĺŕ" }) return "Чешский"
         if (lower.any { it in "őű" }) return "Венгерский"
-
-        // 3) Genre hints from iTunes / Deezer / MusicBrainz.
-        val g = genre.orEmpty().lowercase()
-        if (g.isNotBlank()) {
-            when {
-                g.contains("romanian") || g.contains("manele") || g.contains("moldov") ||
-                    g.contains("румын") || g.contains("молдав") -> return "Румынский"
-                g.contains("russian") || g.contains("русск") -> return "Русский"
-                g.contains("ukrain") || g.contains("украин") -> return "Украинский"
-                g.contains("spanish") || g.contains("latina") || g.contains("latin") ||
-                    g.contains("reggaeton") || g.contains("flamenco") -> return "Испанский"
-                g.contains("portuguese") || g.contains("sertanejo") ||
-                    g.contains("bossa") || g.contains("fado") -> return "Португальский"
-                g.contains("french") || g.contains("chanson") -> return "Французский"
-                g.contains("german") || g.contains("schlager") ||
-                    g.contains("volksmusik") -> return "Немецкий"
-                g.contains("italian") || g.contains("canzone") -> return "Итальянский"
-                g.contains("turkish") || g.contains("arabesk") ||
-                    g.contains("turk") -> return "Турецкий"
-                g.contains("polish") || g.contains("disco polo") -> return "Польский"
-            }
-        }
-
-        // 4) Country from MusicBrainz / store metadata.
-        val c = country.orEmpty().trim().uppercase()
-        if (c.isNotBlank()) {
-            countryMap[c]?.let { return it }
-        }
-
-        // 5) Diacritics that are shared between several languages.
-        if (lower.any { it in "äöü" }) return "Немецкий"
-        if (lower.any { it in "àâçéèêëîïôùûüÿ" }) return "Французский"
         if (lower.any { it in "áíóú" }) return "Испанский"
+        if (lower.any { it in "éëîïôùûüÿ" }) return "Французский"
 
         return if (joined.any { it.isLetter() }) "Английский" else ""
     }
@@ -559,7 +641,7 @@ object FileNameParser {
     private val trackPrefix = Regex("^\\s*\\d{1,3}\\s*[\\.\\-–—\\)]\\s*")
     private val dashSplit = Regex("^(.{2,}?)\\s+[-–—]\\s+(.+)$")
     private val adDomain = Regex(
-        "(?i)\\s*[\\[(]?\\s*(?:https?://)?(?:www\\.)?[a-z0-9][a-z0-9-]{1,40}\\.(?:me|cc|ru|com|net|org|io|tv|fm|info|biz|xyz|top|site|online|club|link|pro|su|by|kz|ua)\\b/?[^\\s\\])]*\\s*[\\])]?"
+        "(?i)\\s*[\\[(]?\\s*(?:https?://)?(?:www\\.)?(?:[a-z0-9*_-]+\\.)+(?:me|cc|ru|com|net|org|io|tv|fm|info|biz|xyz|top|site|online|club|link|pro|su|by|kz|ua)\\b/?[^\\s\\])]*\\s*[\\])]?"
     )
     private val techTail = Regex(
         "(?i)(?:\\s*[\\[(]?\\s*(?:audio\\s*cutter|audiocutter|audio\\s*format|audioformat|cutter|convert(?:er)?|lyric\\s+video\\s+from.*|lyrics?\\s+video|official\\s+video|official\\s+audio|music\\s+video|video\\s+clip|клип|премьера\\s+клипа|audio)\\s*[\\])]?\\s*)+$"
@@ -582,7 +664,9 @@ object FileNameParser {
         "без названия", "untitled", "sdcard", "storage", "emulated", "0", "sound",
         "sounds", "voice", "voice notes", "record", "records", "recordings", "rec",
         "whatsapp", "whatsapp audio", "загрузки", "музыка", "аудио", "мои треки",
-        "mymusic", "my music", "music files", "файлы", "прочее"
+        "mymusic", "my music", "music files", "файлы", "прочее",
+        "без альбома", "нет альбома", "unknown album", "no album", "album unknown",
+        "<unknown album>", "неизвестный альбом"
     )
 
     private val typoPattern = Regex(
@@ -647,13 +731,22 @@ object FileNameParser {
     }
 
     fun sanitize(input: String): String {
-        var s = input.replace(backtick, "")
+        var s = input.replace('\\', ' ').replace(backtick, "")
         s = adDomain.replace(s, " ")
         s = techTail.replace(s, " ")
         s = techAny.replace(s, " ")
         s = spaces.replace(s, " ").trim()
         s = typoPattern.replace(s) { canonicalTypo(it.value) }
         return spaces.replace(s, " ").trim()
+    }
+
+    fun isBadAlbum(album: String): Boolean {
+        val a = album.trim()
+        if (a.isBlank()) return true
+        if (isJunk(a) || looksBad(a)) return true
+        val lower = a.lowercase()
+        return lower == "без альбома" || lower == "нет альбома" ||
+            lower == "unknown album" || lower == "no album"
     }
 
     /** Cleans technical noise but keeps "feat./ft." so contributors are not lost. */

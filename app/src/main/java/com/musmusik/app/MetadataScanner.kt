@@ -238,7 +238,7 @@ object MetadataScanner {
         start(ctx, false)
     }
 
-    fun start(context: Context, force: Boolean) {
+    fun start(context: Context, force: Boolean, ignoreCache: Boolean = false) {
         val ctx = context.applicationContext
         synchronized(this) {
             if (running) return
@@ -246,7 +246,7 @@ object MetadataScanner {
             cancelled = false
             publish(Progress(true, 0, 0, ""))
             job = scope.launch {
-                scan(ctx, force)
+                scan(ctx, force, ignoreCache)
             }
         }
     }
@@ -256,7 +256,7 @@ object MetadataScanner {
         job?.cancel()
     }
 
-    private suspend fun scan(ctx: Context, force: Boolean) {
+    private suspend fun scan(ctx: Context, force: Boolean, ignoreCache: Boolean) {
         val done = AtomicInteger(0)
         var total = 0
         val lastPublish = AtomicLong(0L)
@@ -279,6 +279,10 @@ object MetadataScanner {
             val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
             val savedKey = prefs.getString("acoustid_key", null)
             val apiKey = if (savedKey.isNullOrBlank()) AcoustId.DEFAULT_KEY else savedKey
+            if (ignoreCache) {
+                MetadataStore.init(ctx)
+                MetadataStore.clearNonManual()
+            }
             val all = withContext(Dispatchers.IO) { ScanLibrary.load(ctx) }
             if (all.isEmpty()) return
             total = all.size
@@ -288,7 +292,7 @@ object MetadataScanner {
 
             // Step 1: instant local pass (MediaMetadataRetriever, no internet).
             // Resolved tracks are counted in `done`; unresolved ones go to the network phase.
-            val pending = localPass(ctx, all, force, done, ::report)
+            val pending = localPass(ctx, all, force, ignoreCache, done, ::report)
 
             if (pending.isEmpty()) {
                 report(lastLabel, forceReport = true)
@@ -363,6 +367,7 @@ object MetadataScanner {
         ctx: Context,
         tracks: List<ScanTrack>,
         force: Boolean,
+        ignoreCache: Boolean,
         done: AtomicInteger,
         report: (String, Boolean) -> Unit
     ): List<ScanTrack> {
@@ -377,7 +382,9 @@ object MetadataScanner {
                         if (i >= tracks.size) break
                         val track = tracks[i]
                         val uri = track.uri
-                        if (MetadataStore.isManuallyEdited(uri) ||
+                        if (MetadataStore.isManuallyEdited(uri)) {
+                            done.incrementAndGet()
+                        } else if (!ignoreCache && !force &&
                             MetadataStore.hasCompleteNativeData(uri)
                         ) {
                             done.incrementAndGet()
@@ -386,9 +393,7 @@ object MetadataScanner {
                             var needsNetwork = true
                             if (local != null) {
                                 track.localMeta = local
-                                if (LocalTags.isComplete(local) &&
-                                    !MetadataStore.isManuallyEdited(uri)
-                                ) {
+                                if (!ignoreCache && !force && LocalTags.isComplete(local)) {
                                     MetadataStore.put(uri, local, save = false)
                                     needsNetwork = false
                                     try {
@@ -397,8 +402,12 @@ object MetadataScanner {
                                     }
                                 }
                             }
-                            if (needsNetwork && !force && MetadataStore.isScanned(uri)) {
-                                needsNetwork = false
+                            if (needsNetwork && !ignoreCache && !force) {
+                                // Only skip the network when the stored card is truly complete:
+                                // title, artist, valid album, cover, year and genre.
+                                if (MetadataStore.isMetadataComplete(uri)) {
+                                    needsNetwork = false
+                                }
                             }
                             if (needsNetwork) pending.add(track) else done.incrementAndGet()
                         }

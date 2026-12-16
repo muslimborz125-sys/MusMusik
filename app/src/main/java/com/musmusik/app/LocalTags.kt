@@ -36,7 +36,7 @@ object LocalTags {
                 .takeIf { !FileNameParser.isJunk(it) && !FileNameParser.looksBad(it) }
                 .orEmpty()
             val album = FileNameParser.sanitize(rawAlbum)
-                .takeIf { !FileNameParser.isJunk(it) && !FileNameParser.looksBad(it) }
+                .takeIf { !FileNameParser.isBadAlbum(it) }
                 .orEmpty()
             val year = Regex("\\d{4}").find(rawYear)?.value?.toIntOrNull() ?: 0
             val genre = GenreNormalizer.normalize(rawGenre)
@@ -82,6 +82,8 @@ object LocalTags {
         if (meta == null) return false
         if (meta.title.isBlank() || meta.artist.isBlank() || meta.album.isBlank()) return false
         if (meta.year <= 0 || meta.coverPath.isBlank()) return false
+        if (meta.genre.isBlank() || !GenreNormalizer.isReal(meta.genre)) return false
+        if (FileNameParser.isBadAlbum(meta.album)) return false
         if (FileNameParser.isJunk(meta.title) || FileNameParser.isJunk(meta.artist) ||
             FileNameParser.isJunk(meta.album)
         ) return false

@@ -168,7 +168,8 @@ object ItunesApi {
             val durationMs = o.optLong("trackTimeMillis", 0L)
             val genre = o.optString("primaryGenreName").trim()
             val cover = upgradeArtwork(o.optString("artworkUrl100"))
-            val country = o.optString("country").trim()
+            // iTunes "country" is the storefront (usually USA), not artist origin.
+            val country = ""
             val trackId = o.optString("trackId")
             list.add(
                 Candidate(
@@ -695,6 +696,49 @@ object MusicBrainz {
         }
         if (bestName.isBlank()) return ""
         return bestName.replaceFirstChar { it.uppercase() }
+    }
+
+    private val artistCountryCache = ConcurrentHashMap<String, String>()
+    private val artistCountryMiss = ConcurrentHashMap.newKeySet<String>()
+
+    /** Country of origin of the artist (ISO code) for language disambiguation. */
+    fun artistCountry(artist: String): String {
+        val clean = FileNameParser.cleanForSearch(artist)
+        if (clean.isBlank()) return ""
+        val key = clean.lowercase()
+        artistCountryCache[key]?.let { return it }
+        if (artistCountryMiss.contains(key)) return ""
+        val query = "artist:\"${escape(clean)}\""
+        val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
+        val root = HttpClient.getJson(url, throttle = true)
+        if (root == null) {
+            artistCountryMiss.add(key)
+            return ""
+        }
+        val first = root.optJSONArray("artists")?.optJSONObject(0)
+        if (first == null) {
+            artistCountryMiss.add(key)
+            return ""
+        }
+        val score = first.optInt("score", 0)
+        if (score in 1..49) {
+            artistCountryMiss.add(key)
+            return ""
+        }
+        var country = first.optString("country").trim()
+        if (country.isBlank()) {
+            val area = first.optJSONObject("area")
+            val codes = area?.optJSONArray("iso-3166-1-codes")
+            if (codes != null && codes.length() > 0) {
+                country = codes.optString(0).trim()
+            }
+        }
+        if (country.isNotBlank()) {
+            artistCountryCache[key] = country
+            return country
+        }
+        artistCountryMiss.add(key)
+        return ""
     }
 
     private fun escape(s: String): String =

@@ -14,6 +14,15 @@ object TrackMatcher {
     private const val MAX_DURATION_DIFF_MS = 4000L
     private const val MIN_SIMILARITY = 0.75
 
+    private val compilationRegex = Regex(
+        "(?:\\bhits\\b|\\bbest\\s+of\\b|\\bcollection\\b|\\bcompilation\\b|" +
+            "\\bvarious\\s+artists\\b|\\bsoundtrack\\b|саундтрек|музыка\\s+из|" +
+            "сборник|\\btop\\s*100\\b|\\bremaster(?:ed)?\\b|\\bost\\b)"
+    )
+    private val bagOfWordsStopWords = setOf(
+        "the", "a", "an", "and", "of", "feat", "ft", "with", "группа", "group"
+    )
+
     private val bracketRegex = Regex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}")
     private val featRegex = Regex(
         "(?i)\\b(feat(?:uring)?|ft|при участии|с участием)\\b.*$"
@@ -65,6 +74,31 @@ object TrackMatcher {
     private fun tokens(s: String): Set<String> =
         s.split(' ').filter { it.length > 1 }.toSet()
 
+    fun bagTokens(s: String): Set<String> =
+        normalize(s).split(' ').filter { it.length > 1 && it !in bagOfWordsStopWords }.toSet()
+
+    /** Order-independent word overlap (bag of words), used for glued artist+title names. */
+    fun bagOfWordsSimilarity(a: String, b: String): Double {
+        val ta = bagTokens(a)
+        val tb = bagTokens(b)
+        if (ta.isEmpty() || tb.isEmpty()) return 0.0
+        val common = ta.count { it in tb }
+        return common.toDouble() / max(ta.size, tb.size)
+    }
+
+    fun bagOfWordsMatches(a: String, b: String, minSimilarity: Double = 0.60): Boolean =
+        bagOfWordsSimilarity(a, b) >= minSimilarity
+
+    fun containsAllTokens(container: String, phrase: String): Boolean {
+        val ct = bagTokens(container)
+        val pt = bagTokens(phrase)
+        if (pt.isEmpty() || ct.isEmpty()) return false
+        return pt.all { it in ct }
+    }
+
+    fun isCompilationAlbum(album: String): Boolean =
+        album.isNotBlank() && compilationRegex.containsMatchIn(album.lowercase())
+
     fun similarity(a: String, b: String): Double {
         if (a.isBlank() || b.isBlank()) return 0.0
         if (a == b) return 1.0
@@ -115,13 +149,6 @@ object TrackMatcher {
     fun durationMatches(fileDurationMs: Long, candidateDurationMs: Long): Boolean {
         if (fileDurationMs <= 0L || candidateDurationMs <= 0L) return false
         return abs(fileDurationMs - candidateDurationMs) <= MAX_DURATION_DIFF_MS
-    }
-
-    private fun containsAllTokens(container: String, phrase: String): Boolean {
-        val ct = tokens(container)
-        val pt = tokens(phrase)
-        if (pt.isEmpty() || ct.isEmpty()) return false
-        return pt.all { it in ct }
     }
 
     /** Handles names without a dash, e.g. "Carly Rae Jepsen Call Me Maybe". */
@@ -183,6 +210,7 @@ object TrackMatcher {
         var s = titleSim * 0.55 + artistSim * 0.30 + durScore * 0.15
         if (candidate.year in 1850..2100) s += 0.01
         if (candidate.coverUrl.isNotBlank()) s += 0.01
+        if (isCompilationAlbum(candidate.album)) s -= 0.25
         return s
     }
 }

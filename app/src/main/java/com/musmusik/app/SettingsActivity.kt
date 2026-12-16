@@ -73,6 +73,21 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
 
+        findViewById<Button>(R.id.btnFullRebuild).setOnClickListener {
+            if (MetadataScanner.isRunning()) {
+                Toast.makeText(this, "Распознавание уже выполняется", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val online = NetworkUtils.isOnline(this)
+            MetadataScanner.start(this, force = true, ignoreCache = true)
+            val message = if (online) {
+                "Запущено полное обновление с нуля (ручные правки сохранены)"
+            } else {
+                "Нет интернета — читаются только встроенные теги"
+            }
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        }
+
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
     }
 

@@ -39,9 +39,37 @@ object GenreNormalizer {
         return n
     }
 
+    private val exact = mapOf(
+        "pop" to "Поп", "поп" to "Поп", "pop music" to "Поп",
+        "rock" to "Рок", "рок" to "Рок", "alternative" to "Рок",
+        "alternative rock" to "Рок", "indie rock" to "Рок",
+        "metal" to "Рок", "heavy metal" to "Рок",
+        "hip-hop" to "Рэп и хип-хоп", "hip hop" to "Рэп и хип-хоп",
+        "hip-hop/rap" to "Рэп и хип-хоп", "hip hop/rap" to "Рэп и хип-хоп",
+        "rap" to "Рэп и хип-хоп", "рэп" to "Рэп и хип-хоп",
+        "dance" to "Электроника", "electronic" to "Электроника",
+        "electronica" to "Электроника", "house" to "Электроника",
+        "phonk" to "Электроника", "techno" to "Электроника",
+        "r&b" to "R&B / Соул", "r&b/soul" to "R&B / Соул",
+        "r & b" to "R&B / Соул", "soul" to "R&B / Соул",
+        "classical" to "Классика", "классика" to "Классика",
+        "chanson" to "Шансон", "шансон" to "Шансон",
+        "jazz" to "Джаз", "джаз" to "Джаз",
+        "reggae" to "Регги", "регги" to "Регги",
+        "folk" to "Фолк", "фолк" to "Фолк",
+        "latin" to "Латина", "латина" to "Латина",
+        "blues" to "Блюз", "блюз" to "Блюз",
+        "indie" to "Инди", "инди" to "Инди",
+        "soundtrack" to SOUNDTRACK, "original score" to SOUNDTRACK,
+        "score" to SOUNDTRACK, "саундтрек" to SOUNDTRACK,
+        "другое" to OTHER, "other" to OTHER,
+        "неизвестный жанр" to OTHER
+    )
+
     fun normalize(raw: String): String {
         val g = raw.trim().lowercase()
         if (g.isBlank()) return ""
+        exact[g]?.let { return it }
         if (g.contains("r&b") || g.contains("r & b") || g.contains("rnb") ||
             g.contains("soul") || g.contains("funk") || g.contains("соул")
         ) return "R&B / Соул"

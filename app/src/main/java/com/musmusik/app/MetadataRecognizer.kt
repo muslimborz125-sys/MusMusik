@@ -29,12 +29,18 @@ object MetadataRecognizer {
     )
 
     private val artistCache = ConcurrentHashMap<String, ArtistInfo>()
+    private val artistGenreCache = ConcurrentHashMap<String, String>()
     private val artistGenreMiss = ConcurrentHashMap.newKeySet<String>()
+    private val artistOriginCache = ConcurrentHashMap<String, String>()
+    private val artistOriginMiss = ConcurrentHashMap.newKeySet<String>()
     private val queryCache = ConcurrentHashMap<String, List<Candidate>>()
 
     fun resetCaches() {
         artistCache.clear()
+        artistGenreCache.clear()
         artistGenreMiss.clear()
+        artistOriginCache.clear()
+        artistOriginMiss.clear()
         queryCache.clear()
     }
 
@@ -48,6 +54,11 @@ object MetadataRecognizer {
         val nativeGenreRaw = local?.genre?.takeIf { it.isNotBlank() } ?: track.tagGenre.trim()
         val nativeYear = local?.year?.takeIf { it > 0 } ?: track.tagYear
         val nativeCover = local?.coverPath.orEmpty()
+        val rawArtistIsUnknown = nativeArtistRaw.isBlank() ||
+            FileNameParser.isJunk(nativeArtistRaw) ||
+            FileNameParser.isGenericTitle(nativeArtistRaw) ||
+            nativeArtistRaw.trim().equals("<unknown>", ignoreCase = true) ||
+            FileNameParser.looksBad(nativeArtistRaw)
 
         val featuredFromNativeTitle = FileNameParser.featuredArtists(nativeTitleRaw)
         var tagTitle = if (FileNameParser.looksBad(nativeTitleRaw) ||
@@ -98,6 +109,29 @@ object MetadataRecognizer {
             )
         }
 
+        // Glued "<unknown>" cards like "Музыка нас связала МИРАЖ" or
+        // "Группа Блестящие За четыре моря": top-5 iTunes/Deezer, ±4 s,
+        // bag-of-words >= 60 % independent of word order.
+        if (rawArtistIsUnknown && queryTitle.isNotBlank()) {
+            val artistGluedInTitle = queryArtist.isNotBlank() &&
+                TrackMatcher.containsAllTokens(queryTitle, queryArtist)
+            if (queryArtist.isBlank() || artistGluedInTitle) {
+                val special = try {
+                    findUnknownCombinedMatches(track, queryTitle)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
+                if (special.isNotEmpty()) {
+                    return buildFromAccepted(
+                        context, track, queryTitle, queryArtist, special,
+                        queryFeatured = featuredFromNativeTitle
+                    )
+                }
+            }
+        }
+
         var accepted = try {
             findAcceptedOnline(track, queryTitle, queryArtist, allowMusicBrainz = true)
         } catch (e: CancellationException) {
@@ -131,36 +165,56 @@ object MetadataRecognizer {
 
         val goodNative = tagTitle.isNotBlank() && tagArtist.isNotBlank()
         if (goodNative) {
-            // Tags are already good, but a cover may be missing.
-            val hasCover = nativeCover.isNotBlank() ||
-                MetadataStore.get(track.uri)?.coverPath?.let {
-                    it.isNotBlank() && java.io.File(it).exists()
-                } == true
-            if (!hasCover) {
-                val coverCandidate = try {
+            // Tags are good, but cover, year, real genre or album may still be missing.
+            val existingCover = nativeCover.ifBlank {
+                MetadataStore.get(track.uri)?.coverPath.orEmpty()
+            }
+            val hasCover = existingCover.isNotBlank() && java.io.File(existingCover).exists()
+            val normalizedNativeGenre = GenreNormalizer.normalize(nativeGenreRaw)
+            val needEnrich = !hasCover || nativeYear <= 0 ||
+                !GenreNormalizer.isReal(normalizedNativeGenre) ||
+                FileNameParser.isBadAlbum(tagAlbum)
+            if (needEnrich) {
+                val candidate = try {
                     findCoverCandidate(track, queryTitle, queryArtist)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     null
                 }
-                if (coverCandidate != null) {
-                    val coverPath = withContext(Dispatchers.IO) {
-                        CoverArt.downloadUrl(context, track.uri, coverCandidate.coverUrl)
+                if (candidate != null) {
+                    val downloaded = if (!hasCover && candidate.coverUrl.isNotBlank()) {
+                        withContext(Dispatchers.IO) {
+                            CoverArt.downloadUrl(context, track.uri, candidate.coverUrl)
+                        }
+                    } else ""
+                    val coverOut = downloaded.ifBlank { existingCover }
+                    val albumOut = sanitizeAlbum(tagAlbum).ifBlank {
+                        sanitizeAlbum(candidate.album)
                     }
-                    if (coverPath.isNotBlank()) {
+                    val candidateGenre = GenreNormalizer.normalize(candidate.genre)
+                    val genreOut = when {
+                        GenreNormalizer.isReal(normalizedNativeGenre) -> normalizedNativeGenre
+                        GenreNormalizer.isReal(candidateGenre) -> candidateGenre
+                        candidateGenre.isNotBlank() -> candidateGenre
+                        else -> normalizedNativeGenre
+                    }
+                    val yearOut = nativeYear.takeIf { it > 0 } ?: candidate.year
+                    val language = LanguageDetector.detect(
+                        tagTitle, tagArtist, albumOut, candidate.country, genreOut
+                    )
+                    if (coverOut.isNotBlank() || albumOut != tagAlbum ||
+                        yearOut > 0 || genreOut != normalizedNativeGenre
+                    ) {
                         return TrackMeta(
                             title = tagTitle,
                             artist = tagArtist,
-                            album = tagAlbum,
-                            year = nativeYear,
-                            genre = GenreNormalizer.normalize(nativeGenreRaw),
-                            language = LanguageDetector.detect(
-                                tagTitle, tagArtist, tagAlbum, "",
-                                GenreNormalizer.normalize(nativeGenreRaw)
-                            ),
-                            coverPath = coverPath,
-                            source = MetadataStore.SOURCE_TAGS,
+                            album = albumOut,
+                            year = yearOut,
+                            genre = genreOut,
+                            language = language,
+                            coverPath = coverOut,
+                            source = MetadataStore.SOURCE_ONLINE,
                             updatedAt = System.currentTimeMillis()
                         )
                     }
@@ -330,13 +384,37 @@ object MetadataRecognizer {
         return accepted
     }
 
-    private suspend fun searchRaw(query: String): List<Candidate> {
-        val key = query.trim().lowercase()
+    private suspend fun findUnknownCombinedMatches(
+        track: ScanTrack,
+        combinedTitle: String
+    ): List<Candidate> {
+        val query = FileNameParser.cleanForSearch(combinedTitle)
+        if (query.isBlank()) return emptyList()
+        val raw = searchRawWithLimit(query, 5)
+        val enriched = enrichDeezerAll(raw, 5)
+        return enriched.filter { c ->
+            c.title.isNotBlank() &&
+                TrackMatcher.durationMatches(track.duration, c.durationMs) &&
+                TrackMatcher.bagOfWordsSimilarity(
+                    combinedTitle, "${c.artist} ${c.title}"
+                ) >= 0.60
+        }.sortedByDescending { c ->
+            TrackMatcher.bagOfWordsSimilarity(combinedTitle, "${c.artist} ${c.title}") +
+                TrackMatcher.score(combinedTitle, "", track.duration, c) * 0.1 -
+                if (TrackMatcher.isCompilationAlbum(c.album)) 0.2 else 0.0
+        }.take(10)
+    }
+
+    private suspend fun searchRaw(query: String): List<Candidate> =
+        searchRawWithLimit(query, 10)
+
+    private suspend fun searchRawWithLimit(query: String, limit: Int): List<Candidate> {
+        val key = "$limit|${query.trim().lowercase()}"
         queryCache[key]?.let { return it }
         val (itunesResult, deezerResult) = coroutineScope {
             val a = async(Dispatchers.IO) {
                 try {
-                    Result.success<List<Candidate>>(ItunesApi.search(query))
+                    Result.success<List<Candidate>>(ItunesApi.search(query, limit))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -345,7 +423,7 @@ object MetadataRecognizer {
             }
             val b = async(Dispatchers.IO) {
                 try {
-                    Result.success<List<Candidate>>(DeezerApi.searchBasic(query))
+                    Result.success<List<Candidate>>(DeezerApi.searchBasic(query, limit))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -374,13 +452,30 @@ object MetadataRecognizer {
         artist: String,
         durationMs: Long
     ): List<Candidate> {
-        val acceptedDeezer = raw.filter {
-            it.source == "deezer" && TrackMatcher.isAcceptable(title, artist, durationMs, it)
-        }
-        val albumIds = acceptedDeezer.map { it.albumId }
-            .filter { it > 0L }
+        val albumIds = raw.filter {
+            it.source == "deezer" && it.albumId > 0L &&
+                TrackMatcher.isAcceptable(title, artist, durationMs, it)
+        }.map { it.albumId }
             .distinct()
-            .take(4)
+            .take(10)
+        return enrichDeezerAlbums(raw, albumIds)
+    }
+
+    private suspend fun enrichDeezerAll(
+        raw: List<Candidate>,
+        maxIds: Int = 5
+    ): List<Candidate> {
+        val albumIds = raw.filter { it.source == "deezer" && it.albumId > 0L }
+            .map { it.albumId }
+            .distinct()
+            .take(maxIds)
+        return enrichDeezerAlbums(raw, albumIds)
+    }
+
+    private suspend fun enrichDeezerAlbums(
+        raw: List<Candidate>,
+        albumIds: List<Long>
+    ): List<Candidate> {
         if (albumIds.isEmpty()) return raw
         val infos: Map<Long, AlbumInfo?> = coroutineScope {
             albumIds.map { id ->
@@ -424,12 +519,12 @@ object MetadataRecognizer {
             return null
         }
         val enriched = enrichDeezer(raw, title, artist, track.duration)
-        val withCover = enriched.filter {
-            it.coverUrl.isNotBlank() &&
-                TrackMatcher.isAcceptable(title, artist, track.duration, it)
+        val acceptable = enriched.filter {
+            TrackMatcher.isAcceptable(title, artist, track.duration, it)
         }
-        return withCover.maxByOrNull {
-            TrackMatcher.score(title, artist, track.duration, it)
+        return acceptable.maxByOrNull { candidate ->
+            TrackMatcher.score(title, artist, track.duration, candidate) +
+                (if (candidate.coverUrl.isNotBlank()) 0.05 else 0.0)
         }
     }
 
@@ -441,17 +536,14 @@ object MetadataRecognizer {
         accepted: List<Candidate>,
         queryFeatured: List<String>
     ): TrackMeta {
-        var allAccepted = accepted
-        val validYears = accepted.map { it.year }.filter { it in 1850..2100 }
-        val earliestYear = validYears.minOrNull()
-        val versioned = TrackMatcher.isVersioned(queryTitle)
-        val pool = if (!versioned && earliestYear != null) {
-            val earliest = accepted.filter { it.year == earliestYear }
-            earliest.ifEmpty { accepted }
-        } else accepted
+        val allAccepted = accepted
+        val versioned = TrackMatcher.isVersioned(queryTitle) ||
+            TrackMatcher.isVersioned(track.displayName)
+        val nonCompilation = allAccepted.filter { !TrackMatcher.isCompilationAlbum(it.album) }
+        val pool = if (versioned) allAccepted else nonCompilation.ifEmpty { allAccepted }
         var best = pool.maxByOrNull {
             TrackMatcher.score(queryTitle, queryArtist, track.duration, it)
-        } ?: accepted.first()
+        } ?: allAccepted.first()
 
         if (best.source == "deezer" && best.trackId.isNotBlank()) {
             val extra = withContext(Dispatchers.IO) {
@@ -484,44 +576,49 @@ object MetadataRecognizer {
         val mainArtistForCache = best.artist.ifBlank { queryArtist }
         val cachedArtist = lookupArtistInfo(mainArtistForCache)
 
+        // Original release year: earliest date among all duration-matched results,
+        // preferring non-compilation/single/studio entries for original tracks.
+        val nonCompYears = allAccepted.filter {
+            it.year in 1850..2100 && !TrackMatcher.isCompilationAlbum(it.album)
+        }.map { it.year }
+        val allYears = allAccepted.map { it.year }.filter { it in 1850..2100 }
+        val earliestOriginal = nonCompYears.ifEmpty { allYears }.minOrNull()
         val year = when {
-            !versioned && earliestYear != null -> earliestYear
+            !versioned && earliestOriginal != null -> earliestOriginal
             best.year in 1850..2100 -> best.year
-            earliestYear != null -> earliestYear
+            earliestOriginal != null -> earliestOriginal
             else -> track.localMeta?.year?.takeIf { it > 0 } ?: track.tagYear
         }
 
-        val genreCandidates = ArrayList<String>()
-        genreCandidates.add(best.genre)
-        genreCandidates.addAll(allAccepted.map { it.genre })
-        if (best.genre.isBlank()) genreCandidates.add(cachedArtist?.genre.orEmpty())
-        genreCandidates.add(track.localMeta?.genre.orEmpty())
-        genreCandidates.add(track.tagGenre)
-        var genre = GenreNormalizer.firstReal(genreCandidates).ifBlank {
-            GenreNormalizer.normalize(genreCandidates.firstOrNull { it.isNotBlank() }.orEmpty())
-        }
-        if (genre.isBlank() || genre == GenreNormalizer.SOUNDTRACK) {
-            val artistGenre = resolveArtistGenre(mainArtistForCache)
-            if (artistGenre.isNotBlank()) {
-                val normalized = GenreNormalizer.normalize(artistGenre)
-                if (GenreNormalizer.isReal(normalized)) {
-                    genre = normalized
-                } else if (genre.isBlank()) {
-                    genre = normalized
+        // Genre: majority vote across ALL matched iTunes/Deezer candidates,
+        // cross-checked with the artist's primary genre. Compilations weigh less.
+        val artistPrimaryGenre = resolveArtistGenre(mainArtistForCache)
+        var genre = voteGenre(
+            allAccepted,
+            artistPrimaryGenre,
+            track.localMeta?.genre.orEmpty().ifBlank { track.tagGenre }
+        )
+        if (genre.isBlank()) {
+            genre = GenreNormalizer.normalize(
+                best.genre.ifBlank {
+                    track.localMeta?.genre.orEmpty().ifBlank { track.tagGenre }
                 }
-            }
+            )
         }
 
         val album = sanitizeAlbum(best.album).ifBlank {
-            sanitizeAlbum(
-                allAccepted.firstOrNull { sanitizeAlbum(it.album).isNotBlank() }?.album.orEmpty()
-            )
+            nonCompilation.firstOrNull { sanitizeAlbum(it.album).isNotBlank() }
+                ?.let { sanitizeAlbum(it.album) }.orEmpty()
+        }.ifBlank {
+            allAccepted.firstOrNull { sanitizeAlbum(it.album).isNotBlank() }
+                ?.let { sanitizeAlbum(it.album) }.orEmpty()
         }.ifBlank {
             sanitizeAlbum(track.localMeta?.album?.takeIf { it.isNotBlank() } ?: track.tagAlbum)
         }
 
         val coverUrl = best.coverUrl.ifBlank {
-            allAccepted.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: ""
+            (nonCompilation.firstOrNull { it.coverUrl.isNotBlank() }
+                ?: allAccepted.firstOrNull { it.coverUrl.isNotBlank() })?.coverUrl ?: ""
         }
         val downloadedCover = when {
             coverUrl.isNotBlank() -> withContext(Dispatchers.IO) {
@@ -546,16 +643,27 @@ object MetadataRecognizer {
             queryFeatured + featuredFromCandidate
         ).ifBlank { queryArtist }
 
-        val country = best.country.ifBlank { cachedArtist?.country.orEmpty() }
-        val language = best.language.ifBlank { cachedArtist?.language.orEmpty() }.ifBlank {
-            LanguageDetector.detect(titleOut, artistOut, album, country, genre)
+        val country = best.country
+        var artistOrigin = ""
+        if (best.language.isBlank() &&
+            LanguageDetector.needsArtistOrigin(titleOut, artistOut, album)
+        ) {
+            artistOrigin = resolveArtistCountry(artistOut).ifBlank {
+                cachedArtist?.country.orEmpty()
+            }
+        }
+        var language = best.language
+        if (language.isBlank()) {
+            language = LanguageDetector.detect(
+                titleOut, artistOut, album, country, genre, artistOrigin
+            )
         }
 
         if (genre.isNotBlank() || language.isNotBlank() || country.isNotBlank()) {
             val info = ArtistInfo(
                 genre = genre.ifBlank { cachedArtist?.genre.orEmpty() },
                 language = language.ifBlank { cachedArtist?.language.orEmpty() },
-                country = country.ifBlank { cachedArtist?.country.orEmpty() }
+                country = artistOrigin.ifBlank { country.ifBlank { cachedArtist?.country.orEmpty() } }
             )
             val parts = FileNameParser.splitArtists(artistOut)
             for (part in parts) {
@@ -653,7 +761,7 @@ object MetadataRecognizer {
 
     private fun sanitizeAlbum(value: String): String {
         val s = FileNameParser.sanitize(value)
-        if (s.isBlank() || FileNameParser.isJunk(s)) return ""
+        if (s.isBlank() || FileNameParser.isBadAlbum(s)) return ""
         return s
     }
 
@@ -702,21 +810,97 @@ object MetadataRecognizer {
         return null
     }
 
-    /** One cached iTunes request per artist for tracks whose genre is still missing. */
+    private fun voteGenre(
+        accepted: List<Candidate>,
+        artistPrimaryGenre: String,
+        localGenre: String
+    ): String {
+        data class Bucket(var weight: Double = 0.0, var count: Int = 0)
+        val votes = LinkedHashMap<String, Bucket>()
+        fun add(raw: String, weight: Double) {
+            val norm = GenreNormalizer.normalize(raw)
+            if (norm.isBlank() || norm == GenreNormalizer.OTHER) return
+            val b = votes.getOrPut(norm) { Bucket() }
+            b.weight += weight
+            b.count += 1
+        }
+        for (c in accepted) {
+            val norm = GenreNormalizer.normalize(c.genre)
+            if (norm.isBlank() || norm == GenreNormalizer.OTHER) continue
+            val weight = when {
+                !GenreNormalizer.isReal(norm) -> 0.05
+                TrackMatcher.isCompilationAlbum(c.album) -> 0.35
+                else -> 1.0
+            }
+            add(c.genre, weight)
+        }
+        val artistNorm = GenreNormalizer.normalize(artistPrimaryGenre)
+        if (GenreNormalizer.isReal(artistNorm)) add(artistPrimaryGenre, 2.0)
+        val hasRealVote = votes.keys.any { GenreNormalizer.isReal(it) }
+        if (!hasRealVote) {
+            val localNorm = GenreNormalizer.normalize(localGenre)
+            if (localNorm.isNotBlank()) add(localGenre, 0.5)
+        }
+        if (votes.isEmpty()) return ""
+        val realVotes = votes.filterKeys { GenreNormalizer.isReal(it) }
+        val pool = realVotes.ifEmpty { votes }
+        return pool.maxWithOrNull(
+            compareBy<Map.Entry<String, Bucket>> { it.value.weight }
+                .thenBy { if (it.key == artistNorm) 1 else 0 }
+                .thenBy { it.value.count }
+        )?.key.orEmpty()
+    }
+
+    /** Primary genre of the artist, voted from a cached iTunes artist search. */
     private suspend fun resolveArtistGenre(artist: String): String {
+        val parts = FileNameParser.splitArtists(artist)
+        val key = (parts.firstOrNull() ?: artist).trim()
+        if (key.isBlank()) return ""
+        val cacheKey = key.lowercase()
+        artistGenreCache[cacheKey]?.let { return it }
+        if (artistGenreMiss.contains(cacheKey)) return ""
+        val results = withContext(Dispatchers.IO) {
+            try {
+                ItunesApi.search(FileNameParser.cleanForSearch(key), 10)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        val filtered = results.filter { c ->
+            c.genre.isNotBlank() &&
+                (c.artist.isBlank() || TrackMatcher.artistMatches(key, c.artist))
+        }
+        val use = filtered.ifEmpty { results }
+        val weights = HashMap<String, Double>()
+        for (c in use) {
+            val norm = GenreNormalizer.normalize(c.genre)
+            if (!GenreNormalizer.isReal(norm)) continue
+            val weight = if (TrackMatcher.isCompilationAlbum(c.album)) 0.4 else 1.0
+            weights[norm] = (weights[norm] ?: 0.0) + weight
+        }
+        val found = weights.maxByOrNull { it.value }?.key.orEmpty()
+        if (found.isNotBlank()) {
+            artistGenreCache[cacheKey] = found
+            val existing = artistCache[cacheKey] ?: ArtistInfo()
+            artistCache[cacheKey] = existing.copy(genre = found)
+            return found
+        }
+        artistGenreMiss.add(cacheKey)
+        return ""
+    }
+
+    /** Artist country of origin via MusicBrainz (cached once per artist). */
+    private suspend fun resolveArtistCountry(artist: String): String {
         val parts = FileNameParser.splitArtists(artist)
         val key = (parts.firstOrNull() ?: artist).lowercase().trim()
         if (key.isBlank()) return ""
-        lookupArtistInfo(artist)?.let { cached ->
-            if (GenreNormalizer.isReal(cached.genre)) return cached.genre
-        }
-        if (artistGenreMiss.contains(key)) return ""
+        artistOriginCache[key]?.let { return it }
+        if (artistOriginMiss.contains(key)) return ""
         val found = withContext(Dispatchers.IO) {
             try {
-                ItunesApi.search(key, 5)
-                    .map { it.genre }
-                    .firstOrNull { GenreNormalizer.isReal(it) }
-                    .orEmpty()
+                MusicBrainz.artistCountry(key)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -724,12 +908,10 @@ object MetadataRecognizer {
             }
         }
         if (found.isNotBlank()) {
-            val normalized = GenreNormalizer.normalize(found)
-            val existing = artistCache[key] ?: ArtistInfo()
-            artistCache[key] = existing.copy(genre = normalized)
-            return normalized
+            artistOriginCache[key] = found
+            return found
         }
-        artistGenreMiss.add(key)
+        artistOriginMiss.add(key)
         return ""
     }
 
