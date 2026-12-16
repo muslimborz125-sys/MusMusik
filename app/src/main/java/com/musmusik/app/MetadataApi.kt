@@ -378,13 +378,14 @@ object AcoustId {
         for (i in 0 until results.length()) {
             val r = results.optJSONObject(i) ?: continue
             val score = r.optDouble("score", 0.0)
-            if (score >= 0.5 && score > bestScore) {
+            if (score >= 0.65 && score > bestScore) {
                 bestScore = score
                 bestJson = r
             }
         }
         val best = bestJson ?: return null
         val recordings = best.optJSONArray("recordings") ?: return null
+        var fallbackCandidate: Candidate? = null
         for (i in 0 until recordings.length()) {
             val rec = recordings.optJSONObject(i) ?: continue
             val title = rec.optString("title").trim()
@@ -406,7 +407,7 @@ object AcoustId {
                 album = g?.optString("title")?.trim() ?: ""
                 releaseGroupId = g?.optString("id") ?: ""
             }
-            return Candidate(
+            val candidate = Candidate(
                 title = title,
                 artist = artist,
                 album = album,
@@ -415,8 +416,10 @@ object AcoustId {
                 releaseGroupId = releaseGroupId,
                 contributors = contributors
             )
+            if (artist.isNotBlank()) return candidate
+            if (fallbackCandidate == null) fallbackCandidate = candidate
         }
-        return null
+        return fallbackCandidate
     }
 }
 
