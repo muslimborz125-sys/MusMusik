@@ -710,7 +710,7 @@ class SectionActivity : AppCompatActivity() {
 
         val adapter = trackAdapter ?: object : BaseAdapter() {
             private val inflater = LayoutInflater.from(this@SectionActivity)
-            init { setHasStableIds(true) }
+            override fun hasStableIds(): Boolean = true
             override fun getCount(): Int = entries.size
             override fun getItem(position: Int): Any = entries[position]
             override fun getItemId(position: Int): Long = entries[position].uri.hashCode().toLong()

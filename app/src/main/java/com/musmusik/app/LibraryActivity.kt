@@ -102,14 +102,14 @@ class LibraryActivity : AppCompatActivity() {
         data class TrackRow(val track: Track) : Row()
     }
 
-    private class SimpleCardAdapter<T>(
+    private class SimpleCardAdapter<T : Any>(
         private val context: android.content.Context,
         private val layout: Int,
         private val idOf: (T) -> Long,
         private val bind: (View, T) -> Unit
     ) : BaseAdapter() {
         private val items = mutableListOf<T>()
-        init { setHasStableIds(true) }
+        override fun hasStableIds(): Boolean = true
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): Any = items[position]
         override fun getItemId(position: Int): Long = idOf(items[position])
@@ -1767,8 +1767,7 @@ class LibraryActivity : AppCompatActivity() {
         val adapter = trackAdapter ?: object : BaseAdapter() {
             private val inflater = LayoutInflater.from(this@LibraryActivity)
 
-            init { setHasStableIds(true) }
-
+            override fun hasStableIds(): Boolean = true
             override fun getCount(): Int = shown.size
             override fun getItem(position: Int): Any = shown[position]
             override fun getItemId(position: Int): Long {

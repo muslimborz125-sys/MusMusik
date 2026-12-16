@@ -513,7 +513,9 @@ object MetadataRecognizer {
         }
 
         val album = sanitizeAlbum(best.album).ifBlank {
-            sanitizeAlbum(allAccepted.firstOrNull { sanitizeAlbum(it.album).isNotBlank() }?.album)
+            sanitizeAlbum(
+                allAccepted.firstOrNull { sanitizeAlbum(it.album).isNotBlank() }?.album.orEmpty()
+            )
         }.ifBlank {
             sanitizeAlbum(track.localMeta?.album?.takeIf { it.isNotBlank() } ?: track.tagAlbum)
         }
