@@ -85,7 +85,7 @@ object PlayerEngine {
                 changed = true
             }
             if (!changed) return@post
-            if (queuePos in queueTitles.indices) queueTitles[queuePos] = title
+            if (queuePos >= 0 && queuePos < queueTitles.size) queueTitles[queuePos] = title
             originalTitles.clear()
             originalTitles.addAll(queueTitles)
             prefs()?.edit()?.putString("last_title", title)?.apply()
@@ -287,8 +287,11 @@ object PlayerEngine {
             val a = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             val art = retriever.embeddedPicture
             cover = metaCover ?: if (art != null) scale(BitmapFactory.decodeByteArray(art, 0, art.size)) else null
-            title = metaTitle ?: t?.takeIf { it.isNotBlank() } ?: cleanFileName(getFileName(uri))
-            artist = metaArtist ?: a
+            title = metaTitle
+                ?: FileNameParser.cleanDisplayTitle(t.orEmpty()).takeIf { it.isNotBlank() }
+                ?: cleanFileName(getFileName(uri))
+            artist = metaArtist
+                ?: FileNameParser.sanitize(a.orEmpty()).takeIf { it.isNotBlank() }
             if (queuePos >= 0 && queuePos < queueTitles.size) {
                 queueTitles[queuePos] = title
                 originalQueue.clear()

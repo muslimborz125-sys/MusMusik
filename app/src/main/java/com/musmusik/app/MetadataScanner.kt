@@ -19,8 +19,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 
 data class ScanTrack(
@@ -32,7 +34,8 @@ data class ScanTrack(
     val tagAlbum: String,
     val tagYear: Int,
     val tagGenre: String,
-    val duration: Long
+    val duration: Long,
+    var localMeta: TrackMeta? = null
 )
 
 object ScanLibrary {
@@ -195,7 +198,9 @@ object MetadataScanner {
         val current: String
     )
 
-    private const val WORKER_COUNT = 5
+    /** 10 local tag readers + 9 parallel network workers. */
+    private const val LOCAL_WORKERS = 10
+    private const val NETWORK_WORKERS = 9
 
     private val listeners = CopyOnWriteArrayList<(Progress) -> Unit>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -230,13 +235,11 @@ object MetadataScanner {
         val ctx = context.applicationContext
         val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("auto_metadata", true)) return
-        if (!NetworkUtils.isOnline(ctx)) return
         start(ctx, false)
     }
 
     fun start(context: Context, force: Boolean) {
         val ctx = context.applicationContext
-        if (!NetworkUtils.isOnline(ctx)) return
         synchronized(this) {
             if (running) return
             running = true
@@ -256,19 +259,46 @@ object MetadataScanner {
     private suspend fun scan(ctx: Context, force: Boolean) {
         val done = AtomicInteger(0)
         var total = 0
+        val lastPublish = AtomicLong(0L)
+        val lastNotify = AtomicLong(0L)
+        var lastLabel = ""
+        fun report(label: String, forceReport: Boolean = false) {
+            val d = done.get()
+            val now = System.currentTimeMillis()
+            if (forceReport || now - lastPublish.get() >= 250L) {
+                lastPublish.set(now)
+                lastLabel = label
+                publish(Progress(true, d, total, label))
+            }
+            if (forceReport || now - lastNotify.get() >= 700L) {
+                lastNotify.set(now)
+                MetadataNotification.showProgress(ctx, d, total)
+            }
+        }
         try {
             val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
             val savedKey = prefs.getString("acoustid_key", null)
             val apiKey = if (savedKey.isNullOrBlank()) AcoustId.DEFAULT_KEY else savedKey
             val all = withContext(Dispatchers.IO) { ScanLibrary.load(ctx) }
-            val pending = if (force) all else all.filter { !MetadataStore.isScanned(it.uri) }
-            total = pending.size
-            if (total == 0) return
+            if (all.isEmpty()) return
+            total = all.size
+            MetadataRecognizer.resetCaches()
             publish(Progress(true, 0, total, ""))
             MetadataNotification.showProgress(ctx, 0, total)
 
+            // Step 1: instant local pass (MediaMetadataRetriever, no internet).
+            // Resolved tracks are counted in `done`; unresolved ones go to the network phase.
+            val pending = localPass(ctx, all, force, done, ::report)
+
+            if (pending.isEmpty()) {
+                report(lastLabel, forceReport = true)
+                return
+            }
+            publish(Progress(true, done.get(), total, ""))
+            MetadataNotification.showProgress(ctx, done.get(), total)
+
             val index = AtomicInteger(0)
-            val workers = min(WORKER_COUNT, total)
+            val workers = min(NETWORK_WORKERS, pending.size)
             coroutineScope {
                 repeat(workers) {
                     launch(Dispatchers.IO) {
@@ -277,21 +307,26 @@ object MetadataScanner {
                             val i = index.getAndIncrement()
                             if (i >= pending.size) break
                             val track = pending[i]
-                            val label = track.tagTitle.ifBlank { track.displayName }
+                            val label = track.localMeta?.title?.ifBlank { track.tagTitle }
+                                ?: track.tagTitle.ifBlank { track.displayName }
                             try {
                                 val meta = MetadataRecognizer.recognize(ctx, track, apiKey)
                                 if (meta != null) {
-                                    val fixed = if (meta.coverPath.isBlank()) {
-                                        val old = MetadataStore.get(track.uri)
-                                        if (old != null && old.coverPath.isNotBlank() &&
-                                            java.io.File(old.coverPath).exists()
-                                        ) {
-                                            meta.copy(coverPath = old.coverPath)
+                                    if (MetadataStore.isManuallyEdited(track.uri)) {
+                                        // Never overwrite manual edits.
+                                    } else {
+                                        val fixed = if (meta.coverPath.isBlank()) {
+                                            val old = MetadataStore.get(track.uri)
+                                            if (old != null && old.coverPath.isNotBlank() &&
+                                                java.io.File(old.coverPath).exists()
+                                            ) {
+                                                meta.copy(coverPath = old.coverPath)
+                                            } else meta
                                         } else meta
-                                    } else meta
-                                    MetadataStore.put(track.uri, fixed, save = false)
-                                    TagWriter.write(ctx, track.uri, fixed)
-                                    PlayerEngine.onMetadataUpdated(track.uri)
+                                        MetadataStore.put(track.uri, fixed, save = false)
+                                        TagWriter.write(ctx, track.uri, fixed)
+                                        PlayerEngine.onMetadataUpdated(track.uri)
+                                    }
                                 } else if (!MetadataStore.isScanned(track.uri)) {
                                     MetadataStore.markNotFound(track.uri, save = false)
                                 }
@@ -302,8 +337,7 @@ object MetadataScanner {
                             }
                             val d = done.incrementAndGet()
                             if (d % 10 == 0) MetadataStore.flush()
-                            MetadataNotification.showProgress(ctx, d, total)
-                            publish(Progress(true, d, total, label))
+                            report(label)
                         }
                     }
                 }
@@ -319,10 +353,63 @@ object MetadataScanner {
             }
             cancelled = false
             val d = done.get()
-            publish(Progress(false, d, total, ""))
+            publish(Progress(false, d, total, lastLabel))
             if (d > 0) MetadataNotification.showDone(ctx, d, total)
             else MetadataNotification.cancel(ctx)
         }
+    }
+
+    private suspend fun localPass(
+        ctx: Context,
+        tracks: List<ScanTrack>,
+        force: Boolean,
+        done: AtomicInteger,
+        report: (String, Boolean) -> Unit
+    ): List<ScanTrack> {
+        val pending = Collections.synchronizedList(ArrayList<ScanTrack>())
+        val index = AtomicInteger(0)
+        val workers = min(LOCAL_WORKERS, tracks.size)
+        coroutineScope {
+            repeat(workers) {
+                launch(Dispatchers.IO) {
+                    while (isActive && !cancelled) {
+                        val i = index.getAndIncrement()
+                        if (i >= tracks.size) break
+                        val track = tracks[i]
+                        val uri = track.uri
+                        if (MetadataStore.isManuallyEdited(uri) ||
+                            MetadataStore.hasCompleteNativeData(uri)
+                        ) {
+                            done.incrementAndGet()
+                        } else {
+                            val local = LocalTags.read(ctx, uri)
+                            var needsNetwork = true
+                            if (local != null) {
+                                track.localMeta = local
+                                if (LocalTags.isComplete(local) &&
+                                    !MetadataStore.isManuallyEdited(uri)
+                                ) {
+                                    MetadataStore.put(uri, local, save = false)
+                                    needsNetwork = false
+                                    try {
+                                        TagWriter.write(ctx, uri, local)
+                                    } catch (e: Exception) {
+                                    }
+                                }
+                            }
+                            if (needsNetwork && !force && MetadataStore.isScanned(uri)) {
+                                needsNetwork = false
+                            }
+                            if (needsNetwork) pending.add(track) else done.incrementAndGet()
+                        }
+                        report(track.displayName, false)
+                        if (done.get() % 20 == 0) MetadataStore.flush()
+                    }
+                }
+            }
+        }
+        MetadataStore.flush()
+        return pending
     }
 
     private fun publish(progress: Progress) {

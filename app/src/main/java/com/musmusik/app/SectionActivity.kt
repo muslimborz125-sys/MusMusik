@@ -14,7 +14,9 @@ import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -40,7 +42,8 @@ class SectionActivity : AppCompatActivity() {
         val year: Int,
         val trackNo: Int,
         val available: Boolean,
-        val language: String = ""
+        val language: String = "",
+        val genre: String = ""
     )
 
     private val entries = mutableListOf<Entry>()
@@ -65,6 +68,14 @@ class SectionActivity : AppCompatActivity() {
 
     private val refreshHandler = Handler(Looper.getMainLooper())
     private var refreshScheduled = false
+    private var pendingRefresh = false
+    private var scrollState = AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+    private var trackAdapter: BaseAdapter? = null
+    private var activeEditor: MetadataEditor? = null
+
+    private val pickCover = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> activeEditor?.onImagePicked(uri) }
 
     private val metadataListener: (MetadataScanner.Progress) -> Unit = { p ->
         if (p.done > 0) {
@@ -74,9 +85,7 @@ class SectionActivity : AppCompatActivity() {
                     refreshHandler.postDelayed({
                         refreshScheduled = false
                         if (!isFinishing && !isDestroyed) {
-                            loadContent()
-                            fillHeader()
-                            buildList()
+                            refreshSection()
                         }
                     }, 1200)
                 }
@@ -117,6 +126,17 @@ class SectionActivity : AppCompatActivity() {
         nowPlayingText = findViewById(R.id.nowPlayingText)
         nowPlayingCover = findViewById(R.id.nowPlayingCover)
         barPlay = findViewById(R.id.barPlay)
+        trackList.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView?, newState: Int) {
+                scrollState = newState
+                if (newState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE && pendingRefresh) {
+                    pendingRefresh = false
+                    refreshSection()
+                }
+            }
+            override fun onScroll(view: AbsListView?, firstVisibleItem: Int,
+                                  visibleItemCount: Int, totalItemCount: Int) {}
+        })
 
         val addBtn = findViewById<Button>(R.id.btnAddTracks)
         if (type == "playlist") {
@@ -243,9 +263,7 @@ class SectionActivity : AppCompatActivity() {
         MetadataScanner.addListener(metadataListener)
         updateNowPlayingBar()
         if (type == "playlist") {
-            loadContent()
-            fillHeader()
-            buildList()
+            refreshSection()
         }
     }
 
@@ -257,6 +275,46 @@ class SectionActivity : AppCompatActivity() {
 
     private fun markPlayed(uri: String) {
         prefs.edit().putLong("lastplay_$uri", System.currentTimeMillis()).apply()
+    }
+
+    private fun refreshSection(force: Boolean = false) {
+        if (isFinishing || isDestroyed) return
+        if (!force && scrollState != AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+            pendingRefresh = true
+            return
+        }
+        pendingRefresh = false
+        loadContent()
+        fillHeader()
+        buildList(preservePosition = true)
+    }
+
+    private fun initialMetaFor(e: Entry): TrackMeta {
+        val stored = MetadataStore.get(e.uri) ?: TrackMeta()
+        return stored.copy(
+            title = stored.title.ifBlank { e.title },
+            artist = stored.artist.ifBlank { e.artist },
+            album = stored.album.ifBlank { e.album },
+            year = if (stored.year > 0) stored.year else e.year,
+            genre = stored.genre.ifBlank { e.genre },
+            language = stored.language.ifBlank { e.language }
+        )
+    }
+
+    private fun openEditor(e: Entry) {
+        activeEditor = MetadataEditor(
+            activity = this,
+            uri = e.uri,
+            durationMs = e.duration,
+            initial = initialMetaFor(e),
+            launchPicker = { pickCover.launch("image/*") },
+            onSaved = {
+                refreshHandler.post {
+                    if (!isFinishing && !isDestroyed) refreshSection(force = true)
+                }
+            }
+        )
+        activeEditor?.show()
     }
 
     private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
@@ -359,6 +417,7 @@ class SectionActivity : AppCompatActivity() {
         list.add("Поделиться")
         list.add("Поиск на YouTube")
         list.add("Подробнее")
+        list.add("Редактировать")
         list.add("Выбрать…")
         list.add("Отмена")
         val options = list.toTypedArray()
@@ -427,7 +486,7 @@ class SectionActivity : AppCompatActivity() {
                             .setMessage(
                                 "Исполнитель: ${e.artist}\n" +
                                 "Альбом: ${e.album.ifEmpty { "Без альбома" }}\n" +
-                                "Жанр: ${meta?.genre?.takeIf { it.isNotEmpty() } ?: "неизвестен"}\n" +
+                                "Жанр: ${meta?.genre?.takeIf { it.isNotEmpty() } ?: e.genre.ifEmpty { "неизвестен" }}\n" +
                                 "Год: ${if (e.year > 0) e.year.toString() else "неизвестен"}\n" +
                                 "Язык: ${e.language.ifEmpty { meta?.language ?: "неизвестен" }}\n" +
                                 "Длительность: ${formatDuration(e.duration)}\n" +
@@ -435,9 +494,14 @@ class SectionActivity : AppCompatActivity() {
                                 "Слушали: ${prefs.getInt("play_${e.uri}", 0)} раз"
                             )
                             .setPositiveButton("Ок", null)
+                            .setNeutralButton("Редактировать") { d, _ ->
+                                d.dismiss()
+                                openEditor(e)
+                            }
                             .show()
                     }
-                    7 -> enterSelection(e)
+                    7 -> openEditor(e)
+                    8 -> enterSelection(e)
                 }
             }
             .show()
@@ -506,15 +570,19 @@ class SectionActivity : AppCompatActivity() {
                 )
                 val uriStr = uri.toString()
                 val meta = MetadataStore.get(uriStr)
-                val rawTitle = c.getString(1) ?: "Без названия"
-                val rawArtist = c.getString(2) ?: "Неизвестный исполнитель"
-                val rawAlbum = c.getString(5) ?: ""
+                val rawTitle = FileNameParser.cleanDisplayTitle(c.getString(1) ?: "")
+                    .ifEmpty { "Без названия" }
+                val rawArtist = FileNameParser.sanitize(c.getString(2) ?: "")
+                    .ifEmpty { "Неизвестный исполнитель" }
+                val rawAlbum = FileNameParser.sanitize(c.getString(5) ?: "")
                 val title = meta?.title?.takeIf { it.isNotBlank() } ?: rawTitle
                 val artist = meta?.artist?.takeIf { it.isNotBlank() } ?: rawArtist
                 val album = meta?.album?.takeIf { it.isNotBlank() } ?: rawAlbum
                 val year = if (meta != null && meta.year > 0) meta.year else c.getInt(7)
+                val genre = meta?.genre?.takeIf { it.isNotBlank() }
+                    ?.let { GenreNormalizer.label(it) } ?: ""
                 val language = meta?.language?.takeIf { it.isNotBlank() }
-                    ?: LanguageDetector.detect(title, artist, album)
+                    ?: LanguageDetector.detect(title, artist, album, "", genre)
                 byUri[uriStr] = arrayOf(
                     title,
                     artist,
@@ -524,7 +592,8 @@ class SectionActivity : AppCompatActivity() {
                     c.getLong(6),
                     year,
                     c.getInt(8),
-                    language
+                    language,
+                    genre
                 )
             }
         }
@@ -547,7 +616,8 @@ class SectionActivity : AppCompatActivity() {
                             year = row[6] as Int,
                             trackNo = row[7] as Int,
                             available = true,
-                            language = row[8] as String
+                            language = row[8] as String,
+                            genre = row[9] as String
                         )
                     )
                 } else {
@@ -571,7 +641,8 @@ class SectionActivity : AppCompatActivity() {
                         year = row[6] as Int,
                         trackNo = row[7] as Int,
                         available = true,
-                        language = row[8] as String
+                        language = row[8] as String,
+                        genre = row[9] as String
                     )
                 )
             }
@@ -612,7 +683,9 @@ class SectionActivity : AppCompatActivity() {
         return c.isDigit()
     }
 
-    private fun buildList() {
+    private fun buildList(preservePosition: Boolean = false) {
+        val first = if (preservePosition) trackList.firstVisiblePosition else 0
+        val top = if (preservePosition) trackList.getChildAt(0)?.top ?: 0 else 0
         val sorted = when (type) {
             "album" -> entries.sortedWith(
                 compareBy<Entry> { it.trackNo }.thenBy { it.title.lowercase() }
@@ -635,8 +708,12 @@ class SectionActivity : AppCompatActivity() {
             trackList.visibility = View.VISIBLE
         }
 
-        val inflater = LayoutInflater.from(this)
-        val adapter = object : ArrayAdapter<Entry>(this, R.layout.item_track, entries) {
+        val adapter = trackAdapter ?: object : BaseAdapter() {
+            private val inflater = LayoutInflater.from(this@SectionActivity)
+            init { setHasStableIds(true) }
+            override fun getCount(): Int = entries.size
+            override fun getItem(position: Int): Any = entries[position]
+            override fun getItemId(position: Int): Long = entries[position].uri.hashCode().toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView ?: inflater.inflate(R.layout.item_track, parent, false)
                 val e = entries[position]
@@ -679,8 +756,14 @@ class SectionActivity : AppCompatActivity() {
                 }
                 return v
             }
+        }.also {
+            trackAdapter = it
+            trackList.adapter = it
         }
-        trackList.adapter = adapter
+        adapter.notifyDataSetChanged()
+        if (preservePosition && scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+            trackList.setSelectionFromTop(first, top)
+        }
     }
 
     private fun loadCover(albumId: Long, uri: String? = null): Bitmap? {

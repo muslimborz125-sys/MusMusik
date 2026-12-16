@@ -63,12 +63,14 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "Распознавание уже выполняется", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            if (!NetworkUtils.isOnline(this)) {
-                Toast.makeText(this, "Нет подключения к интернету", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+            val online = NetworkUtils.isOnline(this)
             MetadataScanner.start(this, force = true)
-            Toast.makeText(this, "Запущено пересканирование библиотеки", Toast.LENGTH_SHORT).show()
+            val message = if (online) {
+                "Запущено пересканирование библиотеки"
+            } else {
+                "Нет интернета — читаются только встроенные теги"
+            }
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
 
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }

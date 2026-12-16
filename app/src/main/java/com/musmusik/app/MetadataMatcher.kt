@@ -117,6 +117,32 @@ object TrackMatcher {
         return abs(fileDurationMs - candidateDurationMs) <= MAX_DURATION_DIFF_MS
     }
 
+    private fun containsAllTokens(container: String, phrase: String): Boolean {
+        val ct = tokens(container)
+        val pt = tokens(phrase)
+        if (pt.isEmpty() || ct.isEmpty()) return false
+        return pt.all { it in ct }
+    }
+
+    /** Handles names without a dash, e.g. "Carly Rae Jepsen Call Me Maybe". */
+    private fun combinedPhraseMatch(
+        queryTitle: String,
+        queryArtist: String,
+        candidate: Candidate
+    ): Boolean {
+        val combined = normalize("$queryTitle $queryArtist")
+        val title = normalize(candidate.title)
+        val artist = normalize(candidate.artist)
+        if (title.isBlank()) return false
+        if (!containsAllTokens(combined, title)) return false
+        if (artist.isNotBlank() && !containsAllTokens(combined, artist)) return false
+        return true
+    }
+
+    fun isVersioned(title: String): Boolean = Regex(
+        "(?i)\\b(remix|rmx|slowed|reverb|speed\\s*up|sped\\s*up|nightcore|cover|live|acoustic|instrumental|karaoke|edit|mix|version)\\b"
+    ).containsMatchIn(title)
+
     fun isAcceptable(
         queryTitle: String,
         queryArtist: String,
@@ -125,11 +151,10 @@ object TrackMatcher {
     ): Boolean {
         if (candidate.title.isBlank()) return false
         if (!durationMatches(fileDurationMs, candidate.durationMs)) return false
-        if (!titleMatches(queryTitle, candidate.title)) return false
-        if (queryArtist.isNotBlank()) {
-            if (!artistMatches(queryArtist, candidate.artist)) return false
-        }
-        return true
+        val normalTitle = titleMatches(queryTitle, candidate.title)
+        val normalArtist = queryArtist.isBlank() || artistMatches(queryArtist, candidate.artist)
+        if (normalTitle && normalArtist) return true
+        return combinedPhraseMatch(queryTitle, queryArtist, candidate)
     }
 
     fun score(

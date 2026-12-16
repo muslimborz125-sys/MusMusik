@@ -49,8 +49,8 @@ object ApiThrottle {
 
 object HttpClient {
     private const val USER_AGENT = "MusMusik/1.0 (https://github.com/musmusik-app/musmusik)"
-    private const val CONNECT_TIMEOUT_MS = 8000
-    private const val READ_TIMEOUT_MS = 12000
+    private const val CONNECT_TIMEOUT_MS = 3500
+    private const val READ_TIMEOUT_MS = 3500
     private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
 
     fun getBytes(
@@ -129,7 +129,9 @@ data class Candidate(
     val mbid: String = "",
     val releaseId: String = "",
     val releaseGroupId: String = "",
-    val albumId: Long = 0L
+    val albumId: Long = 0L,
+    val trackId: String = "",
+    val contributors: List<String> = emptyList()
 )
 
 private fun parseYearStrict(date: String): Int {
@@ -180,7 +182,9 @@ object ItunesApi {
                     source = "itunes",
                     country = country,
                     mbid = trackId,
-                    albumId = 0L
+                    albumId = 0L,
+                    trackId = trackId,
+                    contributors = FileNameParser.splitArtists(artist)
                 )
             )
         }
@@ -242,6 +246,16 @@ object DeezerApi {
                 albumObj?.optString("cover_medium")
             ).firstOrNull { !it.isNullOrBlank() } ?: ""
             val durationMs = o.optLong("duration", 0L) * 1000L
+            val contributors = ArrayList<String>()
+            val contributorsArr = o.optJSONArray("contributors")
+            if (contributorsArr != null) {
+                for (j in 0 until contributorsArr.length()) {
+                    val c = contributorsArr.optJSONObject(j)?.optString("name")?.trim()
+                    if (!c.isNullOrBlank()) contributors.add(c)
+                }
+            }
+            if (contributors.isEmpty()) contributors.addAll(FileNameParser.splitArtists(artist))
+            val trackId = o.optString("id")
             list.add(
                 Candidate(
                     title = title,
@@ -250,7 +264,9 @@ object DeezerApi {
                     durationMs = durationMs,
                     coverUrl = cover,
                     source = "deezer",
-                    albumId = albumId
+                    albumId = albumId,
+                    trackId = trackId,
+                    contributors = contributors
                 )
             )
         }
@@ -304,6 +320,38 @@ object DeezerApi {
     }
 
     private fun retryJson(url: String): JSONObject? = fetchWithRetry(url)
+
+    private val contributorCache = ConcurrentHashMap<String, List<String>>()
+
+    /** Reads the full contributors list of a track (Deezer's /track endpoint). */
+    fun trackContributors(trackId: String): List<String> {
+        if (trackId.isBlank()) return emptyList()
+        contributorCache[trackId]?.let { return it }
+        limiter.acquire()
+        try {
+            contributorCache[trackId]?.let { return it }
+            val root = retryJson("https://api.deezer.com/track/$trackId") ?: return emptyList()
+            if (root.has("error")) return emptyList()
+            val out = ArrayList<String>()
+            val arr = root.optJSONArray("contributors")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val name = arr.optJSONObject(i)?.optString("name")?.trim()
+                    if (!name.isNullOrBlank()) out.add(name)
+                }
+            }
+            if (out.isEmpty()) {
+                val artist = root.optJSONObject("artist")?.optString("name")?.trim()
+                if (!artist.isNullOrBlank()) out.add(artist)
+            }
+            contributorCache[trackId] = out
+            return out
+        } catch (e: IOException) {
+            return emptyList()
+        } finally {
+            limiter.release()
+        }
+    }
 }
 
 /**
@@ -340,11 +388,15 @@ object AcoustId {
             val rec = recordings.optJSONObject(i) ?: continue
             val title = rec.optString("title").trim()
             if (title.isBlank()) continue
-            var artist = ""
+            val contributors = ArrayList<String>()
             val artists = rec.optJSONArray("artists")
-            if (artists != null && artists.length() > 0) {
-                artist = artists.optJSONObject(0)?.optString("name")?.trim() ?: ""
+            if (artists != null) {
+                for (j in 0 until artists.length()) {
+                    val name = artists.optJSONObject(j)?.optString("name")?.trim()
+                    if (!name.isNullOrBlank()) contributors.add(name)
+                }
             }
+            val artist = contributors.firstOrNull().orEmpty()
             var album = ""
             var releaseGroupId = ""
             val groups = rec.optJSONArray("releasegroups")
@@ -359,7 +411,8 @@ object AcoustId {
                 album = album,
                 source = "acoustid",
                 mbid = rec.optString("id"),
-                releaseGroupId = releaseGroupId
+                releaseGroupId = releaseGroupId,
+                contributors = contributors
             )
         }
         return null
@@ -683,12 +736,60 @@ object CoverArt {
         return ""
     }
 
-    private fun looksLikeImage(b: ByteArray): Boolean {
+    fun looksLikeImage(b: ByteArray): Boolean {
         if (b.size < 512) return false
         val jpeg = b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
         val png = b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte()
         val webp = b.size > 12 && b[0] == 'R'.code.toByte() &&
             b[1] == 'I'.code.toByte() && b[8] == 'W'.code.toByte()
         return jpeg || png || webp
+    }
+}
+
+/** Manual "find cover by title" helper used by the metadata editor. */
+object CoverFinder {
+    fun findBytes(title: String, artist: String, durationMs: Long): ByteArray? {
+        val cleanTitle = FileNameParser.cleanForSearch(title)
+        val cleanArtist = FileNameParser.cleanForSearch(artist)
+        if (cleanTitle.isBlank()) return null
+        val queries = ArrayList<String>()
+        val full = listOf(cleanTitle, cleanArtist).filter { it.isNotBlank() }.joinToString(" ")
+        if (full.isNotBlank()) queries.add(full)
+        if (queries.none { it.equals(cleanTitle, true) }) queries.add(cleanTitle)
+        val candidates = ArrayList<Candidate>()
+        for (q in queries) {
+            try {
+                candidates.addAll(ItunesApi.search(q))
+            } catch (e: Exception) {
+            }
+            try {
+                candidates.addAll(DeezerApi.searchBasic(q))
+            } catch (e: Exception) {
+            }
+            if (candidates.any { it.coverUrl.isNotBlank() }) break
+        }
+        val sorted = candidates.filter { it.coverUrl.isNotBlank() }.sortedByDescending { c ->
+            var score = TrackMatcher.similarity(
+                TrackMatcher.normalize(cleanTitle), TrackMatcher.normalize(c.title)
+            )
+            if (cleanArtist.isNotBlank() && TrackMatcher.artistMatches(cleanArtist, c.artist)) {
+                score += 0.4
+            }
+            if (durationMs > 0L && c.durationMs > 0L &&
+                TrackMatcher.durationMatches(durationMs, c.durationMs)
+            ) {
+                score += 0.5
+            }
+            if (c.year in 1850..2100) score += 0.01
+            score
+        }
+        for (c in sorted.take(5)) {
+            try {
+                val bytes = HttpClient.getBytes(c.coverUrl, "image/*") ?: continue
+                if (CoverArt.looksLikeImage(bytes)) return bytes
+            } catch (e: Exception) {
+            }
+        }
+        return null
     }
 }

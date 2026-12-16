@@ -1,0 +1,267 @@
+package com.musmusik.app
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.text.InputType
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Full manual metadata editor: title, multiple artists, album, year, genre,
+ * language and cover (gallery picker or online cover search). Saved with
+ * isManuallyEdited = true so the background scanner never touches it again.
+ */
+class MetadataEditor(
+    private val activity: AppCompatActivity,
+    private val uri: String,
+    private val durationMs: Long,
+    private val initial: TrackMeta?,
+    private val launchPicker: () -> Unit,
+    private val onSaved: () -> Unit
+) {
+    private var dialog: AlertDialog? = null
+    private var preview: ImageView? = null
+    private var pendingCover: ByteArray? = null
+    private var currentCoverPath: String = initial?.coverPath.orEmpty()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
+
+    fun show() {
+        val current = initial ?: MetadataStore.get(uri) ?: TrackMeta()
+        if (current.coverPath.isNotBlank()) currentCoverPath = current.coverPath
+
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+
+        fun addLabel(text: String) {
+            val tv = TextView(activity)
+            tv.text = text
+            tv.textSize = 12f
+            tv.setTextColor(0xFF9E9E9E.toInt())
+            tv.setPadding(0, dp(8), 0, dp(2))
+            root.addView(tv)
+        }
+
+        fun addEdit(label: String, value: String, hint: String, inputType: Int = InputType.TYPE_CLASS_TEXT): EditText {
+            addLabel(label)
+            val e = EditText(activity)
+            e.setText(value)
+            e.hint = hint
+            e.inputType = inputType
+            e.setTextColor(0xFFE0E0E0.toInt())
+            root.addView(e, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            return e
+        }
+
+        fun addDrop(label: String, value: String, items: List<String>): AutoCompleteTextView {
+            addLabel(label)
+            val e = AutoCompleteTextView(activity)
+            e.setText(value)
+            e.threshold = 1
+            e.setTextColor(0xFFE0E0E0.toInt())
+            e.setAdapter(ArrayAdapter(activity, android.R.layout.simple_dropdown_item_1line, items))
+            root.addView(e, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            return e
+        }
+
+        val titleField = addEdit("Название трека", current.title, "Название")
+        val artistField = addEdit("Исполнитель (несколько через запятую)", current.artist, "Исполнитель")
+        val albumField = addEdit("Альбом", current.album, "Альбом")
+        val yearField = addEdit(
+            "Год выпуска", if (current.year > 0) current.year.toString() else "", "Год",
+            InputType.TYPE_CLASS_NUMBER
+        )
+        val genreField = addDrop("Жанр", current.genre, GenreNormalizer.all)
+        val languageField = addDrop("Язык трека", current.language, LanguageDetector.all)
+
+        addLabel("Обложка")
+        preview = ImageView(activity).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF2A2A2E.toInt())
+            layoutParams = LinearLayout.LayoutParams(dp(112), dp(112))
+        }
+        root.addView(preview)
+        loadPreviewBitmap(currentCoverPath)?.let { preview?.setImageBitmap(it) }
+
+        val coverRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val galleryBtn = Button(activity).apply {
+            text = "Из галереи"
+            setOnClickListener { launchPicker() }
+        }
+        val findBtn = Button(activity).apply {
+            text = "Найти обложку по названию"
+            setOnClickListener {
+                val t = titleField.text.toString().trim()
+                val a = artistField.text.toString().trim()
+                if (t.isBlank()) {
+                    Toast.makeText(activity, "Введите название трека", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                text = "Поиск…"
+                scope.launch {
+                    val bytes = withContext(Dispatchers.IO) {
+                        try {
+                            CoverFinder.findBytes(t, a, durationMs)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    val bitmap = bytes?.let {
+                        try {
+                            BitmapFactory.decodeByteArray(it, 0, it.size)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    if (bytes != null && bitmap != null) {
+                        pendingCover = bytes
+                        preview?.setImageBitmap(bitmap)
+                        Toast.makeText(activity, "Обложка найдена", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(activity, "Обложка не найдена", Toast.LENGTH_SHORT).show()
+                    }
+                    isEnabled = true
+                    text = "Найти обложку по названию"
+                }
+            }
+        }
+        coverRow.addView(galleryBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        coverRow.addView(findBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
+        root.addView(coverRow)
+
+        val scroll = ScrollView(activity).apply { addView(root) }
+
+        val builder = AlertDialog.Builder(activity)
+            .setTitle("Редактировать трек")
+            .setView(scroll)
+            .setPositiveButton("Сохранить", null)
+            .setNegativeButton("Отмена", null)
+
+        val d = builder.create()
+        dialog = d
+        d.setOnDismissListener {
+            scope.cancel()
+            dialog = null
+        }
+        d.show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val title = titleField.text.toString().trim().replace(Regex("\\s+"), " ")
+            if (title.isBlank()) {
+                Toast.makeText(activity, "Название не может быть пустым", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val artist = artistField.text.toString().trim().replace(Regex("\\s+"), " ")
+            val album = albumField.text.toString().trim().replace(Regex("\\s+"), " ")
+            val year = Regex("\\d{4}").find(yearField.text.toString())?.value?.toIntOrNull() ?: 0
+            val rawGenre = genreField.text.toString().trim()
+            val genre = GenreNormalizer.label(rawGenre)
+            val language = languageField.text.toString().trim()
+
+            var coverPath = currentCoverPath
+            val bytes = pendingCover
+            if (bytes != null) {
+                coverPath = MetadataStore.saveCover(activity, uri, bytes)
+            }
+            val meta = TrackMeta(
+                title = title,
+                artist = artist,
+                album = album,
+                year = year,
+                genre = genre,
+                language = language.ifBlank {
+                    LanguageDetector.detect(title, artist, album, "", genre)
+                },
+                coverPath = coverPath,
+                source = MetadataStore.SOURCE_MANUAL,
+                mbid = current.mbid,
+                updatedAt = System.currentTimeMillis(),
+                isManuallyEdited = true
+            )
+            MetadataStore.put(uri, meta, save = true)
+            TagWriter.write(activity, uri, meta)
+            PlayerEngine.onMetadataUpdated(uri)
+            Toast.makeText(activity, "Метаданные сохранены", Toast.LENGTH_SHORT).show()
+            d.dismiss()
+            onSaved()
+        }
+    }
+
+    fun onImagePicked(imageUri: Uri?) {
+        if (imageUri == null) return
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    activity.contentResolver.openInputStream(imageUri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > 10 * 1024 * 1024) break
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            if (bytes != null && bytes.isNotEmpty() &&
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null
+            ) {
+                pendingCover = bytes
+                preview?.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                Toast.makeText(activity, "Обложка выбрана", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(activity, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun loadPreviewBitmap(path: String): Bitmap? {
+        if (path.isBlank()) return null
+        return try {
+            if (java.io.File(path).exists()) BitmapFactory.decodeFile(path) else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+}

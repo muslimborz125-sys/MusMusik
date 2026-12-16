@@ -17,11 +17,17 @@ data class TrackMeta(
     val coverPath: String = "",
     val source: String = "",
     val mbid: String = "",
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val isManuallyEdited: Boolean = false
 ) {
     val hasData: Boolean
         get() = title.isNotBlank() || artist.isNotBlank() || album.isNotBlank() ||
                 year > 0 || genre.isNotBlank()
+
+    /** Native tags are good enough to skip all network requests. */
+    val hasCompleteNativeData: Boolean
+        get() = title.isNotBlank() && artist.isNotBlank() && album.isNotBlank() &&
+                year > 0 && coverPath.isNotBlank()
 }
 
 /**
@@ -41,6 +47,10 @@ object MetadataStore {
     private var appContext: Context? = null
     private var loaded = false
     private var dirty = false
+
+    @Volatile
+    var revision: Long = 0L
+        private set
 
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
@@ -70,7 +80,8 @@ object MetadataStore {
                             coverPath = o.optString("coverPath"),
                             source = o.optString("source"),
                             mbid = o.optString("mbid"),
-                            updatedAt = o.optLong("updatedAt")
+                            updatedAt = o.optLong("updatedAt"),
+                            isManuallyEdited = o.optBoolean("isManuallyEdited", false)
                         )
                     }
                 }
@@ -95,11 +106,33 @@ object MetadataStore {
         synchronized(lock) { return map.containsKey(uri) }
     }
 
+    fun isManuallyEdited(uri: String): Boolean {
+        initIfNeeded()
+        synchronized(lock) { return map[uri]?.isManuallyEdited == true }
+    }
+
+    fun hasCompleteNativeData(uri: String): Boolean {
+        initIfNeeded()
+        synchronized(lock) {
+            val meta = map[uri] ?: return false
+            return meta.hasCompleteNativeData &&
+                java.io.File(meta.coverPath).exists() &&
+                !FileNameParser.isJunk(meta.title) &&
+                !FileNameParser.isJunk(meta.artist) &&
+                !FileNameParser.isJunk(meta.album) &&
+                !FileNameParser.looksBad(meta.title) &&
+                !FileNameParser.isGenericTitle(meta.title) &&
+                !FileNameParser.looksBad(meta.artist) &&
+                !FileNameParser.looksBad(meta.album)
+        }
+    }
+
     fun put(uri: String, meta: TrackMeta, save: Boolean = true) {
         initIfNeeded()
         synchronized(lock) {
             map[uri] = meta
             coverCache.remove(uri)
+            revision++
             if (save) saveLocked() else dirty = true
         }
     }
@@ -122,6 +155,7 @@ object MetadataStore {
         synchronized(lock) {
             map.remove(uri)
             coverCache.remove(uri)
+            revision++
             saveLocked()
         }
     }
@@ -131,6 +165,7 @@ object MetadataStore {
         synchronized(lock) {
             map.clear()
             coverCache.clear()
+            revision++
             saveLocked()
         }
     }
@@ -155,6 +190,7 @@ object MetadataStore {
                 o.put("source", m.source)
                 o.put("mbid", m.mbid)
                 o.put("updatedAt", m.updatedAt)
+                o.put("isManuallyEdited", m.isManuallyEdited)
                 root.put(uri, o)
             }
             val target = File(ctx.filesDir, FILE_NAME)
@@ -229,6 +265,7 @@ object MetadataStore {
     const val SOURCE_ONLINE = "online"
     const val SOURCE_TAGS = "tags"
     const val SOURCE_NONE = "none"
+    const val SOURCE_MANUAL = "manual"
 }
 
 object LanguageDetector {
@@ -342,6 +379,82 @@ object LanguageDetector {
 
     const val UNKNOWN = "Язык не определён"
 
+    val all: List<String> = listOf(
+        "Русский", "Английский", "Испанский", "Французский", "Немецкий",
+        "Румынский", "Итальянский", "Португальский", "Украинский", "Польский",
+        "Турецкий", "Корейский", "Японский", "Китайский", "Арабский",
+        "Греческий", "Иврит", "Нидерландский", "Шведский", "Норвежский",
+        "Датский", "Финский", "Чешский", "Венгерский", "Болгарский",
+        "Сербский", "Хорватский", "Словацкий", "Словенский", "Литовский",
+        "Латышский", "Эстонский", "Грузинский", "Армянский", "Азербайджанский",
+        "Казахский", "Узбекский", "Тайский", "Хинди", "Вьетнамский",
+        "Индонезийский"
+    )
+
+    private fun detectLatinLanguage(words: String): String {
+        if (words.isBlank()) return ""
+        val tokens = words.split(' ').filter { it.isNotBlank() }.toSet()
+        if (tokens.isEmpty()) return ""
+        fun score(vararg list: String): Int = list.count { it in tokens }
+
+        val languages = listOf(
+            "Английский" to score(
+                "i", "you", "the", "and", "love", "night", "my", "me", "we", "she",
+                "he", "they", "dont", "is", "are", "was", "were", "with", "for",
+                "this", "that", "what", "when", "where", "how", "why", "to", "of",
+                "in", "on", "it", "be", "not", "have", "has", "had", "can", "will",
+                "just", "like", "want", "feel", "heart", "baby", "tonight", "forever",
+                "know", "go", "been", "from", "at", "as", "but", "or", "so", "if",
+                "all", "no", "yes", "oh", "hey", "stay", "time"
+            ),
+            "Испанский" to score(
+                "que", "uno", "una", "los", "las", "por", "para", "con", "del",
+                "corazon", "corazón", "amor", "vida", "noche", "fuego", "bailar",
+                "es", "son", "como", "pero", "todo", "nada", "mi", "tu", "te",
+                "yo", "quiero", "amo", "sin", "ti", "solo", "toca",
+                "mucho", "poco", "aqui", "aquí", "siempre", "nunca", "bien",
+                "loco", "loca", "beso", "besos"
+            ),
+            "Французский" to score(
+                "le", "les", "des", "une", "dans", "pour", "avec", "vous",
+                "nous", "je", "pas", "quoi", "coeur", "cœur", "amour", "nuit",
+                "et", "est", "suis", "mon", "ma", "mes", "ce", "cette", "qui",
+                "sur", "sans", "elle", "bonjour", "merci", "toujours", "jamais",
+                "aime", "toi", "moi", "bien", "tres", "très", "monde"
+            ),
+            "Немецкий" to score(
+                "der", "die", "das", "und", "ich", "nicht", "mit", "ein",
+                "eine", "liebe", "nacht", "mein", "dein", "bist", "ist", "wir",
+                "ihr", "sie", "auf", "für", "von", "zu", "den", "dem", "du",
+                "hast", "willst", "kannst", "mich", "dich", "dir", "mir",
+                "kein", "keine", "oder", "aber", "immer", "nie", "herz",
+                "schön", "schon", "zeit", "welt", "leben"
+            ),
+            "Румынский" to score(
+                "și", "sunt", "este", "nu", "pe", "cu", "pentru", "iubire",
+                "iubesc", "noapte", "eu", "te", "în", "din", "ce", "mai",
+                "dragoste", "inima", "inimă", "vreau", "știu", "stiu", "doi",
+                "frumoasa", "frumoasă", "ochii", "tine", "mine", "viața",
+                "viata", "azi", "mereu", "niciodata", "niciodată", "dor"
+            ),
+            "Итальянский" to score(
+                "il", "lo", "gli", "che", "sono", "amore", "notte", "ciao",
+                "bella", "bello", "della", "dello", "degli", "delle", "non",
+                "sei", "mio", "mia", "tuo", "tua", "voglio", "cuore", "sempre",
+                "mai", "perché", "perche", "questo", "questa", "anche", "più",
+                "piu", "bene", "grazie", "mondo", "vita", "solo", "tutto"
+            ),
+            "Португальский" to score(
+                "não", "nao", "você", "voce", "meu", "minha", "coração",
+                "coracao", "obrigado", "muito", "bem", "estou", "sou", "ela",
+                "ele", "já", "so", "só", "tudo", "nada", "amor", "noite",
+                "saudade", "quero", "sempre", "nunca"
+            )
+        )
+        val best = languages.maxByOrNull { it.second } ?: return ""
+        return if (best.second >= 1) best.first else ""
+    }
+
     fun fromCode(code: String): String {
         if (code.isBlank()) return ""
         return codeMap[code.trim().lowercase()] ?: ""
@@ -380,7 +493,14 @@ object LanguageDetector {
         }
 
         val lower = joined.lowercase()
-        // 2) Distinctive Latin diacritics.
+        // 2) Characteristic words for Latin-script languages (scored, not first-match).
+        val words = lower.replace(Regex("[’'`]"), "")
+            .replace(Regex("[^\\p{L}]+"), " ")
+            .trim()
+        val wordLang = detectLatinLanguage(words)
+        if (wordLang.isNotBlank()) return wordLang
+
+        // 3) Distinctive Latin diacritics.
         if (lower.any { it in "ășțşţ" }) return "Румынский"
         if (lower.any { it in "ñ¿¡" }) return "Испанский"
         if (lower.any { it in "ãõ" }) return "Португальский"
@@ -431,40 +551,83 @@ object LanguageDetector {
 object FileNameParser {
 
     private val junkBrackets = Regex(
-        "(?i)\\s*[\\[(][^\\])]*(official|lyrics?|audio|video|visualizer|remaster(ed)?|hq|hd|mv|clip|music video|bass boosted|slowed|reverb|nightcore|speed up|radio edit|original mix|extended mix|single version|album version|премьера|клип|премьера клипа)[^\\])]*[\\])]"
+        "(?i)\\s*[\\[(][^\\])]*(official|lyrics?|audio|video|visualizer|remaster(ed)?|hq|hd|mv|clip|music video|radio edit|original mix|extended mix|single version|album version|премьера|клип|премьера клипа|drivemusic|mp3xa)[^\\])]*[\\])]"
     )
     private val featBrackets = Regex(
         "(?i)\\s*[\\[(](feat\\.?|ft\\.?|with|при участии)[^\\])]*[\\])]"
     )
     private val trackPrefix = Regex("^\\s*\\d{1,3}\\s*[\\.\\-–—\\)]\\s*")
     private val dashSplit = Regex("^(.{2,}?)\\s+[-–—]\\s+(.+)$")
-
-    private val genericFolders = setOf(
-        "music", "musik", "audio", "download", "downloads", "downloads music",
-        "music download", "sdcard", "storage", "emulated", "0", "sound", "sounds",
-        "загрузки", "музыка", "аудио", "мои треки", "mymusic"
+    private val adDomain = Regex(
+        "(?i)\\s*[\\[(]?\\s*(?:https?://)?(?:www\\.)?[a-z0-9][a-z0-9-]{1,40}\\.(?:me|cc|ru|com|net|org|io|tv|fm|info|biz|xyz|top|site|online|club|link|pro|su|by|kz|ua)\\b/?[^\\s\\])]*\\s*[\\])]?"
     )
+    private val techTail = Regex(
+        "(?i)(?:\\s*[\\[(]?\\s*(?:audio\\s*cutter|audiocutter|audio\\s*format|audioformat|cutter|convert(?:er)?|lyric\\s+video\\s+from.*|lyrics?\\s+video|official\\s+video|official\\s+audio|music\\s+video|video\\s+clip|клип|премьера\\s+клипа|audio)\\s*[\\])]?\\s*)+$"
+    )
+    private val techAny = Regex(
+        "(?i)\\b(?:audio\\s*cutter|audiocutter|audio\\s*format|audioformat|cutter|convert(?:er)?)\\b"
+    )
+    private val featTail = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+.*$")
+    private val artistSeparator = Regex(
+        "(?i)\\s*(?:,|;|&|×|\\s+x\\s+|\\bfeat\\.?(?=\\s|$)|\\bfeature\\b|\\bft\\.?(?=\\s|$)|(?<=\\s)with(?=\\s)|(?<=\\s)vs\\.?(?=\\s|$))\\s*"
+    )
+    private val spaces = Regex("\\s+")
+    private val backtick = Regex("[`´]")
+
+    private val junkValues = setOf(
+        "telegram", "telegram audio", "tg", "audios", "audio", "music", "musik",
+        "download", "downloads", "download music", "downloads music", "music download",
+        "bluetooth", "audiocutter", "audio cutter", "audioformat", "audio format",
+        "unknown", "unknown artist", "unknown title", "<unknown>", "неизвестный исполнитель",
+        "без названия", "untitled", "sdcard", "storage", "emulated", "0", "sound",
+        "sounds", "voice", "voice notes", "record", "records", "recordings", "rec",
+        "whatsapp", "whatsapp audio", "загрузки", "музыка", "аудио", "мои треки",
+        "mymusic", "my music", "music files", "файлы", "прочее"
+    )
+
+    private val typoPattern = Regex(
+        "(?i)\\b(?:camila\\s+cambelo|camila\\s+cabello|the\\s+weeknd|weeknd|" +
+            "sean\\s+paul|dualipa|dua\\s+lipa|system\\s+of\\s+a\\s+down|" +
+            "linkin\\s+park|imagine\\s+dragons)\\b"
+    )
+
+    private fun canonicalTypo(matched: String): String {
+        val key = spaces.replace(matched.lowercase(), " ")
+        return when (key) {
+            "camila cambelo", "camila cabello" -> "Camila Cabello"
+            "the weeknd", "weeknd" -> "The Weeknd"
+            "sean paul" -> "Sean Paul"
+            "dualipa", "dua lipa" -> "Dua Lipa"
+            "system of a down" -> "System of a Down"
+            "linkin park" -> "Linkin Park"
+            "imagine dragons" -> "Imagine Dragons"
+            else -> matched
+        }
+    }
 
     fun parse(displayName: String, path: String): Pair<String, String> {
         var name = displayName
         if (name.isBlank() && path.isNotBlank()) name = path.substringAfterLast('/')
         name = name.substringBeforeLast('.').replace('_', ' ')
+        name = sanitize(name)
         name = name.replace(junkBrackets, " ")
         name = name.replace(trackPrefix, " ")
         name = name.replace(Regex("(?i)^\\s*\\[?audio\\]?\\s*"), " ")
-        name = name.replace(Regex("\\s+"), " ").trim()
+        name = spaces.replace(name, " ").trim()
 
         val folder = path.substringBeforeLast('/', "").substringAfterLast('/').trim()
 
         val m = dashSplit.find(name)
         if (m != null) {
-            var artist = m.groupValues[1].trim()
-            var title = m.groupValues[2].trim()
-            if (artist.all { it.isDigit() } || artist.matches(Regex("(?i)(track|трек)\\s*\\d+"))) {
+            var artist = sanitize(m.groupValues[1].trim())
+            var title = sanitize(m.groupValues[2].trim())
+            if (artist.all { it.isDigit() } ||
+                artist.matches(Regex("(?i)(track|трек|audio)\\s*\\d+"))
+            ) {
                 artist = ""
             }
             if (title.isBlank()) title = artist
-            if (artist.isBlank()) {
+            if (artist.isBlank() || isJunk(artist)) {
                 return title to folderArtist(folder)
             }
             return title to artist
@@ -473,19 +636,62 @@ object FileNameParser {
     }
 
     fun cleanForSearch(title: String): String {
-        var t = title.replace(featBrackets, " ")
+        var t = sanitize(title)
+        t = t.replace(featBrackets, " ")
         t = t.replace(junkBrackets, " ")
-        t = t.replace(Regex("(?i)\\s+(feat\\.?|ft\\.?)\\s+.*$"), " ")
-        t = t.replace(Regex("\\s+"), " ").trim()
+        t = t.replace(featTail, " ")
+        t = t.replace(techTail, " ")
+        t = t.replace(techAny, " ")
+        t = spaces.replace(t, " ").trim()
         return t
+    }
+
+    fun sanitize(input: String): String {
+        var s = input.replace(backtick, "")
+        s = adDomain.replace(s, " ")
+        s = techTail.replace(s, " ")
+        s = techAny.replace(s, " ")
+        s = spaces.replace(s, " ").trim()
+        s = typoPattern.replace(s) { canonicalTypo(it.value) }
+        return spaces.replace(s, " ").trim()
+    }
+
+    /** Cleans technical noise but keeps "feat./ft." so contributors are not lost. */
+    fun cleanDisplayTitle(title: String): String {
+        var t = title.replace(junkBrackets, " ")
+        return spaces.replace(sanitize(t), " ").trim()
     }
 
     fun stripFeat(s: String): String = cleanForSearch(s)
 
+    fun splitArtists(value: String): List<String> {
+        val cleaned = sanitize(value)
+        if (cleaned.isBlank()) return emptyList()
+        val parts = artistSeparator.split(cleaned)
+            .map { spaces.replace(it, " ").trim() }
+            .filter { it.isNotBlank() && !isJunk(it) }
+        return parts.distinctBy { it.lowercase() }
+    }
+
+    fun featuredArtists(title: String): List<String> {
+        val found = mutableListOf<String>()
+        val bracket = Regex("(?i)[\\[(](?:feat\\.?|ft\\.?|with|при участии)\\s+([^\\])]+)[\\])]")
+        bracket.findAll(title).forEach { found.addAll(splitArtists(it.groupValues[1])) }
+        val tail = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+(.+)$").find(title)
+        tail?.let { found.addAll(splitArtists(it.groupValues[1])) }
+        return found.distinctBy { it.lowercase() }
+    }
+
+    fun cleanTitle(title: String): String {
+        var t = title.replace(featBrackets, " ")
+        t = t.replace(featTail, " ")
+        return spaces.replace(sanitize(t), " ").trim()
+    }
+
     private fun folderArtist(folder: String): String {
         val f = folder.trim()
         if (f.isBlank()) return ""
-        if (f.lowercase() in genericFolders) return ""
+        if (isJunk(f)) return ""
         if (f.matches(Regex("^\\d+$"))) return ""
         return f
     }
@@ -497,9 +703,22 @@ object FileNameParser {
         return t.equals(base, true)
     }
 
+    fun isJunk(s: String): Boolean {
+        val v = s.trim()
+        if (v.isBlank()) return true
+        val lower = v.lowercase()
+        if (lower in junkValues) return true
+        if (lower.startsWith("telegram") || lower.startsWith("audiocutter") ||
+            lower.startsWith("audio format") || lower.startsWith("audioformat")
+        ) return true
+        if (lower.matches(Regex("^[0-9\\s._\\-#]+$"))) return true
+        return false
+    }
+
     fun isGenericTitle(s: String): Boolean {
         val v = s.trim()
         if (v.isBlank()) return true
+        if (isJunk(v)) return true
         val lower = v.lowercase()
         if (lower in setOf(
                 "unknown", "<unknown>", "unknown artist", "unknown title",
@@ -518,8 +737,10 @@ object FileNameParser {
     fun looksBad(s: String): Boolean {
         val lower = s.lowercase()
         if (lower == "без названия" || lower == "<unknown>" || lower.isBlank()) return true
+        if (isJunk(s)) return true
         if (lower.contains("official video") || lower.contains("official audio")) return true
         if (lower.contains("bass boosted") || lower.contains("slowed + reverb")) return true
+        if (lower.contains("lyric video") || lower.contains("lyrics video")) return true
         if (Regex("(?i).*\\.(mp3|flac|wav|ogg|m4a|aac|opus)$").matches(s.trim())) return true
         return false
     }
