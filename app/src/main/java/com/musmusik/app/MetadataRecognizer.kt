@@ -73,7 +73,7 @@ object MetadataRecognizer {
     ): String {
         // 1) Lyrics from LRCLIB (cached locally) - highest confidence.
         val lyrics = try {
-            LrclibApi.getLyrics(artist, title, album, 0)
+            LrclibApi.getLyrics(artist, title)
         } catch (e: Exception) {
             ""
         }
