@@ -412,7 +412,7 @@ object MetadataScanner {
         if (candidates.isEmpty()) return
 
         var processed = 0
-        for (chunk in candidates.chunked(25)) {
+        for (chunk in candidates.chunked(10)) {
             if (cancelled) break
             val inputs = chunk.map { t ->
                 val m = MetadataStore.get(t.uri) ?: TrackMeta()
@@ -428,6 +428,7 @@ object MetadataScanner {
             }
             val shown = min(processed + chunk.size, candidates.size)
             publish(Progress(true, done, total, "ИИ-проверка $shown/${candidates.size}"))
+            if (processed > 0) kotlinx.coroutines.delay(4500L)
             val results = try {
                 AiMetadataVerifier.verifyBatch(inputs)
             } catch (e: CancellationException) {
@@ -436,7 +437,7 @@ object MetadataScanner {
                 null
             }
             // AI server unavailable / timed out: keep regular search results and stop.
-            if (results == null) break
+            if (results == null) { processed += chunk.size; kotlinx.coroutines.delay(5000L); continue }
 
             var changedAny = false
             for ((idx, result) in results) {

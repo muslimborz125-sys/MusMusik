@@ -23,9 +23,9 @@ object AiMetadataVerifier {
 
     private const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
     private const val MODEL = "openai/gpt-oss-120b"
-    private const val BATCH_TIMEOUT_MS = 25_000L
+    private const val BATCH_TIMEOUT_MS = 65_000L
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-    private const val BATCH_SIZE = 25
+    private const val BATCH_SIZE = 10
 
     data class AiTrackInput(
         val fileName: String,
@@ -186,10 +186,14 @@ object AiMetadataVerifier {
             put("temperature", 0.1)
         }.toString().toByteArray(Charsets.UTF_8)
 
-        val endpoints = listOf(ENDPOINT)
-        for (ep in endpoints) {
+        val ep = ENDPOINT
+        for (attempt in 0..2) {
+            if (attempt > 0) {
+                try { Thread.sleep(22_000L) } catch (_: InterruptedException) { return null }
+            }
             val res = postChatToUrl(ep, tracks)
             if (!res.isNullOrBlank()) return res
+            if (!lastError.contains("429")) break
         }
         return null
     }
