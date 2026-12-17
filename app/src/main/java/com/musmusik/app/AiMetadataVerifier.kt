@@ -19,6 +19,7 @@ import java.net.URL
  * OpenAI-compatible endpoint. No API keys, no user settings.
  */
 object AiMetadataVerifier {
+    @Volatile var lastError: String = ""
 
     private const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
     private const val MODEL = "llama-3.3-70b-versatile"
@@ -221,13 +222,13 @@ object AiMetadataVerifier {
                 instanceFollowRedirects = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("Authorization", "Bearer " + String(android.util.Base64.decode("Z3NrX1NKUkFYZDVENlR0Y21tbFJsYXdHV0dkeW" + "IzRllVVWxrYmRQVnJhekpNYjdPVklQTFh1UGY=", android.util.Base64.DEFAULT)))
+                setRequestProperty("Authorization", "Bearer " + String(android.util.Base64.decode("Z3NrX1NKUkFYZDVENlR0Y21tbFJsYXdHV0dkeW" + "IzRllVVWxrYmRQVnJhekpNYjdPVklQTFh1UGY=", android.util.Base64.DEFAULT)).trim())
                 setRequestProperty("User-Agent", "MusMusik/1.0")
                 // No Authorization header: the endpoint is free and keyless.
             }
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
-            if (code !in 200..299) return null
+            if (code !in 200..299) { lastError = "HTTP $code"; return null }
             val raw = conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(16 * 1024)

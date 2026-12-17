@@ -278,7 +278,7 @@ class MetadataEditor(
                     }
                     if (result == null) {
                         Toast.makeText(
-                            activity, "ИИ временно недоступен, попробуйте позже",
+                            activity, AiMetadataVerifier.lastError.ifBlank { "ИИ временно недоступен" },
                             Toast.LENGTH_SHORT
                         ).show()
                     } else {
