@@ -22,9 +22,9 @@ object AiMetadataVerifier {
 
     private const val ENDPOINT = "https://text.pollinations.ai/openai"
     private const val MODEL = "openai"
-    private const val BATCH_TIMEOUT_MS = 10_000L
+    private const val BATCH_TIMEOUT_MS = 25_000L
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-    private const val BATCH_SIZE = 25
+    private const val BATCH_SIZE = 20
 
     data class AiTrackInput(
         val fileName: String,
@@ -114,9 +114,11 @@ object AiMetadataVerifier {
     }
 
     fun sanitizeLanguage(raw: String): String {
-        val key = raw.trim().lowercase()
-        if (key.isBlank()) return ""
-        return languageSynonyms[key].orEmpty()
+        val clean = raw.trim().replace(Regex("[^\\p{L}\\s-]"), "").trim()
+        if (clean.isBlank()) return ""
+        val key = clean.lowercase()
+        languageSynonyms[key]?.let { return it }
+        return clean.replaceFirstChar { it.uppercaseChar() }
     }
 
     private fun sanitizeYear(raw: String): Int {
@@ -140,7 +142,7 @@ object AiMetadataVerifier {
             2. Год (year) — год ПЕРВОГО оригинального релиза, а не переиздания,
                ремастера или сборника. Если год уже верный — оставь его.
             3. Жанр (genre) — СТРОГО одно значение из списка: $genres.
-            4. Язык (language) — СТРОГО одно значение из списка: $languages.
+            4. Язык (language) — определи точный язык вокала/текста на русском языке с заглавной буквы (любой язык мира: Русский, Английский, Ингушский, Чеченский, Арабский, Испанский, Португальский и т.д.).
                Для сур/чтения Корана указывай «Арабский». Для треков без слов
                (инструментальная музыка) указывай «Инструментал».
             5. Если поле уже верное, верни его без изменений. Не выдумывай данные:
@@ -187,7 +189,33 @@ object AiMetadataVerifier {
 
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+            val endpoints = listOf("https://text.pollinations.ai/openai", "https://gen.pollinations.ai/v1/chat/completions")
+        for (ep in endpoints) {
+            val res = postChatToUrl(ep, tracks)
+            if (!res.isNullOrBlank()) return res
+        }
+        return null
+    }
+
+    private fun postChatToUrl(targetUrl: String, tracks: List<AiTrackInput>): String? {
+        val messages = JSONArray().apply {
+            put(JSONObject().apply {
+                put("role", "system")
+                put("content", buildSystemPrompt())
+            })
+            put(JSONObject().apply {
+                put("role", "user")
+                put("content", "Проверь треки (JSON): " + buildTrackArray(tracks).toString())
+            })
+        }
+        val body = JSONObject().apply {
+            put("model", MODEL)
+            put("messages", messages)
+            put("temperature", 0.1)
+        }.toString().toByteArray(Charsets.UTF_8)
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = BATCH_TIMEOUT_MS.toInt()
                 readTimeout = BATCH_TIMEOUT_MS.toInt()

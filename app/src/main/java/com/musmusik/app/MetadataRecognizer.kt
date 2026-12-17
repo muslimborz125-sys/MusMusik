@@ -1599,7 +1599,7 @@ object ManualMetadataLookup {
                 val key = "${c.source}|${c.title.lowercase()}|${c.artist.lowercase()}|${c.album.lowercase()}"
                 if (seen.add(key)) candidates.add(c)
             }
-            if (candidates.isNotEmpty() && field != Field.ARTIST) break
+            if (candidates.size >= 6 && field != Field.ARTIST) break
         }
         if (candidates.isEmpty()) return ""
 
@@ -1608,9 +1608,7 @@ object ManualMetadataLookup {
             val titleOk = TrackMatcher.titleMatches(cleanTitle, c.title) ||
                 TrackMatcher.bagOfWordsSimilarity(cleanTitle, c.title) >= 0.8
             if (!titleOk) return@filter false
-            if (durationMs > 0L && c.durationMs > 0L &&
-                !TrackMatcher.durationMatches(durationMs, c.durationMs)
-            ) return@filter false
+            
             if (field != Field.ARTIST && cleanArtist.isNotBlank()) {
                 if (c.artist.isBlank() || !TrackMatcher.artistMatches(cleanArtist, c.artist)) {
                     return@filter false
@@ -1618,8 +1616,9 @@ object ManualMetadataLookup {
             }
             true
         }
-        if (acceptable.isEmpty()) return ""
-        val sorted = acceptable.sortedByDescending { c ->
+        val pool = acceptable.ifEmpty { candidates.filter { it.title.isNotBlank() && (TrackMatcher.titleMatches(cleanTitle, it.title) || TrackMatcher.bagOfWordsSimilarity(cleanTitle, it.title) >= 0.65) } }
+        if (pool.isEmpty()) return ""
+        val sorted = pool.sortedByDescending { c ->
             var score = TrackMatcher.score(
                 cleanTitle,
                 if (field == Field.ARTIST) "" else cleanArtist,
