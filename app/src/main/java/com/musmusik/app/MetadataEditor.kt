@@ -189,7 +189,7 @@ class MetadataEditor(
             setBackgroundColor(0xFF2A2A2E.toInt())
             layoutParams = LinearLayout.LayoutParams(dp(112), dp(112))
         }
-        root.addView(preview)
+        preview?.let { root.addView(it) }
         loadPreviewBitmap(currentCoverPath)?.let { preview?.setImageBitmap(it) }
 
         val coverRow = LinearLayout(activity).apply {

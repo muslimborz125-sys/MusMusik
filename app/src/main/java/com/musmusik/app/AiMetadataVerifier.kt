@@ -188,7 +188,7 @@ object AiMetadataVerifier {
             put("temperature", 0.1)
         }.toString().toByteArray(Charsets.UTF_8)
 
-        val endpoints = listOf("https://api.groq.com/openai/v1/chat/completions")
+        val endpoints = listOf(ENDPOINT)
         for (ep in endpoints) {
             val res = postChatToUrl(ep, tracks)
             if (!res.isNullOrBlank()) return res
@@ -223,9 +223,7 @@ object AiMetadataVerifier {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "MusMusik/1.0")
-                setRequestProperty("Authorization", "Bearer " + String(android.util.Base64.decode("Z3NrX1NKUkFYZDVENlR0Y21tbFJsYXdHV0dkeW" + "IzRllVVWxrYmRQVnJhekpNYjdPVklQTFh1UGY=", android.util.Base64.DEFAULT)).trim())
-                setRequestProperty("User-Agent", "MusMusik/1.0")
-                // No Authorization header: the endpoint is free and keyless.
+                setRequestProperty("Authorization", "Bearer " + String(android.util.Base64.decode("Z3NrX1NKUkFYZDVENlR0Y21tbFJsYXdHV0dkeW" + "IzRllVVWxrYmRQVnJhekpNYjdPVklQTFh1UGY=", android.util.Base64.DEFAULT), Charsets.UTF_8).trim())
             }
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
