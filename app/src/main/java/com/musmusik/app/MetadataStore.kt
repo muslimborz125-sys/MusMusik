@@ -18,7 +18,9 @@ data class TrackMeta(
     val source: String = "",
     val mbid: String = "",
     val updatedAt: Long = 0L,
-    val isManuallyEdited: Boolean = false
+    val isManuallyEdited: Boolean = false,
+    /** True once the track was fully processed; never re-scanned on app start. */
+    val verified: Boolean = false
 ) {
     val hasData: Boolean
         get() = title.isNotBlank() || artist.isNotBlank() || album.isNotBlank() ||
@@ -115,7 +117,14 @@ object MetadataStore {
                             source = o.optString("source"),
                             mbid = o.optString("mbid"),
                             updatedAt = o.optLong("updatedAt"),
-                            isManuallyEdited = o.optBoolean("isManuallyEdited", false)
+                            isManuallyEdited = o.optBoolean("isManuallyEdited", false),
+                            verified = if (o.has("verified")) {
+                                o.optBoolean("verified", false)
+                            } else {
+                                // Migrate older caches: every persisted entry was
+                                // already processed once, so do not re-scan on launch.
+                                o.optString("source").isNotBlank() || o.optLong("updatedAt") > 0L
+                            }
                         )
                     }
                 }
@@ -195,9 +204,17 @@ object MetadataStore {
         }
     }
 
-    /** Marks a track as processed online even if nothing was found. */
+    /** Marks a track as finally processed even if nothing was found online. */
     fun markNotFound(uri: String, save: Boolean = true) {
-        put(uri, TrackMeta(source = SOURCE_NONE, updatedAt = System.currentTimeMillis()), save)
+        put(
+            uri,
+            TrackMeta(
+                source = SOURCE_NONE,
+                updatedAt = System.currentTimeMillis(),
+                verified = true
+            ),
+            save
+        )
     }
 
     fun remove(uri: String) {
@@ -241,6 +258,7 @@ object MetadataStore {
                 o.put("mbid", m.mbid)
                 o.put("updatedAt", m.updatedAt)
                 o.put("isManuallyEdited", m.isManuallyEdited)
+                o.put("verified", m.verified)
                 root.put(uri, o)
             }
             val target = File(ctx.filesDir, FILE_NAME)
@@ -446,7 +464,7 @@ object LanguageDetector {
         "UZ" to "Узбекский", "UZB" to "Узбекский"
     )
 
-    const val UNKNOWN = "Язык не определён"
+    const val UNKNOWN = "Неизвестен"
 
     val all: List<String> = listOf(
         "Русский", "Английский", "Испанский", "Французский", "Немецкий",
@@ -457,8 +475,94 @@ object LanguageDetector {
         "Сербский", "Хорватский", "Словацкий", "Словенский", "Литовский",
         "Латышский", "Эстонский", "Грузинский", "Армянский", "Азербайджанский",
         "Казахский", "Узбекский", "Тайский", "Хинди", "Вьетнамский",
-        "Индонезийский"
+        "Индонезийский", "Инструментал", "Неизвестен"
     )
+
+    private val bracketSegment = Regex("\\[[^\\]]*]|\\([^)]*\\)|\\{[^}]*\\}")
+    private val arabicRecitationWords = Regex(
+        "(?i)\\b(?:surat|surah|suurat|quran|qur'an|qur’an|koran|juz|ayat|ayah)\\b"
+    )
+    private val arabicNamePrefix = Regex("(?i)(?:^|\\s)(?:al|ad|as|ash|at|ar|an|az)-[\\p{L}]+")
+    private val reciterMarkers = Regex(
+        "(?i)\\b(?:abdullah|abdul|abdur|sheikh|shaykh|qari|qori|reciter|recitation|" +
+            "mishary|sudais|sudays|alafasy|afasy|ghamdi|shatri|husary|minshawi|" +
+            "muaiqly|dossary|basit|ajmi|maher|shaker|jamal)\\b"
+    )
+
+    /** Removes English/Latin bracketed descriptors like "(Radio Edit)" or
+     *  "(Original Motion Picture Soundtrack)" before Cyrillic detection. */
+    fun stripLatinBrackets(title: String?): String {
+        if (title.isNullOrBlank()) return ""
+        val cleaned = bracketSegment.replace(title) { m ->
+            val inner = m.value
+            val hasCyrillic = inner.any { it in '\u0400'..'\u04FF' }
+            val hasLetter = inner.any { it.isLetter() }
+            if (!hasCyrillic && hasLetter) " " else inner
+        }
+        return cleaned.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /** Priority 1: Cyrillic in the song title itself locks Russian/Ukrainian. */
+    fun titleCyrillicLanguage(title: String?): String {
+        val cleaned = stripLatinBrackets(title)
+        val letters = cleaned.filter { it.isLetter() }
+        if (letters.isEmpty()) return ""
+        val cyr = cleaned.count { it in '\u0400'..'\u04FF' }
+        if (cyr <= 0) return ""
+        val ukr = cleaned.count { it in "іїєґІЇЄҐ" }
+        return if (ukr > 0) "Украинский" else "Русский"
+    }
+
+    /** Priority 2: Quran recitation titles/artists are Arabic, not Romance. */
+    fun detectArabicRecitation(title: String? = null, artist: String? = null, album: String? = null): String {
+        val t = title.orEmpty()
+        val a = artist.orEmpty()
+        val al = album.orEmpty()
+        val context = "$t $a $al"
+        if (arabicRecitationWords.containsMatchIn(t) ||
+            arabicRecitationWords.containsMatchIn(context)
+        ) return "Арабский"
+        val hasPrefix = arabicNamePrefix.containsMatchIn(t)
+        if (hasPrefix && (reciterMarkers.containsMatchIn(context) ||
+                a.contains("Abdullah", ignoreCase = true) ||
+                a.contains("Abdul", ignoreCase = true))
+        ) return "Арабский"
+        if (reciterMarkers.containsMatchIn(a) &&
+            Regex("(?i)\\b(?:al|ad|as)-").containsMatchIn(t)
+        ) return "Арабский"
+        return ""
+    }
+
+    fun detectTitlePriority(
+        title: String? = null,
+        artist: String? = null,
+        album: String? = null
+    ): String {
+        val cyr = titleCyrillicLanguage(title)
+        if (cyr.isNotBlank()) return cyr
+        return detectArabicRecitation(title, artist, album)
+    }
+
+    /** True when the title alone reliably fixes the language (no LRCLIB needed). */
+    fun titleLanguageLocked(title: String? = null, artist: String? = null, album: String? = null): Boolean {
+        if (titleCyrillicLanguage(title).isNotBlank()) return true
+        if (detectArabicRecitation(title, artist, album).isNotBlank()) return true
+        val cleaned = stripLatinBrackets(title)
+        val letters = cleaned.filter { it.isLetter() }
+        if (letters.isEmpty()) return false
+        val total = letters.length.toDouble()
+        fun share(predicate: (Char) -> Boolean): Double = letters.count(predicate) / total
+        return share { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' || it in '\u3130'..'\u318F' } >= 0.30 ||
+            share { it in '\u3040'..'\u30FF' } >= 0.30 ||
+            share { it in '\u4E00'..'\u9FFF' } >= 0.30 ||
+            share { it in '\u0590'..'\u05FF' } >= 0.30 ||
+            share { it in '\u0600'..'\u06FF' } >= 0.30 ||
+            share { it in '\u0900'..'\u097F' } >= 0.30 ||
+            share { it in '\u0E00'..'\u0E7F' } >= 0.30 ||
+            share { it in '\u0530'..'\u058F' } >= 0.30 ||
+            share { it in '\u10A0'..'\u10FF' } >= 0.30 ||
+            share { it in '\u0370'..'\u03FF' } >= 0.30
+    }
 
     private val latinWordLists: Map<String, Set<String>> = mapOf(
         "Английский" to setOf(
@@ -717,25 +821,44 @@ object LanguageDetector {
         genre: String? = null,
         artistCountry: String? = null
     ): String {
-        val joined = listOfNotNull(title, artist, album)
+        val cleanedTitle = stripLatinBrackets(title)
+        val joined = listOfNotNull(cleanedTitle, artist, album)
             .filter { it.isNotBlank() }
             .joinToString(" ")
         if (joined.isBlank()) return ""
         val lower = joined.lowercase()
 
-        // 1) Unique scripts and language-specific characters. Check the title
-        // first so a long Latin artist name does not drown out a Cyrillic title.
-        val unique = listOfNotNull(title, artist, album)
-            .asSequence()
-            .filter { it.isNotBlank() }
-            .map { detectUniqueScriptAndDiacritics(it, it.lowercase()) }
-            .firstOrNull { it.isNotBlank() }
-            .orEmpty()
-        if (unique.isNotBlank()) return unique
+        // 1) Cyrillic in the title itself always wins over everything else.
+        val cyrTitle = titleCyrillicLanguage(title)
+        if (cyrTitle.isNotBlank()) return cyrTitle
 
-        // 2) Service words for Latin script + artist country of origin.
-        val words = latinWordsOf(lower)
-        val scores = latinWordScores(words)
+        // 2) Quran recitation / Arabic special words (Al-, Ad-, As-, Surat, Quran).
+        val arabic = detectArabicRecitation(title, artist, album)
+        if (arabic.isNotBlank()) return arabic
+
+        // 3) Other unique scripts / script-specific diacritics, checked on the
+        // title first so a Latin artist does not drown out a non-Latin title.
+        val titleUnique = if (cleanedTitle.isNotBlank()) {
+            detectUniqueScriptAndDiacritics(cleanedTitle, cleanedTitle.lowercase())
+        } else ""
+        if (titleUnique.isNotBlank()) {
+            if (titleUnique != "Русский" && titleUnique != "Украинский") return titleUnique
+            // Cyrillic was already handled only for the title; do not let an
+            // artist/album script alone force Russian on a Latin title.
+        }
+        if (cleanedTitle.filter { it.isLetter() }.isEmpty()) {
+            val otherUnique = listOfNotNull(artist, album)
+                .filter { it.isNotBlank() }
+                .map { detectUniqueScriptAndDiacritics(it, it.lowercase()) }
+                .firstOrNull { it.isNotBlank() }
+                .orEmpty()
+            if (otherUnique.isNotBlank()) return otherUnique
+        }
+
+        // 4) Latin-script function words + artist country/genre.
+        val titleWords = latinWordScores(latinWordsOf(cleanedTitle.lowercase()))
+        val allWords = latinWordScores(latinWordsOf(lower))
+        val scores = if (titleWords.isNotEmpty()) titleWords else allWords
         val countryLang = countryLanguage(artistCountry).ifBlank { countryLanguage(country) }
         val genreLang = genreLanguage(genre)
         if (scores.isNotEmpty()) {
@@ -744,29 +867,60 @@ object LanguageDetector {
             if (top.size == 1) return top[0]
             if (countryLang.isNotBlank()) return countryLang
             if (genreLang.isNotBlank()) return genreLang
-            return top[0]
+            // Ambiguous tie without confirmation: do not guess a random language.
+            return ""
         }
         if (countryLang.isNotBlank()) return countryLang
         if (genreLang.isNotBlank()) return genreLang
 
-        // 3) Remaining shared diacritics.
-        if (lower.any { it in "ãõ" }) return "Португальский"
-        if (lower.any { it in "ğı" }) return "Турецкий"
-        if (lower.any { it in "łąćęśźż" }) return "Польский"
-        if (lower.any { it in "řěůďťňľĺŕ" }) return "Чешский"
-        if (lower.any { it in "őű" }) return "Венгерский"
-        if (lower.any { it in "áíóú" }) return "Испанский"
-        if (lower.any { it in "éëîïôùûüÿ" }) return "Французский"
+        // 5) Shared diacritics in the title/joined text.
+        val diacriticSource = if (cleanedTitle.isNotBlank()) cleanedTitle.lowercase() else lower
+        if (diacriticSource.any { it in "ãõ" }) return "Португальский"
+        if (diacriticSource.any { it in "ğı" }) return "Турецкий"
+        if (diacriticSource.any { it in "łąćęśźż" }) return "Польский"
+        if (diacriticSource.any { it in "řěůďťňľĺŕ" }) return "Чешский"
+        if (diacriticSource.any { it in "őű" }) return "Венгерский"
+        if (diacriticSource.any { it in "áíóú" }) return "Испанский"
+        if (diacriticSource.any { it in "éëîïôùûüÿ" }) return "Французский"
 
-        return if (joined.any { it.isLetter() }) "Английский" else ""
+        // 6) Latin-script heuristic: English titles/phrases ("In The Woods",
+        // "Nobody's bay bay bay") without a better language signal are English.
+        val titleLatinLetters = cleanedTitle.filter { it.isLetter() }
+        val titleTokens = latinWordsOf(cleanedTitle.lowercase())
+            .split(' ').filter { it.length >= 2 && it.all { ch -> ch.code in 97..122 } }
+        val joinedLatinTokens = latinWordsOf(lower)
+            .split(' ').filter { it.length >= 2 && it.all { ch -> ch.code in 97..122 } }
+        if (titleLatinLetters.isNotEmpty() && titleLatinLetters.all { it.code < 128 }) {
+            if (titleTokens.size >= 2) return "Английский"
+            if (titleTokens.size == 1 && joinedLatinTokens.size >= 3) return "Английский"
+        }
+
+        // Insufficient data: never default everything to Russian.
+        return ""
     }
 }
 
 object FileNameParser {
 
     private val junkBrackets = Regex(
-        "(?i)\\s*[\\[(][^\\])]*(official|lyrics?|audio|video|visualizer|remaster(ed)?|hq|hd|mv|clip|music video|radio edit|original mix|extended mix|single version|album version|премьера|клип|премьера клипа|drivemusic|mp3xa)[^\\])]*[\\])]"
+        "(?i)\\s*[\\[(][^\\])]*(official|lyrics?|audio|video|visualizer|remaster(?:ed)?(?:\\s*\\d{4})?|" +
+            "bass\\s*boost(?:ed)?|slowed|reverb|nightcore|sped\\s*up|speed\\s*up|" +
+            "single\\s+mix|single\\s+version|radio\\s+edit|original\\s+mix|extended\\s+mix|" +
+            "original\\s+motion\\s+picture|motion\\s+picture|soundtrack|\\bost\\b|" +
+            "album\\s+version|hq|hd|mv|clip|music video|премьера|клип|премьера клипа|" +
+            "лучших\\s+песен|сборник|drivemusic|mp3xa|\\bcover\\b)[^\\])]*[\\])]"
     )
+    private val coverBracket = Regex("(?i)\\s*[\\[(]([^\\])]+?)\\s+cover[\\])]")
+    private val leadingBracket = Regex("^\\s*[\\[(]([^\\])]{1,80})[\\])]\\s+")
+    private val leadingNoiseWords = Regex(
+        "(?i)(?:лучших\\s+песен|лучшие\\s+песни|сборник|best|hits|top|bass\\s*boost|" +
+            "slowed|reverb|nightcore|speed\\s*up|official|lyrics?|audio|video|clip|" +
+            "remaster|single\\s+mix|radio\\s+edit|original\\s+motion\\s+picture|" +
+            "soundtrack|\\bost\\b|cover)"
+    )
+    private val acronymBracket = Regex("^(?:[\\p{L}\\p{N}]\\.){2,}[\\p{L}\\p{N}]?\\.?$")
+    private val bracketYear = Regex("\\s*[\\[(]\\s*(?:19[5-9]\\d|20(?:[0-1]\\d|2[0-6]))\\s*[\\])]")
+    private val explicitYearRegex = Regex("(?<!\\d)(?:19[5-9]\\d|20(?:[0-1]\\d|2[0-6]))(?!\\d)")
     private val featBrackets = Regex(
         "(?i)\\s*[\\[(](feat\\.?|ft\\.?|with|при участии)[^\\])]*[\\])]"
     )
@@ -844,11 +998,54 @@ object FileNameParser {
         }
     }
 
+    /** Extracts an explicit year (1950..2026) from a title/album/filename,
+     * ignoring years hidden inside remaster/compilation/noise descriptors. */
+    fun extractExplicitYear(vararg values: String?): Int {
+        for (value in values) {
+            if (value.isNullOrBlank()) continue
+            var v = stripLeadingNoiseBrackets(value)
+            v = v.replace(coverBracket, " ")
+            v = v.replace(junkBrackets, " ")
+            if (TrackMatcher.isCompilationAlbum(v)) continue
+            val match = explicitYearRegex.find(v) ?: continue
+            val y = match.value.toIntOrNull() ?: continue
+            if (y in 1950..2026) return y
+        }
+        return 0
+    }
+
+    fun extractCoverArtist(value: String): String? {
+        val m = coverBracket.find(value) ?: return null
+        val artist = sanitize(m.groupValues[1].trim())
+        return artist.takeIf { it.isNotBlank() && !isJunk(it) }
+    }
+
+    private fun isLeadingNoise(content: String): Boolean {
+        val trimmed = content.trim()
+        if (leadingNoiseWords.containsMatchIn(trimmed)) return true
+        if (acronymBracket.matches(trimmed)) return true
+        return false
+    }
+
+    private fun stripLeadingNoiseBrackets(input: String): String {
+        var s = input
+        while (true) {
+            val m = leadingBracket.find(s) ?: break
+            val content = m.groupValues[1]
+            if (!isLeadingNoise(content)) break
+            s = leadingBracket.replaceFirst(s, " ")
+        }
+        return s
+    }
+
     fun parse(displayName: String, path: String): Pair<String, String> {
         var name = displayName
         if (name.isBlank() && path.isNotBlank()) name = path.substringAfterLast('/')
         name = name.substringBeforeLast('.').replace('_', ' ')
         name = sanitize(name)
+        val coverArtist = extractCoverArtist(name)
+        name = name.replace(coverBracket, " ")
+        name = stripLeadingNoiseBrackets(name)
         name = name.replace(junkBrackets, " ")
         name = name.replace(trackPrefix, " ")
         name = name.replace(Regex("(?i)^\\s*\\[?audio\\]?\\s*"), " ")
@@ -865,10 +1062,13 @@ object FileNameParser {
             }
             if (title.isBlank()) title = artist
             if (artist.isBlank() || isJunk(artist) || isFolderLike(artist, path)) {
-                return title to ""
+                return title to (coverArtist ?: "")
             }
             return title to artist
         }
+        // Cover filenames like "Believer (Romy Wave Cover)" carry the cover
+        // artist inside the bracket; pair it with the song title.
+        if (coverArtist != null) return name to coverArtist
         // Never use the parent folder name as the artist.
         return name to ""
     }
@@ -915,8 +1115,11 @@ object FileNameParser {
 
     fun cleanForSearch(title: String, path: String = ""): String {
         var t = sanitize(title)
+        t = t.replace(coverBracket, " ")
+        t = stripLeadingNoiseBrackets(t)
         t = t.replace(featBrackets, " ")
         t = t.replace(junkBrackets, " ")
+        t = t.replace(bracketYear, " ")
         t = t.replace(featTail, " ")
         t = t.replace(techTail, " ")
         t = t.replace(techAny, " ")
@@ -960,7 +1163,9 @@ object FileNameParser {
 
     /** Cleans technical noise but keeps "feat./ft." so contributors are not lost. */
     fun cleanDisplayTitle(title: String): String {
-        var t = title.replace(junkBrackets, " ")
+        var t = title.replace(coverBracket, " ")
+        t = stripLeadingNoiseBrackets(t)
+        t = t.replace(junkBrackets, " ")
         return spaces.replace(sanitize(t), " ").trim()
     }
 
@@ -985,7 +1190,10 @@ object FileNameParser {
     }
 
     fun cleanTitle(title: String): String {
-        var t = title.replace(featBrackets, " ")
+        var t = title.replace(coverBracket, " ")
+        t = stripLeadingNoiseBrackets(t)
+        t = t.replace(junkBrackets, " ")
+        t = t.replace(featBrackets, " ")
         t = t.replace(featTail, " ")
         t = t.replace(unclosedBracket, " ")
         t = t.replace(searchNoiseWords, " ")

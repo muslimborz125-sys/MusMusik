@@ -63,43 +63,124 @@ class MetadataEditor(
             root.addView(tv)
         }
 
-        fun addEdit(label: String, value: String, hint: String, inputType: Int = InputType.TYPE_CLASS_TEXT): EditText {
-            addLabel(label)
+        fun makeEdit(value: String, hint: String, inputType: Int = InputType.TYPE_CLASS_TEXT): EditText {
             val e = EditText(activity)
             e.setText(value)
             e.hint = hint
             e.inputType = inputType
             e.setTextColor(0xFFE0E0E0.toInt())
-            root.addView(e, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
             return e
         }
 
-        fun addDrop(label: String, value: String, items: List<String>): AutoCompleteTextView {
-            addLabel(label)
+        fun makeDrop(value: String, items: List<String>): AutoCompleteTextView {
             val e = AutoCompleteTextView(activity)
             e.setText(value)
             e.threshold = 1
             e.setTextColor(0xFFE0E0E0.toInt())
             e.setAdapter(ArrayAdapter(activity, android.R.layout.simple_dropdown_item_1line, items))
-            root.addView(e, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
             return e
         }
 
-        val titleField = addEdit("Название трека", current.title, "Название")
-        val artistField = addEdit("Исполнитель (несколько через запятую)", current.artist, "Исполнитель")
-        val albumField = addEdit("Альбом", current.album, "Альбом")
-        val yearField = addEdit(
-            "Год выпуска", if (current.year > 0) current.year.toString() else "", "Год",
+        val titleField = makeEdit(current.title, "Название")
+        val artistField = makeEdit(current.artist, "Исполнитель")
+        val albumField = makeEdit(current.album, "Альбом")
+        val yearField = makeEdit(
+            if (current.year > 0) current.year.toString() else "", "Год",
             InputType.TYPE_CLASS_NUMBER
         )
-        val genreField = addDrop("Жанр", current.genre, GenreNormalizer.all)
-        val languageField = addDrop("Язык трека", current.language, LanguageDetector.all)
+        val genreField = makeDrop(current.genre, GenreNormalizer.all)
+        val languageField = makeDrop(current.language, LanguageDetector.all)
+
+        fun addFieldRow(
+            label: String,
+            field: TextView,
+            lookupButtonText: String? = null,
+            lookupKind: ManualMetadataLookup.Field? = null
+        ) {
+            addLabel(label)
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            row.addView(field, LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            ))
+            if (lookupButtonText != null && lookupKind != null) {
+                val btnText = lookupButtonText
+                val kind = lookupKind
+                val lookupBtn = Button(activity).apply {
+                    text = btnText
+                    isAllCaps = false
+                    minWidth = 0
+                    minimumWidth = 0
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                }
+                lookupBtn.setOnClickListener {
+                    val t = titleField.text.toString().trim()
+                    val a = artistField.text.toString().trim()
+                    val al = albumField.text.toString().trim()
+                    if (t.isBlank()) {
+                        Toast.makeText(activity, "Введите название трека", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    lookupBtn.isEnabled = false
+                    val oldText = lookupBtn.text
+                    lookupBtn.text = "…"
+                    scope.launch {
+                        val value = withContext(Dispatchers.IO) {
+                            try {
+                                ManualMetadataLookup.lookup(
+                                    kind, t, a, al, durationMs
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ""
+                            }
+                        }
+                        if (value.isNotBlank()) {
+                            field.setText(value)
+                            Toast.makeText(activity, "Поле заполнено", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(activity, "Не удалось найти данные", Toast.LENGTH_SHORT).show()
+                        }
+                        lookupBtn.isEnabled = true
+                        lookupBtn.text = oldText
+                    }
+                }
+                row.addView(lookupBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+            }
+            root.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
+        addFieldRow("Название трека", titleField)
+        addFieldRow(
+            "Исполнитель (несколько через запятую)", artistField,
+            "🔍", ManualMetadataLookup.Field.ARTIST
+        )
+        addFieldRow(
+            "Альбом", albumField,
+            "🔍", ManualMetadataLookup.Field.ALBUM
+        )
+        addFieldRow(
+            "Год выпуска", yearField,
+            "🔍", ManualMetadataLookup.Field.YEAR
+        )
+        addFieldRow(
+            "Жанр", genreField,
+            "🔍", ManualMetadataLookup.Field.GENRE
+        )
+        addFieldRow(
+            "Язык трека", languageField,
+            "🔍 Определить по тексту", ManualMetadataLookup.Field.LANGUAGE
+        )
 
         addLabel("Обложка")
         preview = ImageView(activity).apply {
@@ -209,7 +290,8 @@ class MetadataEditor(
                 source = MetadataStore.SOURCE_MANUAL,
                 mbid = current.mbid,
                 updatedAt = System.currentTimeMillis(),
-                isManuallyEdited = true
+                isManuallyEdited = true,
+                verified = true
             )
             MetadataStore.put(uri, meta, save = true)
             TagWriter.write(activity, uri, meta)

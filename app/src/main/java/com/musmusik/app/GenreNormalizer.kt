@@ -1,55 +1,47 @@
 package com.musmusik.app
 
 /**
- * Single clean Russian genre dictionary. Keeps all sections free of duplicate
- * genres written in different languages (Pop / Поп / Russian Pop etc.).
- *
- * The online genre resolver combines real track/artist tags from MusicBrainz,
- * Last.fm and Deezer album genres and votes them into this dictionary.
+ * Single clean Russian genre dictionary. Genres are split into clear,
+ * non-overlapping sections so electronic, alternative/indie and pop tracks are
+ * no longer all dumped into "Рок".
  */
 object GenreNormalizer {
 
     const val POP = "Поп"
     const val ROCK = "Рок"
+    const val ALTERNATIVE = "Альтернатива и инди"
     const val RAP = "Рэп и хип-хоп"
     const val ELECTRONIC = "Электроника"
-    const val DANCE = "Танцевальная музыка"
-    const val PHONK = "Фонк"
-    const val INDIE = "Инди"
-    const val METAL = "Метал"
-    const val PUNK = "Панк"
     const val RNB = "R&B / Соул"
+    const val SOUNDTRACK = "Саундтреки"
+    const val CHANSON_FOLK = "Шансон и фолк"
     const val JAZZ = "Джаз"
-    const val CHANSON = "Шансон"
     const val CLASSICAL = "Классика"
-
-    // Legacy categories kept so old cached libraries keep working.
-    const val REGGAE = "Регги"
-    const val FOLK = "Фолк"
-    const val LATIN = "Латина"
-    const val BLUES = "Блюз"
-    const val SOUNDTRACK = "Саундтрек"
     const val OTHER = "Другое"
 
+    // Legacy aliases kept so older code/cached libraries keep compiling.
+    const val INDIE = ALTERNATIVE
+    const val DANCE = ELECTRONIC
+    const val PHONK = RAP
+    const val METAL = ROCK
+    const val PUNK = ROCK
+    const val CHANSON = CHANSON_FOLK
+    const val FOLK = CHANSON_FOLK
+    const val REGGAE = RNB
+    const val LATIN = POP
+    const val BLUES = RNB
+
     val all: List<String> = listOf(
-        POP,
         ROCK,
+        ALTERNATIVE,
+        POP,
         RAP,
         ELECTRONIC,
-        DANCE,
-        PHONK,
-        INDIE,
-        METAL,
-        PUNK,
         RNB,
+        SOUNDTRACK,
+        CHANSON_FOLK,
         JAZZ,
-        CHANSON,
-        CLASSICAL,
-        REGGAE,
-        FOLK,
-        LATIN,
-        BLUES,
-        OTHER
+        CLASSICAL
     )
 
     private val noiseExact = setOf(
@@ -68,6 +60,10 @@ object GenreNormalizer {
     fun isNoiseTag(raw: String): Boolean {
         val g = raw.trim().lowercase()
         if (g.isBlank()) return true
+        // Do not drop standalone soundtrack markers: they are a real category now.
+        if (g == "soundtrack" || g == "soundtracks" || g == "ost" ||
+            g == "original soundtrack"
+        ) return false
         if (g in noiseExact) return true
         if (yearTagRegex.matches(g)) return true
         if (g.startsWith("seen live")) return true
@@ -89,26 +85,34 @@ object GenreNormalizer {
 
     private val exact = mapOf(
         "pop" to POP, "поп" to POP, "pop music" to POP,
-        "rock" to ROCK, "рок" to ROCK, "alternative" to ROCK,
-        "alternative rock" to ROCK, "indie rock" to ROCK,
-        "metal" to METAL, "heavy metal" to METAL, "метал" to METAL,
-        "punk" to PUNK, "punk rock" to PUNK, "панк" to PUNK,
+        "dance pop" to POP, "dance-pop" to POP, "electropop" to POP,
+        "electro-pop" to POP, "k-pop" to POP, "j-pop" to POP,
+        "rock" to ROCK, "рок" to ROCK, "classic rock" to ROCK,
+        "hard rock" to ROCK, "alternative" to ALTERNATIVE,
+        "alternative rock" to ALTERNATIVE, "alt rock" to ALTERNATIVE,
+        "indie" to ALTERNATIVE, "indie rock" to ALTERNATIVE,
+        "indie pop" to ALTERNATIVE, "synthpop" to ALTERNATIVE,
+        "synth-pop" to ALTERNATIVE, "new wave" to ALTERNATIVE,
+        "darkwave" to ALTERNATIVE, "dark wave" to ALTERNATIVE,
+        "metal" to ROCK, "heavy metal" to ROCK, "метал" to ROCK,
+        "punk" to ROCK, "punk rock" to ROCK, "панк" to ROCK,
         "hip-hop" to RAP, "hip hop" to RAP,
         "hip-hop/rap" to RAP, "hip hop/rap" to RAP,
         "rap" to RAP, "рэп" to RAP,
-        "dance" to DANCE, "dance music" to DANCE, "dance-pop" to POP,
+        "dance" to ELECTRONIC, "dance music" to ELECTRONIC,
         "electronic" to ELECTRONIC, "electronica" to ELECTRONIC,
         "house" to ELECTRONIC, "techno" to ELECTRONIC,
-        "phonk" to PHONK, "drift phonk" to PHONK, "фонк" to PHONK,
+        "phonk" to RAP, "drift phonk" to RAP, "фонк" to RAP,
         "r&b" to RNB, "r&b/soul" to RNB, "r & b" to RNB, "soul" to RNB,
         "classical" to CLASSICAL, "классика" to CLASSICAL,
-        "chanson" to CHANSON, "шансон" to CHANSON,
+        "chanson" to CHANSON_FOLK, "шансон" to CHANSON_FOLK,
+        "folk" to CHANSON_FOLK, "фолк" to CHANSON_FOLK,
         "jazz" to JAZZ, "джаз" to JAZZ,
-        "reggae" to REGGAE, "регги" to REGGAE,
-        "folk" to FOLK, "фолк" to FOLK,
-        "latin" to LATIN, "латина" to LATIN,
-        "blues" to BLUES, "блюз" to BLUES,
-        "indie" to INDIE, "инди" to INDIE,
+        "reggae" to RNB, "регги" to RNB,
+        "blues" to RNB, "блюз" to RNB,
+        "soundtrack" to SOUNDTRACK, "soundtracks" to SOUNDTRACK,
+        "original soundtrack" to SOUNDTRACK, "ost" to SOUNDTRACK,
+        "саундтрек" to SOUNDTRACK, "саундтреки" to SOUNDTRACK,
         "другое" to OTHER, "other" to OTHER,
         "неизвестный жанр" to OTHER
     )
@@ -119,55 +123,57 @@ object GenreNormalizer {
         if (isNoiseTag(g)) return ""
         exact[g]?.let { return it }
 
-        // Specific sub-genres must be checked before their parent genre
-        // (e.g. "pop punk" -> Панк, "indie rock" -> Инди, "metalcore" -> Метал).
-        if (g.contains("phonk") || g.contains("фонк")) return PHONK
-        if (g.contains("punk") || g.contains("панк")) return PUNK
-        if (g.contains("metal") || g.contains("метал")) return METAL
-        if (g.contains("indie") || g.contains("инди")) return INDIE
+        // Specific sub-genres must be checked before their parent genre.
+        if (g.contains("phonk") || g.contains("фонк")) return RAP
+        if (g.contains("alternative") || g.contains("indie") || g.contains("инди") ||
+            g.contains("synthpop") || g.contains("synth-pop") ||
+            g.contains("new wave") || g.contains("new-wave") ||
+            g.contains("darkwave") || g.contains("dark wave") ||
+            g.contains("shoegaze") || g.contains("dream pop") ||
+            g.contains("gothic rock") || g.contains("post-punk") ||
+            g.contains("post punk")
+        ) return ALTERNATIVE
         if (g.contains("r&b") || g.contains("r & b") || g.contains("rnb") ||
-            g.contains("soul") || g.contains("funk") || g.contains("соул")
+            g.contains("soul") || g.contains("funk") || g.contains("соул") ||
+            g.contains("blues") || g.contains("блюз") ||
+            g.contains("reggae") || g.contains("ska") || g.contains("регги")
         ) return RNB
         if (g.contains("hip-hop") || g.contains("hip hop") || g.contains("rap") ||
             g.contains("trap") || g.contains("drill") || g.contains("grime") ||
             g.contains("рэп") || g.contains("хип-хоп") || g.contains("хип хоп")
         ) return RAP
-        if (g == "dance" || g == "dance music" || g.contains("танцев") ||
-            g == "edm" || g == "club" || g == "disco" || g == "dancefloor"
-        ) return DANCE
+        if (g.contains("soundtrack") || g.contains("cinematic") ||
+            Regex("\\bost\\b").containsMatchIn(g) || g.contains("score") ||
+            g.contains("саундтрек") || g.contains("киномузык")
+        ) return SOUNDTRACK
+        if (g.contains("jazz") || g.contains("джаз") || g.contains("bebop") ||
+            g.contains("swing") || g.contains("bossa nova")
+        ) return JAZZ
+        if (g.contains("classical") || g.contains("opera") || g.contains("symphon") ||
+            g.contains("orchestra") || g.contains("классик") || g.contains("опера")
+        ) return CLASSICAL
+        if (g.contains("chanson") || g.contains("шансон") || g.contains("folk") ||
+            g.contains("country") || g.contains("bluegrass") ||
+            g.contains("фолк") || g.contains("кантри") || g.contains("эстрад")
+        ) return CHANSON_FOLK
+        if (g.contains("metal") || g.contains("метал") || g.contains("punk") ||
+            g.contains("панк") || g.contains("grunge") ||
+            g.contains("rock") || g.contains("рок")
+        ) return ROCK
+        if (g.contains("pop") || g.contains("поп") || g.contains("шлягер")) return POP
         if (g.contains("electronic") || g.contains("electronica") ||
             g.contains("house") || g.contains("techno") || g.contains("trance") ||
             g.contains("dubstep") || g.contains("ambient") || g.contains("synth") ||
             g.contains("electro") || g.contains("drum and bass") || g.contains("dnb") ||
-            g.contains("idm") || g.contains("электрон")
+            g.contains("idm") || g.contains("edm") || g.contains("club") ||
+            g.contains("disco") || g.contains("танцев") || g.contains("электрон")
         ) return ELECTRONIC
-        if (g.contains("classical") || g.contains("opera") || g.contains("symphon") ||
-            g.contains("orchestra") || g.contains("классик") || g.contains("опера")
-        ) return CLASSICAL
-        if (g.contains("chanson") || g.contains("шансон")) return CHANSON
-        if (g.contains("jazz") || g.contains("джаз")) return JAZZ
-        if (g.contains("reggae") || g.contains("ska") || g.contains("регги")) return REGGAE
-        if (g.contains("latin") || g.contains("salsa") || g.contains("reggaeton") ||
-            g.contains("bachata") || g.contains("mambo") || g.contains("латин")
-        ) return LATIN
-        if (g.contains("folk") || g.contains("country") || g.contains("bluegrass") ||
-            g.contains("фолк") || g.contains("кантри")
-        ) return FOLK
-        if (g.contains("blues") || g.contains("блюз")) return BLUES
-        if (g.contains("rock") || g.contains("grunge") || g.contains("alternative") ||
-            g.contains("рок")
-        ) return ROCK
-        if (g.contains("pop") || g.contains("поп") || g.contains("шлягер")) return POP
-        if (g.contains("soundtrack") || g.contains("score") ||
-            Regex("\\bost\\b").containsMatchIn(g) || g.contains("саундтрек") ||
-            g.contains("киномузык")
-        ) return SOUNDTRACK
         return OTHER
     }
 
     fun isReal(raw: String): Boolean {
         val n = normalize(raw)
-        return n.isNotBlank() && n != SOUNDTRACK && n != OTHER
+        return n.isNotBlank() && n != OTHER
     }
 
     fun firstReal(genres: Iterable<String>): String {

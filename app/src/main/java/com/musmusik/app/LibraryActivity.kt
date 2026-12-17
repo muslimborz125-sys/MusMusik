@@ -1444,6 +1444,7 @@ class LibraryActivity : AppCompatActivity() {
                     val year = if (meta != null && meta.year > 0) meta.year else int(iYear)
                     val language = meta?.language?.takeIf { it.isNotBlank() }
                         ?: LanguageDetector.detect(title, artist, album, "", genre)
+                            .ifBlank { LanguageDetector.UNKNOWN }
                     result.add(
                         Track(
                             uri = uri.toString(),

@@ -586,6 +586,7 @@ class SectionActivity : AppCompatActivity() {
                     ?.let { GenreNormalizer.label(it) } ?: ""
                 val language = meta?.language?.takeIf { it.isNotBlank() }
                     ?: LanguageDetector.detect(title, artist, album, "", genre)
+                        .ifBlank { LanguageDetector.UNKNOWN }
                 byUri[uriStr] = arrayOf(
                     title,
                     artist,

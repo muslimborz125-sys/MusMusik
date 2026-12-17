@@ -12,6 +12,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
+import kotlin.math.abs
 
 object NetworkUtils {
     fun isOnline(context: Context): Boolean {
@@ -29,29 +30,19 @@ object NetworkUtils {
  * iTunes, Deezer, AcoustID and cover downloads are not throttled.
  */
 object ApiThrottle {
-    private const val MIN_INTERVAL_MS = 150L
-    private var lastRequestAt = 0L
-
+    /** Global throttle is intentionally disabled for normal metadata requests. */
     @Synchronized
     fun awaitSlot() {
-        val now = System.currentTimeMillis()
-        val wait = lastRequestAt + MIN_INTERVAL_MS - now
-        if (wait > 0) {
-            try {
-                Thread.sleep(wait)
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
-        }
-        lastRequestAt = System.currentTimeMillis()
+        // Kept as a no-op hook for backwards compatibility.
     }
 }
 
 object HttpClient {
     private const val USER_AGENT = "MusMusik/1.0 (https://github.com/musmusik-app/musmusik)"
-    private const val CONNECT_TIMEOUT_MS = 3500
-    private const val READ_TIMEOUT_MS = 3500
+    private const val CONNECT_TIMEOUT_MS = 3000
+    private const val READ_TIMEOUT_MS = 3000
     private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
+    private const val SOFT_RETRY_DELAY_MS = 1200L
 
     fun getBytes(
         url: String,
@@ -59,48 +50,66 @@ object HttpClient {
         throttle: Boolean = false
     ): ByteArray? {
         if (throttle) ApiThrottle.awaitSlot()
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", accept)
-            }
-            val code = conn.responseCode
-            if (code in 200..299) {
-                return conn.inputStream.use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        total += n
-                        if (total > MAX_RESPONSE_BYTES) {
-                            throw IOException("Response too large for $url")
+        var attempt = 0
+        while (true) {
+            var conn: HttpURLConnection? = null
+            var retry = false
+            try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", accept)
+                }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    return conn.inputStream.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_RESPONSE_BYTES) {
+                                throw IOException("Response too large for $url")
+                            }
+                            out.write(buf, 0, n)
                         }
-                        out.write(buf, 0, n)
+                        out.toByteArray()
                     }
-                    out.toByteArray()
+                }
+                if (code == 400 || code == 404 || code == 410) return null
+                // Soft one-time retry for rate limits (429/503): pause 1.2s and try again.
+                if ((code == 429 || code == 503) && attempt == 0) {
+                    retry = true
+                } else if (code == 403 || code == 429 || code >= 500) {
+                    // Rate limits and transient server errors must not be cached as "not found".
+                    throw IOException("HTTP $code for $url")
+                } else {
+                    return null
+                }
+            } catch (e: IOException) {
+                throw e
+            } catch (e: Exception) {
+                throw IOException("Network error for $url: ${e.message}", e)
+            } finally {
+                try {
+                    conn?.disconnect()
+                } catch (e: Exception) {
                 }
             }
-            if (code == 400 || code == 404 || code == 410) return null
-            // Rate limits and transient server errors must not be cached as "not found".
-            if (code == 403 || code == 429 || code >= 500) {
-                throw IOException("HTTP $code for $url")
-            }
-            return null
-        } catch (e: IOException) {
-            throw e
-        } catch (e: Exception) {
-            throw IOException("Network error for $url: ${e.message}", e)
-        } finally {
-            try {
-                conn?.disconnect()
-            } catch (e: Exception) {
+            if (retry) {
+                attempt++
+                try {
+                    Thread.sleep(SOFT_RETRY_DELAY_MS)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("Interrupted while retrying $url", e)
+                }
+                continue
             }
         }
     }
@@ -109,6 +118,15 @@ object HttpClient {
         val bytes = getBytes(url, "application/json", throttle) ?: return null
         return try {
             JSONObject(String(bytes, Charsets.UTF_8))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun getJsonArray(url: String, throttle: Boolean = false): JSONArray? {
+        val bytes = getBytes(url, "application/json", throttle) ?: return null
+        return try {
+            JSONArray(String(bytes, Charsets.UTF_8))
         } catch (e: Exception) {
             null
         }
@@ -195,18 +213,7 @@ object ItunesApi {
         return list
     }
 
-    private fun fetchWithRetry(url: String): JSONObject? {
-        return try {
-            HttpClient.getJson(url)
-        } catch (e: IOException) {
-            try {
-                Thread.sleep(500)
-            } catch (ignored: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
-            HttpClient.getJson(url)
-        }
-    }
+    private fun fetchWithRetry(url: String): JSONObject? = HttpClient.getJson(url)
 
     private fun upgradeArtwork(url: String): String {
         if (url.isBlank()) return ""
@@ -319,18 +326,7 @@ object DeezerApi {
         }
     }
 
-    private fun fetchWithRetry(url: String): JSONObject? {
-        return try {
-            HttpClient.getJson(url)
-        } catch (e: IOException) {
-            try {
-                Thread.sleep(500)
-            } catch (ignored: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
-            HttpClient.getJson(url)
-        }
-    }
+    private fun fetchWithRetry(url: String): JSONObject? = HttpClient.getJson(url)
 
     private fun retryJson(url: String): JSONObject? = fetchWithRetry(url)
 
@@ -372,79 +368,128 @@ object DeezerApi {
  * metadata to detect the real song language from the actual lyrics words.
  */
 object LrclibApi {
-    private val cache = ConcurrentHashMap<String, String>()
+    data class LyricResult(
+        val lyrics: String,
+        val instrumental: Boolean = false
+    )
+
+    private val cache = ConcurrentHashMap<String, LyricResult>()
     private val miss = ConcurrentHashMap.newKeySet<String>()
     private val limiter = Semaphore(16, true)
 
-    private fun key(artist: String, title: String): String =
-        artist.trim().lowercase() + "|" + title.trim().lowercase()
+    private fun key(artist: String, title: String, durationSec: Int = 0): String =
+        artist.trim().lowercase() + "|" + title.trim().lowercase() + "|" + durationSec
 
-    fun getLyrics(
+    /**
+     * Strict LRCLIB lookup: the returned record must match the artist name and
+     * the file duration (±10 s). Instrumental tracks are reported explicitly.
+     */
+    fun lookup(
         artist: String,
         title: String,
         album: String = "",
         durationSec: Int = 0
-    ): String {
+    ): LyricResult? {
         val cleanArtist = FileNameParser.cleanForSearch(artist)
         val cleanTitle = FileNameParser.cleanForSearch(title)
-        if (cleanArtist.isBlank() || cleanTitle.isBlank()) return ""
-        val k = key(cleanArtist, cleanTitle)
+        if (cleanTitle.isBlank()) return null
+        val k = key(cleanArtist.ifBlank { "_" }, cleanTitle, durationSec.coerceAtLeast(0))
         cache[k]?.let { return it }
-        if (miss.contains(k)) return ""
-        LyricsStore.get(cleanArtist, cleanTitle)?.let {
-            cache[k] = it
-            return it
-        }
+        if (miss.contains(k)) return null
         limiter.acquire()
         try {
             cache[k]?.let { return it }
-            val base = "https://lrclib.net/api/get?artist_name=${encodeQuery(artist.trim())}" +
-                "&track_name=${encodeQuery(title.trim())}"
-            var root: JSONObject? = null
+            val base = "https://lrclib.net/api/get?track_name=${encodeQuery(title.trim())}" +
+                (if (artist.isBlank()) "" else "&artist_name=${encodeQuery(artist.trim())}") +
+                (if (album.isNotBlank()) "&album_name=${encodeQuery(album.trim())}" else "") +
+                (if (durationSec > 0) "&duration=$durationSec" else "")
             var networkFailed = false
+            var result: LyricResult? = null
             try {
-                root = fetchWithRetry(base)
-                if (root == null && (album.isNotBlank() || durationSec > 0)) {
-                    val extra = buildString {
-                        if (album.isNotBlank()) append("&album_name=${encodeQuery(album.trim())}")
-                        if (durationSec > 0) append("&duration=$durationSec")
+                val root = fetchJson(base)
+                if (root != null) {
+                    result = validateRecord(root, artist, title, durationSec)
+                }
+                if (result == null) {
+                    val search = "https://lrclib.net/api/search?track_name=${encodeQuery(cleanTitle)}" +
+                        (if (cleanArtist.isNotBlank()) "&artist_name=${encodeQuery(cleanArtist)}" else "")
+                    val arr = fetchArray(search)
+                    if (arr != null) {
+                        var best: LyricResult? = null
+                        var bestDiff = Double.MAX_VALUE
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val candidate = validateRecord(o, artist, title, durationSec) ?: continue
+                            val recDur = o.optDouble("duration", 0.0)
+                            val diff = if (durationSec > 0 && recDur > 0.0) {
+                                abs(recDur - durationSec)
+                            } else 0.0
+                            if (best == null || diff < bestDiff) {
+                                best = candidate
+                                bestDiff = diff
+                            }
+                        }
+                        if (best != null) result = best
                     }
-                    root = fetchWithRetry(base + extra)
                 }
             } catch (e: IOException) {
                 networkFailed = true
             }
-            if (root == null) {
-                if (!networkFailed) miss.add(k)
-                return ""
+            if (result != null) {
+                cache[k] = result
+                if (result.lyrics.isNotBlank() && cleanArtist.isNotBlank()) {
+                    LyricsStore.put(cleanArtist, cleanTitle, result.lyrics)
+                }
+                return result
             }
-            val plain = root.optString("plainLyrics").trim()
-            val synced = root.optString("syncedLyrics").trim()
-            val lyrics = if (plain.isNotBlank()) plain else synced
-            if (lyrics.isBlank()) {
-                miss.add(k)
-                return ""
-            }
-            cache[k] = lyrics
-            LyricsStore.put(cleanArtist, cleanTitle, lyrics)
-            return lyrics
+            if (!networkFailed) miss.add(k)
+            return null
         } finally {
             limiter.release()
         }
     }
 
-    private fun fetchWithRetry(url: String): JSONObject? {
-        return try {
-            HttpClient.getJson(url)
-        } catch (e: IOException) {
-            try {
-                Thread.sleep(300)
-            } catch (ignored: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
-            HttpClient.getJson(url)
+    private fun validateRecord(
+        o: JSONObject?,
+        queryArtist: String,
+        queryTitle: String,
+        durationSec: Int
+    ): LyricResult? {
+        if (o == null) return null
+        val artistName = o.optString("artistName").trim()
+        if (queryArtist.isBlank() || artistName.isBlank() ||
+            !TrackMatcher.artistMatches(queryArtist, artistName)
+        ) {
+            return null
         }
+        val trackName = o.optString("trackName").trim()
+        if (trackName.isNotBlank() && !TrackMatcher.titleMatches(queryTitle, trackName)) {
+            return null
+        }
+        if (durationSec > 0) {
+            val recDuration = o.optDouble("duration", 0.0)
+            if (recDuration <= 0.0) return null
+            if (abs(recDuration - durationSec) > 10.0) return null
+        }
+        val instrumental = o.optBoolean("instrumental", false)
+        val plain = o.optString("plainLyrics").trim()
+        val synced = o.optString("syncedLyrics").trim()
+        val lyrics = plain.ifBlank { synced }
+        if (!instrumental && lyrics.isBlank()) return null
+        return LyricResult(lyrics = lyrics, instrumental = instrumental)
     }
+
+    /** Backwards-compatible helper returning only plain/synced lyrics. */
+    fun getLyrics(
+        artist: String,
+        title: String,
+        album: String = "",
+        durationSec: Int = 0
+    ): String = lookup(artist, title, album, durationSec)?.lyrics.orEmpty()
+
+    private fun fetchJson(url: String): JSONObject? = HttpClient.getJson(url)
+
+    private fun fetchArray(url: String): JSONArray? = HttpClient.getJsonArray(url)
 }
 
 /**
@@ -486,16 +531,7 @@ object LastFmApi {
         return try {
             HttpClient.getJson(url)
         } catch (e: IOException) {
-            try {
-                Thread.sleep(300)
-            } catch (ignored: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
-            try {
-                HttpClient.getJson(url)
-            } catch (e2: IOException) {
-                null
-            }
+            null
         }
     }
 
@@ -635,7 +671,7 @@ object MusicBrainz {
         }
         val url = "https://musicbrainz.org/ws/2/recording/?query=${encodeQuery(query)}" +
             "&fmt=json&limit=5"
-        val root = HttpClient.getJson(url, throttle = true) ?: return emptyList()
+        val root = HttpClient.getJson(url) ?: return emptyList()
         val recordings = root.optJSONArray("recordings") ?: return emptyList()
         val out = ArrayList<Candidate>()
         for (i in 0 until recordings.length()) {
@@ -717,7 +753,7 @@ object MusicBrainz {
         if (recordingId.isBlank()) return null
         val url = "https://musicbrainz.org/ws/2/recording/$recordingId" +
             "?inc=releases+artist-credits+genres+tags&fmt=json"
-        val rec = HttpClient.getJson(url, throttle = true) ?: return null
+        val rec = HttpClient.getJson(url) ?: return null
         val title = rec.optString("title").trim()
         if (title.isBlank()) return null
         var artist = parseArtistCredit(rec)
@@ -771,7 +807,7 @@ object MusicBrainz {
         if (recordingId.isBlank()) return emptyList()
         val url = "https://musicbrainz.org/ws/2/recording/$recordingId?inc=genres+tags&fmt=json"
         val rec = try {
-            HttpClient.getJson(url, throttle = true)
+            HttpClient.getJson(url)
         } catch (e: Exception) {
             null
         } ?: return emptyList()
@@ -784,7 +820,7 @@ object MusicBrainz {
         val query = "artist:\"${escape(clean)}\""
         val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
         val root = try {
-            HttpClient.getJson(url, throttle = true)
+            HttpClient.getJson(url)
         } catch (e: Exception) {
             null
         } ?: return emptyList()
@@ -793,7 +829,7 @@ object MusicBrainz {
         if (artistId.isBlank()) return emptyList()
         val detailsUrl = "https://musicbrainz.org/ws/2/artist/$artistId?inc=genres+tags&fmt=json"
         val details = try {
-            HttpClient.getJson(detailsUrl, throttle = true)
+            HttpClient.getJson(detailsUrl)
         } catch (e: Exception) {
             null
         } ?: return emptyList()
@@ -804,7 +840,7 @@ object MusicBrainz {
         if (releaseId.isBlank()) return ""
         val url = "https://musicbrainz.org/ws/2/release/$releaseId?inc=release-groups&fmt=json"
         val root = try {
-            HttpClient.getJson(url, throttle = true)
+            HttpClient.getJson(url)
         } catch (e: Exception) {
             null
         } ?: return ""
@@ -847,7 +883,7 @@ object MusicBrainz {
             }
             val url = "https://musicbrainz.org/ws/2/release/$releaseId" +
                 "?inc=genres+tags+release-groups+artist-credits&fmt=json"
-            val root = HttpClient.getJson(url, throttle = true)
+            val root = HttpClient.getJson(url)
             if (root != null) {
                 var genre = pickGenre(root)
                 val rg = root.optJSONObject("release-group")
@@ -891,7 +927,7 @@ object MusicBrainz {
         if (candidate.genre.isBlank() && candidate.releaseGroupId.isNotBlank()) {
             val url = "https://musicbrainz.org/ws/2/release-group/${candidate.releaseGroupId}" +
                 "?inc=genres+tags&fmt=json"
-            val rg = HttpClient.getJson(url, throttle = true)
+            val rg = HttpClient.getJson(url)
             if (rg != null) {
                 val genre = pickGenre(rg)
                 val originalYear = parseYearStrict(rg.optString("first-release-date"))
@@ -958,7 +994,7 @@ object MusicBrainz {
         if (artistCountryMiss.contains(key)) return ""
         val query = "artist:\"${escape(clean)}\""
         val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
-        val root = HttpClient.getJson(url, throttle = true)
+        val root = HttpClient.getJson(url)
         if (root == null) {
             artistCountryMiss.add(key)
             return ""

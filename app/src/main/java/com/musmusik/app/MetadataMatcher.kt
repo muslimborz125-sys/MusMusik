@@ -19,9 +19,12 @@ object TrackMatcher {
     private const val MIN_SIMILARITY = 0.75
 
     private val compilationRegex = Regex(
-        "(?:\\bhits\\b|\\bbest\\s+of\\b|\\bcollection\\b|\\bcompilation\\b|" +
+        "(?i)(?:\\bhits\\b|\\bbest\\s+of\\b|\\bbest\\b|\\bgreatest\\b|" +
+            "\\bcollection\\b|\\bcompilation\\b|\\bplaylist\\b|" +
             "\\bvarious\\s+artists\\b|\\bsoundtrack\\b|саундтрек|музыка\\s+из|" +
-            "сборник|\\btop\\s*100\\b|\\bremaster(?:ed)?\\b|\\bost\\b)"
+            "сборник|\\btop\\s*\\d+\\b|\\bremaster(?:ed)?\\b|\\bost\\b|" +
+            "\\bcovers?\\b|\\btribute\\b|" +
+            "(?:^|\\s)(?:40|50|100)(?:$|\\s))"
     )
     private val bagOfWordsStopWords = setOf(
         "the", "a", "an", "and", "of", "feat", "ft", "with", "группа", "group"
@@ -185,6 +188,10 @@ object TrackMatcher {
         val normalTitle = titleMatches(queryTitle, candidate.title)
         val normalArtist = queryArtist.isBlank() || artistMatches(queryArtist, candidate.artist)
         if (normalTitle && normalArtist) return true
+        // Hard anti-spoof: when the file already has a valid artist, a candidate
+        // by another main artist must never be accepted through the combined
+        // phrase fallback ("Кристина Орбакайте" -> "Xcho", etc.).
+        if (queryArtist.isNotBlank()) return false
         return combinedPhraseMatch(queryTitle, queryArtist, candidate)
     }
 

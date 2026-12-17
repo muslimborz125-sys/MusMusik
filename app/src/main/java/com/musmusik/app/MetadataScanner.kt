@@ -198,9 +198,9 @@ object MetadataScanner {
         val current: String
     )
 
-    /** 10 local tag readers + 9 parallel network workers. */
+    /** 10 local tag readers + 15 parallel network workers. */
     private const val LOCAL_WORKERS = 10
-    private const val NETWORK_WORKERS = 24
+    private const val NETWORK_WORKERS = 15
 
     private val listeners = CopyOnWriteArrayList<(Progress) -> Unit>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -314,25 +314,51 @@ object MetadataScanner {
                             val label = track.localMeta?.title?.ifBlank { track.tagTitle }
                                 ?: track.tagTitle.ifBlank { track.displayName }
                             try {
-                                val meta = MetadataRecognizer.recognize(ctx, track, apiKey)
-                                if (meta != null) {
-                                    if (MetadataStore.isManuallyEdited(track.uri)) {
-                                        // Never overwrite manual edits.
+                                val manual = if (force) {
+                                    MetadataStore.get(track.uri)?.takeIf { it.isManuallyEdited }
+                                } else null
+                                if (manual != null) {
+                                    // Full rescan of a hand-edited track: keep every
+                                    // filled user field, only fill empty ones.
+                                    val needsFill = manual.album.isBlank() || manual.year <= 0 ||
+                                        manual.genre.isBlank() || manual.language.isBlank()
+                                    val merged = if (needsFill) {
+                                        val fetched = MetadataRecognizer.recognizeForManualFill(
+                                            ctx, track, apiKey, manual
+                                        )
+                                        mergeManualFill(manual, fetched)
                                     } else {
-                                        val fixed = if (meta.coverPath.isBlank()) {
-                                            val old = MetadataStore.get(track.uri)
-                                            if (old != null && old.coverPath.isNotBlank() &&
-                                                java.io.File(old.coverPath).exists()
-                                            ) {
-                                                meta.copy(coverPath = old.coverPath)
-                                            } else meta
-                                        } else meta
-                                        MetadataStore.put(track.uri, fixed, save = false)
-                                        TagWriter.write(ctx, track.uri, fixed)
+                                        manual.copy(verified = true)
+                                    }
+                                    if (merged != manual || !manual.verified) {
+                                        MetadataStore.put(track.uri, merged, save = false)
+                                        TagWriter.write(ctx, track.uri, merged)
                                         PlayerEngine.onMetadataUpdated(track.uri)
                                     }
-                                } else if (!MetadataStore.isScanned(track.uri)) {
-                                    MetadataStore.markNotFound(track.uri, save = false)
+                                } else {
+                                    val meta = MetadataRecognizer.recognize(ctx, track, apiKey)
+                                    if (meta != null) {
+                                        val old = MetadataStore.get(track.uri)
+                                        val fixed = if (meta.coverPath.isBlank() &&
+                                            old != null && old.coverPath.isNotBlank() &&
+                                            java.io.File(old.coverPath).exists()
+                                        ) {
+                                            meta.copy(coverPath = old.coverPath)
+                                        } else meta
+                                        val stored = fixed.copy(verified = true)
+                                        MetadataStore.put(track.uri, stored, save = false)
+                                        TagWriter.write(ctx, track.uri, stored)
+                                        PlayerEngine.onMetadataUpdated(track.uri)
+                                    } else {
+                                        val old = MetadataStore.get(track.uri)
+                                        if (old == null) {
+                                            MetadataStore.markNotFound(track.uri, save = false)
+                                        } else if (!old.verified) {
+                                            MetadataStore.put(
+                                                track.uri, old.copy(verified = true), save = false
+                                            )
+                                        }
+                                    }
                                 }
                             } catch (e: CancellationException) {
                                 throw e
@@ -383,35 +409,44 @@ object MetadataScanner {
                         if (i >= tracks.size) break
                         val track = tracks[i]
                         val uri = track.uri
-                        if (MetadataStore.isManuallyEdited(uri)) {
+                        val existing = MetadataStore.get(uri)
+                        if (!force && existing != null) {
+                            // Startup auto-scan: ONLY files that are not in MetadataStore
+                            // yet. Every stored entry (including not-found/manual/covers)
+                            // is final and is never re-scanned on app launch.
                             done.incrementAndGet()
-                        } else if (!ignoreCache && !force &&
-                            MetadataStore.hasCompleteNativeData(uri, track.path)
-                        ) {
-                            done.incrementAndGet()
-                        } else {
-                            val local = LocalTags.read(ctx, uri, track.path)
-                            var needsNetwork = true
-                            if (local != null) {
-                                track.localMeta = local
-                                if (!ignoreCache && !force && LocalTags.isComplete(local, track.path)) {
-                                    MetadataStore.put(uri, local, save = false)
-                                    needsNetwork = false
-                                    try {
-                                        TagWriter.write(ctx, uri, local)
-                                    } catch (e: Exception) {
-                                    }
-                                }
-                            }
-                            if (needsNetwork && !ignoreCache && !force) {
-                                // Only skip the network when the stored card is truly complete:
-                                // title, artist, valid album, cover, year and genre.
-                                if (MetadataStore.isMetadataComplete(uri, track.path)) {
-                                    needsNetwork = false
-                                }
-                            }
-                            if (needsNetwork) pending.add(track) else done.incrementAndGet()
+                            report(track.displayName, false)
+                            continue
                         }
+                        if (existing?.isManuallyEdited == true) {
+                            if (!force) {
+                                done.incrementAndGet()
+                            } else {
+                                // Full rescan: enqueue manual track for empty-field fill.
+                                track.localMeta = existing
+                                pending.add(track)
+                            }
+                            report(track.displayName, false)
+                            continue
+                        }
+                        val local = LocalTags.read(ctx, uri, track.path)
+                        if (local != null) track.localMeta = local
+                        var needsNetwork = true
+                        if (!ignoreCache && !force && local != null &&
+                            LocalTags.isComplete(local, track.path) &&
+                            LanguageDetector.titleLanguageLocked(
+                                local.title, local.artist, local.album
+                            )
+                        ) {
+                            val verified = local.copy(verified = true)
+                            MetadataStore.put(uri, verified, save = false)
+                            needsNetwork = false
+                            try {
+                                TagWriter.write(ctx, uri, verified)
+                            } catch (e: Exception) {
+                            }
+                        }
+                        if (needsNetwork) pending.add(track) else done.incrementAndGet()
                         report(track.displayName, false)
                         if (done.get() % 20 == 0) MetadataStore.flush()
                     }
@@ -420,6 +455,18 @@ object MetadataScanner {
         }
         MetadataStore.flush()
         return pending
+    }
+
+    private fun mergeManualFill(manual: TrackMeta, fetched: TrackMeta?): TrackMeta {
+        if (fetched == null) return manual.copy(verified = true)
+        return manual.copy(
+            album = manual.album.ifBlank { fetched.album },
+            year = if (manual.year > 0) manual.year else fetched.year,
+            genre = manual.genre.ifBlank { fetched.genre },
+            language = manual.language.ifBlank { fetched.language },
+            coverPath = manual.coverPath.ifBlank { fetched.coverPath },
+            verified = true
+        )
     }
 
     private fun publish(progress: Progress) {
