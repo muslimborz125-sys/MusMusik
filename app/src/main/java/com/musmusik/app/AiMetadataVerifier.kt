@@ -20,8 +20,8 @@ import java.net.URL
  */
 object AiMetadataVerifier {
 
-    private const val ENDPOINT = "https://text.pollinations.ai/openai"
-    private const val MODEL = "openai"
+    private const val ENDPOINT = "https://api.mistral.ai/v1/chat/completions"
+    private const val MODEL = "mistral-small-latest"
     private const val BATCH_TIMEOUT_MS = 25_000L
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     private const val BATCH_SIZE = 20
@@ -133,7 +133,7 @@ object AiMetadataVerifier {
         return """
             Ты — контролёр музыкальных метаданных. Тебе дают исходное имя файла и то,
             что нашёл обычный поиск (iTunes/Deezer/LRCLIB): artist, title, album, year,
-            genre, language. Проверь и исправь найденное.
+            genre, language. Проанализируй исходное имя файла и все поля трека и САМ точно определи настоящие метаданные с нуля, не опираясь слепо на ошибки первичного поиска.
 
             Правила:
             1. Исправляй подмены исполнителя/названия: обычный поиск мог найти
@@ -187,7 +187,7 @@ object AiMetadataVerifier {
             put("temperature", 0.1)
         }.toString().toByteArray(Charsets.UTF_8)
 
-        val endpoints = listOf("https://text.pollinations.ai/openai", "https://gen.pollinations.ai/v1/chat/completions")
+        val endpoints = listOf("https://api.mistral.ai/v1/chat/completions")
         for (ep in endpoints) {
             val res = postChatToUrl(ep, tracks)
             if (!res.isNullOrBlank()) return res
@@ -221,6 +221,7 @@ object AiMetadataVerifier {
                 instanceFollowRedirects = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("Authorization", "Bearer mstrl_3NiYMSoqryZJq0TTH3DrqFX9C7ouCjHB_169PGc")
                 setRequestProperty("User-Agent", "MusMusik/1.0")
                 // No Authorization header: the endpoint is free and keyless.
             }
