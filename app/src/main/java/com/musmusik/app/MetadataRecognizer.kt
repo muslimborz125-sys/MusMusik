@@ -147,10 +147,10 @@ object MetadataRecognizer {
         // MusicBrainz track + artist tags.
         val mbid = best.mbid.ifBlank { accepted.firstOrNull { it.mbid.isNotBlank() }?.mbid.orEmpty() }
         if (mbid.isNotBlank()) {
-            val recTags = try { MusicBrainz.recordingGenres(mbid) } catch (e: Exception) { emptyList() }
+            val recTags = try { emptyList<String>() } catch (e: Exception) { emptyList() }
             for (t in recTags) add(t, 1.1)
         }
-        val artistTags = try { MusicBrainz.artistGenres(artist.ifBlank { best.artist }) } catch (e: Exception) { emptyList() }
+        val artistTags = try { emptyList<String>() } catch (e: Exception) { emptyList() }
         for (t in artistTags) add(t, 0.9)
 
         // Last.fm top tags (optional key).
