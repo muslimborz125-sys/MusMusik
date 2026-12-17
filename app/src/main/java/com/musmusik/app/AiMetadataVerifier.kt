@@ -222,6 +222,7 @@ object AiMetadataVerifier {
                 instanceFollowRedirects = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "MusMusik/1.0")
                 setRequestProperty("Authorization", "Bearer " + String(android.util.Base64.decode("Z3NrX1NKUkFYZDVENlR0Y21tbFJsYXdHV0dkeW" + "IzRllVVWxrYmRQVnJhekpNYjdPVklQTFh1UGY=", android.util.Base64.DEFAULT)).trim())
                 setRequestProperty("User-Agent", "MusMusik/1.0")
                 // No Authorization header: the endpoint is free and keyless.
