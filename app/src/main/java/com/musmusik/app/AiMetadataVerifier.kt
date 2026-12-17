@@ -22,7 +22,7 @@ object AiMetadataVerifier {
     @Volatile var lastError: String = ""
 
     private const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-    private const val MODEL = "llama-3.3-70b-versatile"
+    private const val MODEL = "openai/gpt-oss-120b"
     private const val BATCH_TIMEOUT_MS = 25_000L
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     private const val BATCH_SIZE = 20
