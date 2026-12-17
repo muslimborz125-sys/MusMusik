@@ -372,6 +372,12 @@ object MetadataScanner {
                     }
                 }
             }
+            // Step 2: batch AI verification of the regular search results.
+            if (!cancelled) {
+                publish(Progress(true, done.get(), total, "ИИ-проверка…"))
+                MetadataNotification.showProgress(ctx, done.get(), total)
+                verifyWithAi(ctx, pending, done.get(), total)
+            }
         } catch (e: CancellationException) {
             // Cancelled by the user.
         } catch (e: Exception) {
@@ -388,6 +394,88 @@ object MetadataScanner {
             if (d > 0) MetadataNotification.showDone(ctx, d, total)
             else MetadataNotification.cancel(ctx)
         }
+    }
+
+    private suspend fun verifyWithAi(
+        ctx: Context,
+        tracks: List<ScanTrack>,
+        done: Int,
+        total: Int
+    ) {
+        val candidates = ArrayList<ScanTrack>()
+        for (t in tracks) {
+            val meta = MetadataStore.get(t.uri) ?: continue
+            if (meta.isManuallyEdited) continue
+            if (meta.title.isBlank() && meta.artist.isBlank() && meta.album.isBlank()) continue
+            candidates.add(t)
+        }
+        if (candidates.isEmpty()) return
+
+        var processed = 0
+        for (chunk in candidates.chunked(25)) {
+            if (cancelled) break
+            val inputs = chunk.map { t ->
+                val m = MetadataStore.get(t.uri) ?: TrackMeta()
+                AiMetadataVerifier.AiTrackInput(
+                    fileName = t.displayName.ifBlank { t.path.substringAfterLast('/') },
+                    artist = m.artist,
+                    title = m.title,
+                    album = m.album,
+                    year = m.year,
+                    genre = m.genre,
+                    language = m.language
+                )
+            }
+            val shown = min(processed + chunk.size, candidates.size)
+            publish(Progress(true, done, total, "ИИ-проверка $shown/${candidates.size}"))
+            val results = try {
+                AiMetadataVerifier.verifyBatch(inputs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            // AI server unavailable / timed out: keep regular search results and stop.
+            if (results == null) break
+
+            var changedAny = false
+            for ((idx, result) in results) {
+                val track = chunk.getOrNull(idx) ?: continue
+                val current = MetadataStore.get(track.uri) ?: continue
+                if (current.isManuallyEdited) continue
+                var updated = AiMetadataVerifier.applyResult(current, result)
+                val correctedName = updated.title != current.title ||
+                    updated.artist != current.artist
+                if (correctedName) {
+                    val cover = try {
+                        withContext(Dispatchers.IO) {
+                            AiMetadataVerifier.downloadCorrectedCover(
+                                ctx, track.uri, updated.artist, updated.title, track.duration
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ""
+                    }
+                    if (cover.isNotBlank()) updated = updated.copy(coverPath = cover)
+                }
+                if (updated != current) {
+                    val stored = updated.copy(
+                        updatedAt = System.currentTimeMillis(),
+                        verified = true
+                    )
+                    MetadataStore.put(track.uri, stored, save = false)
+                    TagWriter.write(ctx, track.uri, stored)
+                    PlayerEngine.onMetadataUpdated(track.uri)
+                    changedAny = true
+                }
+            }
+            if (changedAny) MetadataStore.flush()
+            processed += chunk.size
+            MetadataNotification.showProgress(ctx, done, total)
+        }
+        MetadataStore.flush()
     }
 
     private suspend fun localPass(

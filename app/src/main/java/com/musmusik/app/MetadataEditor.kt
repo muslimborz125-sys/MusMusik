@@ -244,6 +244,98 @@ class MetadataEditor(
         coverRow.addView(findBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
         root.addView(coverRow)
 
+        val aiBtn = Button(activity)
+        aiBtn.text = "✨ Проверить через ИИ"
+        aiBtn.isAllCaps = false
+        aiBtn.setOnClickListener {
+                val t = titleField.text.toString().trim()
+                val a = artistField.text.toString().trim()
+                val al = albumField.text.toString().trim()
+                val y = Regex("\\d{4}").find(yearField.text.toString())?.value?.toIntOrNull() ?: 0
+                val g = genreField.text.toString().trim()
+                val l = languageField.text.toString().trim()
+                aiBtn.isEnabled = false
+                aiBtn.text = "Проверка ИИ…"
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        try {
+                            AiMetadataVerifier.verifySingle(
+                                AiMetadataVerifier.AiTrackInput(
+                                    fileName = AiMetadataVerifier.displayName(activity, uri),
+                                    artist = a,
+                                    title = t,
+                                    album = al,
+                                    year = y,
+                                    genre = g,
+                                    language = l
+                                )
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    if (result == null) {
+                        Toast.makeText(
+                            activity, "ИИ временно недоступен, попробуйте позже",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        val newTitle = result.title.ifBlank { t }
+                        val newArtist = result.artist.ifBlank { a }
+                        val newAlbum = result.album.ifBlank { al }
+                        val newYear = if (result.year > 0) result.year else y
+                        val newGenre = result.genre.ifBlank { g }
+                        val newLanguage = result.language.ifBlank { l }
+                        titleField.setText(newTitle)
+                        artistField.setText(newArtist)
+                        albumField.setText(newAlbum)
+                        if (newYear > 0) yearField.setText(newYear.toString())
+                        if (newGenre.isNotBlank()) genreField.setText(newGenre)
+                        if (newLanguage.isNotBlank()) languageField.setText(newLanguage)
+
+                        val bytes = withContext(Dispatchers.IO) {
+                            try {
+                                if (newTitle.isNotBlank() || newArtist.isNotBlank()) {
+                                    CoverFinder.findBytes(newTitle, newArtist, durationMs)
+                                } else null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }
+                        val bitmap = bytes?.let {
+                            try {
+                                BitmapFactory.decodeByteArray(it, 0, it.size)
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }
+                        if (bytes != null && bitmap != null) {
+                            pendingCover = bytes
+                            preview?.setImageBitmap(bitmap)
+                            Toast.makeText(
+                                activity, "ИИ проверил данные и обновил обложку",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            Toast.makeText(
+                                activity, "Данные проверены через ИИ",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    aiBtn.isEnabled = true
+                    aiBtn.text = "✨ Проверить через ИИ"
+                }
+        }
+        root.addView(aiBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
         val scroll = ScrollView(activity).apply { addView(root) }
 
         val builder = AlertDialog.Builder(activity)
