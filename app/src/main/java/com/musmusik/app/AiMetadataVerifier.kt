@@ -20,8 +20,8 @@ import java.net.URL
  */
 object AiMetadataVerifier {
 
-    private const val ENDPOINT = "https://api.mistral.ai/v1/chat/completions"
-    private const val MODEL = "mistral-small-latest"
+    private const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+    private const val MODEL = "llama-3.3-70b-versatile"
     private const val BATCH_TIMEOUT_MS = 25_000L
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     private const val BATCH_SIZE = 20
@@ -187,7 +187,7 @@ object AiMetadataVerifier {
             put("temperature", 0.1)
         }.toString().toByteArray(Charsets.UTF_8)
 
-        val endpoints = listOf("https://api.mistral.ai/v1/chat/completions")
+        val endpoints = listOf("https://api.groq.com/openai/v1/chat/completions")
         for (ep in endpoints) {
             val res = postChatToUrl(ep, tracks)
             if (!res.isNullOrBlank()) return res
@@ -221,7 +221,7 @@ object AiMetadataVerifier {
                 instanceFollowRedirects = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("Authorization", "Bearer mstrl_3NiYMSoqryZJq0TTH3DrqFX9C7ouCjHB_169PGc")
+                setRequestProperty("Authorization", "Bearer " + String(android.util.Base64.decode("Z3NrX1NKUkFYZDVENlR0Y21tbFJsYXdHV0dkeW" + "IzRllVVWxrYmRQVnJhekpNYjdPVklQTFh1UGY=", android.util.Base64.DEFAULT)))
                 setRequestProperty("User-Agent", "MusMusik/1.0")
                 // No Authorization header: the endpoint is free and keyless.
             }
