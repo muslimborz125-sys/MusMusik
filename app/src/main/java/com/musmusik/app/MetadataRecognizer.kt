@@ -73,7 +73,7 @@ object MetadataRecognizer {
     ): String {
         // 1) Lyrics from LRCLIB (cached locally) - highest confidence.
         val lyrics = try {
-            LrclibApi.getLyrics(artist, title, album, (track.duration / 1000L).toInt())
+            LrclibApi.getLyrics(artist, title, album, 0)
         } catch (e: Exception) {
             ""
         }
@@ -507,7 +507,7 @@ object MetadataRecognizer {
             AudioFingerprint.generate(context, track.uri, track.duration)
         } ?: return null
         val durationSec = fp.durationSec.takeIf { it > 0 }
-            ?: (track.duration / 1000L).toInt()
+            ?: 0
         if (durationSec <= 0 || fp.fingerprint.isBlank()) return null
 
         val matches = withContext(Dispatchers.IO) {
