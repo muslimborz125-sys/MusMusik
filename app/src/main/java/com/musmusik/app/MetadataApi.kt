@@ -374,7 +374,7 @@ object DeezerApi {
 object LrclibApi {
     private val cache = ConcurrentHashMap<String, String>()
     private val miss = ConcurrentHashMap.newKeySet<String>()
-    private val limiter = Semaphore(6, true)
+    private val limiter = Semaphore(14, true)
 
     private fun key(artist: String, title: String): String =
         artist.trim().lowercase() + "|" + title.trim().lowercase()
@@ -418,6 +418,14 @@ object LrclibApi {
                 if (!networkFailed) miss.add(k)
                 return ""
             }
+            val respDur = root.optDouble("duration", 0.0).toInt()
+            if (durationSec > 0 && respDur > 0 && kotlin.math.abs(respDur - durationSec) > 10) { miss.add(k); return "" }
+            val respArtist = root.optString("artistName").trim()
+            if (respArtist.isNotBlank() && cleanArtist.isNotBlank()) {
+                val a1 = FileNameParser.cleanForSearch(respArtist).lowercase(); val a2 = cleanArtist.lowercase()
+                if (a1.isNotBlank() && a2.isNotBlank() && !a1.contains(a2) && !a2.contains(a1)) { miss.add(k); return "" }
+            }
+            if (root.optBoolean("instrumental", false)) { cache[k] = "__INSTRUMENTAL__"; return "__INSTRUMENTAL__" }
             val plain = root.optString("plainLyrics").trim()
             val synced = root.optString("syncedLyrics").trim()
             val lyrics = if (plain.isNotBlank()) plain else synced

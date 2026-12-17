@@ -69,25 +69,21 @@ object MetadataRecognizer {
         country: String,
         genre: String,
         artistOrigin: String,
-        releaseId: String = ""
+        releaseId: String = "",
+        durationSec: Int = 0
     ): String {
         // 1) Lyrics from LRCLIB (cached locally) - highest confidence.
         val lyrics = try {
-            LrclibApi.getLyrics(artist, title)
+            LrclibApi.getLyrics(artist, title, album, durationSec)
         } catch (e: Exception) {
             ""
         }
+        if (lyrics == "__INSTRUMENTAL__") return "Инструментал"
         val fromLyrics = LanguageDetector.detectFromLyrics(cleanLyricsForDetection(lyrics))
         if (fromLyrics.isNotBlank()) return fromLyrics
 
         // 2) MusicBrainz release text-representation language.
-        val mbLang = try {
-            MusicBrainz.releaseLanguage(releaseId)
-        } catch (e: Exception) {
-            ""
-        }
-        if (mbLang.isNotBlank()) return mbLang
-
+        
         // 3) Heuristics (rare-script >=30% is handled inside detector) on title/artist/album.
         return LanguageDetector.detect(title, artist, album, country, genre, artistOrigin)
     }
@@ -368,7 +364,7 @@ object MetadataRecognizer {
             )
             // Result by filename is incomplete (e.g. no album/year/genre/cover):
             // still run the acoustic fingerprint chain.
-            if (!fingerprintAttempted && !isRecognizedComplete(built, track.path)) {
+            if (false && !fingerprintAttempted && !isRecognizedComplete(built, track.path)) {
                 fingerprintAttempted = true
                 val fingerprinted = tryAcousticRecognition(
                     context, track, apiKey, tagTitle, tagArtist, parsedTitle, parsedArtist,
@@ -438,7 +434,8 @@ object MetadataRecognizer {
                         country = candidate.country,
                         genre = genreOut,
                         artistOrigin = "",
-                        releaseId = candidate.releaseId
+                        releaseId = candidate.releaseId,
+                        durationSec = (track.duration / 1000L).toInt()
                     )
                     if (coverOut.isNotBlank() || albumOut != tagAlbum ||
                         yearOut > 0 || genreOut != normalizedNativeGenre
