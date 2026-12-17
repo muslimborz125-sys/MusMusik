@@ -187,9 +187,7 @@ object AiMetadataVerifier {
             put("temperature", 0.1)
         }.toString().toByteArray(Charsets.UTF_8)
 
-        var conn: HttpURLConnection? = null
-        try {
-            val endpoints = listOf("https://text.pollinations.ai/openai", "https://gen.pollinations.ai/v1/chat/completions")
+        val endpoints = listOf("https://text.pollinations.ai/openai", "https://gen.pollinations.ai/v1/chat/completions")
         for (ep in endpoints) {
             val res = postChatToUrl(ep, tracks)
             if (!res.isNullOrBlank()) return res
