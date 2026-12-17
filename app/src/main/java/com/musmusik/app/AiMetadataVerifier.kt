@@ -25,7 +25,7 @@ object AiMetadataVerifier {
     private const val MODEL = "openai/gpt-oss-120b"
     private const val BATCH_TIMEOUT_MS = 25_000L
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-    private const val BATCH_SIZE = 20
+    private const val BATCH_SIZE = 25
 
     data class AiTrackInput(
         val fileName: String,
@@ -137,9 +137,7 @@ object AiMetadataVerifier {
             genre, language. Проанализируй исходное имя файла и все поля трека и САМ точно определи настоящие метаданные с нуля, не опираясь слепо на ошибки первичного поиска.
 
             Правила:
-            1. Исправляй подмены исполнителя/названия: обычный поиск мог найти
-               одноимённый трек другого исполнителя. Верни настоящего исполнителя и
-               настоящее название песни.
+            1. КРИТИЧЕСКИ ВАЖНО: если исполнитель уже указан в artist или в имени файла (например, «Комбинация — American boy», «Кристина Орбакайте — Мой мир»), НИКОГДА не заменяй его на другого зарубежного или современного артиста с похожим названием песни! Определяй альбом, оригинальный год первого выхода (например, 1991 для Комбинации — Московская прописка, 1979 для KISS, 2007 для Rihanna — Umbrella) и язык именно для УКАЗАННОГО исполнителя.
             2. Год (year) — год ПЕРВОГО оригинального релиза, а не переиздания,
                ремастера или сборника. Если год уже верный — оставь его.
             3. Жанр (genre) — СТРОГО одно значение из списка: $genres.
@@ -326,24 +324,33 @@ object AiMetadataVerifier {
         var offset = 0
         val merged = LinkedHashMap<Int, AiTrackResult>()
         while (offset < tracks.size) {
+            if (offset > 0) kotlinx.coroutines.delay(2200L)
             val chunk = tracks.subList(offset, minOf(offset + BATCH_SIZE, tracks.size))
-            val chunkResult = withTimeoutOrNull(BATCH_TIMEOUT_MS) {
-                withContext(Dispatchers.IO) {
-                    try {
-                        val content = postChat(chunk) ?: return@withContext null
-                        parseContent(content, chunk.size)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        null
+            var chunkResult: Map<Int, AiTrackResult>? = null
+            for (attempt in 0..1) {
+                if (attempt > 0) kotlinx.coroutines.delay(6500L)
+                chunkResult = withTimeoutOrNull(BATCH_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) {
+                        try {
+                            val content = postChat(chunk) ?: return@withContext null
+                            parseContent(content, chunk.size)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
                     }
                 }
-            } ?: return null
-            for ((idx, result) in chunkResult) {
-                merged[offset + idx] = result
+                if (chunkResult != null) break
+            }
+            if (chunkResult != null) {
+                for ((idx, result) in chunkResult) {
+                    merged[offset + idx] = result
+                }
             }
             offset += chunk.size
         }
+        if (merged.isEmpty()) return null
         return merged
     }
 
