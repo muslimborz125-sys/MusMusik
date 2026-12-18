@@ -518,7 +518,8 @@ class LibraryActivity : AppCompatActivity() {
     private fun onMetadataProgress(p: MetadataScanner.Progress) {
         if (p.running && p.total > 0) {
             metadataProgress.visibility = View.VISIBLE
-            metadataProgress.text = "Распознано ${p.done} из ${p.total} треков…"
+            val current = if (p.current.isNotBlank()) " • ${p.current}" else ""
+            metadataProgress.text = "Распознано ${p.done} из ${p.total} треков…$current"
         } else {
             metadataProgress.visibility = View.GONE
         }

@@ -154,7 +154,10 @@ object TrackMatcher {
     }
 
     fun durationMatches(fileDurationMs: Long, candidateDurationMs: Long): Boolean {
-        if (fileDurationMs <= 0L || candidateDurationMs <= 0L) return false
+        if (candidateDurationMs <= 0L) return false
+        // Unknown local duration (MediaStore did not provide it) should not
+        // discard an otherwise exact title+artist match.
+        if (fileDurationMs <= 0L) return true
         return abs(fileDurationMs - candidateDurationMs) <= MAX_DURATION_DIFF_MS
     }
 

@@ -163,14 +163,18 @@ object MetadataRecognizer {
             }
         }
 
-        // MusicBrainz track + artist tags.
+        // MusicBrainz track tags as an additional vote when catalogs gave no real genre.
         val mbid = best.mbid.ifBlank { accepted.firstOrNull { it.mbid.isNotBlank() }?.mbid.orEmpty() }
-        if (mbid.isNotBlank()) {
-            val recTags = try { emptyList<String>() } catch (e: Exception) { emptyList() }
+        if (mbid.isNotBlank() && votes.keys.none { GenreNormalizer.isReal(it) }) {
+            val recTags = try {
+                MusicBrainz.recordingGenres(mbid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
             for (t in recTags) add(t, 1.1)
         }
-        val artistTags = try { emptyList<String>() } catch (e: Exception) { emptyList() }
-        for (t in artistTags) add(t, 0.9)
 
         // Last.fm top tags (optional key).
         val apiKey = lastFmApiKey(context)
@@ -225,6 +229,61 @@ object MetadataRecognizer {
     suspend fun recognize(context: Context, track: ScanTrack, apiKey: String): TrackMeta? {
         if (MetadataStore.isManuallyEdited(track.uri)) return MetadataStore.get(track.uri)
         return recognizeInternal(context, track, apiKey)
+    }
+
+    /**
+     * Real catalog candidates for the grounded AI verifier. Uses the same
+     * cached iTunes/Deezer search as the regular pass, so usually no extra
+     * network requests are needed.
+     */
+    suspend fun collectCandidatesForAi(
+        context: Context,
+        track: ScanTrack,
+        meta: TrackMeta
+    ): List<AiMetadataVerifier.AiCandidate> {
+        val parsed = FileNameParser.parse(track.displayName, track.path)
+        val title = meta.title.ifBlank { track.localMeta?.title.orEmpty() }
+            .ifBlank { track.tagTitle }.ifBlank { parsed.first }
+        val artist = meta.artist.ifBlank { track.localMeta?.artist.orEmpty() }
+            .ifBlank { track.tagArtist }.ifBlank { parsed.second }
+        val cleanTitle = FileNameParser.cleanForSearch(title, track.path)
+        if (cleanTitle.isBlank()) return emptyList()
+        val query = buildQuery(title, artist, track.path).ifBlank { cleanTitle }
+        val raw = try {
+            searchRawWithLimit(query, 10)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (raw.isEmpty()) return emptyList()
+        val enriched = try {
+            enrichDeezerAll(raw, 3)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            raw
+        }
+        return enriched
+            .distinctBy {
+                "${it.source}|${it.artist.lowercase()}|${it.title.lowercase()}|${it.album.lowercase()}"
+            }
+            .sortedByDescending { c ->
+                TrackMatcher.score(title, artist, track.duration, c)
+            }
+            .take(3)
+            .map { c ->
+                val g = GenreNormalizer.normalize(c.genre)
+                AiMetadataVerifier.AiCandidate(
+                    title = c.title,
+                    artist = c.artist,
+                    album = c.album,
+                    year = c.year,
+                    genre = if (GenreNormalizer.isReal(g)) g else "",
+                    durationMs = c.durationMs,
+                    source = c.source
+                )
+            }
     }
 
     /**

@@ -20,7 +20,9 @@ data class TrackMeta(
     val updatedAt: Long = 0L,
     val isManuallyEdited: Boolean = false,
     /** True once the track was fully processed; never re-scanned on app start. */
-    val verified: Boolean = false
+    val verified: Boolean = false,
+    /** Version of the metadata pipeline that produced this entry. */
+    val pipelineVersion: Int = 0
 ) {
     val hasData: Boolean
         get() = title.isNotBlank() || artist.isNotBlank() || album.isNotBlank() ||
@@ -73,9 +75,10 @@ object MetadataCompleteness {
  */
 object MetadataStore {
 
-    private const val FILE_NAME = "track_metadata.json"
-    private const val COVERS_DIR = "covers"
-    private const val COVER_MAX_SIZE = 320
+    const val FILE_NAME = "track_metadata.json"
+    const val COVERS_DIR = "covers"
+    const val COVER_MAX_SIZE = 320
+    const val PIPELINE_VERSION = 2
 
     private val lock = Any()
     private val map = HashMap<String, TrackMeta>()
@@ -124,7 +127,8 @@ object MetadataStore {
                                 // Migrate older caches: every persisted entry was
                                 // already processed once, so do not re-scan on launch.
                                 o.optString("source").isNotBlank() || o.optLong("updatedAt") > 0L
-                            }
+                            },
+                            pipelineVersion = o.optInt("pipelineVersion", 0)
                         )
                     }
                 }
@@ -211,7 +215,8 @@ object MetadataStore {
             TrackMeta(
                 source = SOURCE_NONE,
                 updatedAt = System.currentTimeMillis(),
-                verified = true
+                verified = true,
+                pipelineVersion = PIPELINE_VERSION
             ),
             save
         )
@@ -259,6 +264,7 @@ object MetadataStore {
                 o.put("updatedAt", m.updatedAt)
                 o.put("isManuallyEdited", m.isManuallyEdited)
                 o.put("verified", m.verified)
+                o.put("pipelineVersion", m.pipelineVersion)
                 root.put(uri, o)
             }
             val target = File(ctx.filesDir, FILE_NAME)
@@ -468,14 +474,15 @@ object LanguageDetector {
 
     val all: List<String> = listOf(
         "Русский", "Английский", "Испанский", "Французский", "Немецкий",
-        "Румынский", "Итальянский", "Португальский", "Украинский", "Польский",
-        "Турецкий", "Корейский", "Японский", "Китайский", "Арабский",
-        "Греческий", "Иврит", "Нидерландский", "Шведский", "Норвежский",
-        "Датский", "Финский", "Чешский", "Венгерский", "Болгарский",
-        "Сербский", "Хорватский", "Словацкий", "Словенский", "Литовский",
-        "Латышский", "Эстонский", "Грузинский", "Армянский", "Азербайджанский",
-        "Казахский", "Узбекский", "Тайский", "Хинди", "Вьетнамский",
-        "Индонезийский", "Инструментал", "Неизвестен"
+        "Румынский", "Молдавский", "Итальянский", "Португальский", "Украинский",
+        "Белорусский", "Польский", "Турецкий", "Татарский", "Башкирский",
+        "Киргизский", "Таджикский", "Персидский", "Корейский", "Японский",
+        "Китайский", "Арабский", "Греческий", "Иврит", "Нидерландский",
+        "Шведский", "Норвежский", "Датский", "Финский", "Чешский",
+        "Венгерский", "Болгарский", "Сербский", "Хорватский", "Словацкий",
+        "Словенский", "Литовский", "Латышский", "Эстонский", "Грузинский",
+        "Армянский", "Азербайджанский", "Казахский", "Узбекский", "Тайский",
+        "Хинди", "Вьетнамский", "Индонезийский", "Инструментал", "Неизвестен"
     )
 
     private val bracketSegment = Regex("\\[[^\\]]*]|\\([^)]*\\)|\\{[^}]*\\}")
@@ -502,13 +509,16 @@ object LanguageDetector {
         return cleaned.replace(Regex("\\s+"), " ").trim()
     }
 
-    /** Priority 1: Cyrillic in the song title itself locks Russian/Ukrainian. */
+    /** Priority 1: Cyrillic in the song title itself locks the language. */
     fun titleCyrillicLanguage(title: String?): String {
         val cleaned = stripLatinBrackets(title)
         val letters = cleaned.filter { it.isLetter() }
         if (letters.isEmpty()) return ""
         val cyr = cleaned.count { it in '\u0400'..'\u04FF' }
         if (cyr <= 0) return ""
+        if (cleaned.any { it in "ўЎ" }) return "Белорусский"
+        val srp = cleaned.count { it in "ђјљњћџЂЈЉЊЋЏ" }
+        if (srp > 0 && srp.toDouble() / cyr >= 0.03) return "Сербский"
         val ukr = cleaned.count { it in "іїєґІЇЄҐ" }
         return if (ukr > 0) "Украинский" else "Русский"
     }

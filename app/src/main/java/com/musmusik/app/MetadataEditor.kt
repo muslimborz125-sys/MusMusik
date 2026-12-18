@@ -256,18 +256,45 @@ class MetadataEditor(
                 val l = languageField.text.toString().trim()
                 aiBtn.isEnabled = false
                 aiBtn.text = "Проверка ИИ…"
+                val fileName = AiMetadataVerifier.displayName(activity, uri)
+                val currentFields = TrackMeta(
+                    title = t, artist = a, album = al, year = y, genre = g, language = l
+                )
                 scope.launch {
+                    var aiCandidates: List<AiMetadataVerifier.AiCandidate> = emptyList()
                     val result = withContext(Dispatchers.IO) {
                         try {
+                            val scanTrack = ScanTrack(
+                                uri = uri,
+                                path = "",
+                                displayName = fileName,
+                                tagTitle = t,
+                                tagArtist = a,
+                                tagAlbum = al,
+                                tagYear = y,
+                                tagGenre = g,
+                                duration = durationMs
+                            )
+                            aiCandidates = try {
+                                MetadataRecognizer.collectCandidatesForAi(
+                                    activity.applicationContext, scanTrack, currentFields
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                emptyList()
+                            }
                             AiMetadataVerifier.verifySingle(
                                 AiMetadataVerifier.AiTrackInput(
-                                    fileName = AiMetadataVerifier.displayName(activity, uri),
+                                    fileName = fileName,
                                     artist = a,
                                     title = t,
                                     album = al,
                                     year = y,
                                     genre = g,
-                                    language = l
+                                    language = l,
+                                    durationMs = durationMs,
+                                    candidates = aiCandidates
                                 )
                             )
                         } catch (e: CancellationException) {
@@ -282,12 +309,15 @@ class MetadataEditor(
                             Toast.LENGTH_SHORT
                         ).show()
                     } else {
-                        val newTitle = result.title.ifBlank { t }
-                        val newArtist = result.artist.ifBlank { a }
-                        val newAlbum = result.album.ifBlank { al }
-                        val newYear = if (result.year > 0) result.year else y
-                        val newGenre = result.genre.ifBlank { g }
-                        val newLanguage = result.language.ifBlank { l }
+                        val updated = AiMetadataVerifier.applyResult(
+                            currentFields, result, fileName, aiCandidates
+                        )
+                        val newTitle = updated.title
+                        val newArtist = updated.artist
+                        val newAlbum = updated.album
+                        val newYear = updated.year
+                        val newGenre = updated.genre
+                        val newLanguage = updated.language
                         titleField.setText(newTitle)
                         artistField.setText(newArtist)
                         albumField.setText(newAlbum)
@@ -295,17 +325,18 @@ class MetadataEditor(
                         if (newGenre.isNotBlank()) genreField.setText(newGenre)
                         if (newLanguage.isNotBlank()) languageField.setText(newLanguage)
 
-                        val bytes = withContext(Dispatchers.IO) {
-                            try {
-                                if (newTitle.isNotBlank() || newArtist.isNotBlank()) {
+                        val nameChanged = newTitle != t || newArtist != a
+                        val bytes = if (nameChanged) {
+                            withContext(Dispatchers.IO) {
+                                try {
                                     CoverFinder.findBytes(newTitle, newArtist, durationMs)
-                                } else null
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                null
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    null
+                                }
                             }
-                        }
+                        } else null
                         val bitmap = bytes?.let {
                             try {
                                 BitmapFactory.decodeByteArray(it, 0, it.size)
@@ -383,7 +414,8 @@ class MetadataEditor(
                 mbid = current.mbid,
                 updatedAt = System.currentTimeMillis(),
                 isManuallyEdited = true,
-                verified = true
+                verified = true,
+                pipelineVersion = MetadataStore.PIPELINE_VERSION
             )
             MetadataStore.put(uri, meta, save = true)
             TagWriter.write(activity, uri, meta)

@@ -118,8 +118,14 @@ class SettingsActivity : AppCompatActivity() {
             val current = if (p.current.isNotBlank()) " • ${p.current}" else ""
             statusText.text = "Распознано ${p.done} из ${p.total} треков…$current"
         } else {
-            statusText.visibility = View.GONE
-            statusText.text = ""
+            val aiError = MetadataScanner.lastAiError
+            if (aiError.isNotBlank() && p.done > 0) {
+                statusText.visibility = View.VISIBLE
+                statusText.text = "Основные данные распознаны. Проверка ИИ не завершена: $aiError"
+            } else {
+                statusText.visibility = View.GONE
+                statusText.text = ""
+            }
         }
     }
 }

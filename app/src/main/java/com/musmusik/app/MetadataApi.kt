@@ -30,17 +30,29 @@ object NetworkUtils {
  * iTunes, Deezer, AcoustID and cover downloads are not throttled.
  */
 object ApiThrottle {
-    /** Global throttle is intentionally disabled for normal metadata requests. */
+    /** MusicBrainz requires at most 1 request per second. */
+    private var nextSlotAt = 0L
+
     @Synchronized
     fun awaitSlot() {
-        // Kept as a no-op hook for backwards compatibility.
+        val now = System.currentTimeMillis()
+        val wait = nextSlotAt - now
+        if (wait > 0) {
+            try {
+                Thread.sleep(wait)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+        nextSlotAt = maxOf(System.currentTimeMillis(), nextSlotAt) + 1100L
     }
 }
 
 object HttpClient {
     private const val USER_AGENT = "MusMusik/1.0 (https://github.com/musmusik-app/musmusik)"
-    private const val CONNECT_TIMEOUT_MS = 3000
-    private const val READ_TIMEOUT_MS = 3000
+    private const val CONNECT_TIMEOUT_MS = 6000
+    private const val READ_TIMEOUT_MS = 9000
     private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
     private const val SOFT_RETRY_DELAY_MS = 1200L
 
@@ -202,7 +214,7 @@ object ItunesApi {
                     coverUrl = cover,
                     source = "itunes",
                     country = country,
-                    mbid = trackId,
+                    mbid = "",
                     albumId = 0L,
                     trackId = trackId,
                     contributors = FileNameParser.splitArtists(artist),
@@ -671,7 +683,7 @@ object MusicBrainz {
         }
         val url = "https://musicbrainz.org/ws/2/recording/?query=${encodeQuery(query)}" +
             "&fmt=json&limit=5"
-        val root = HttpClient.getJson(url) ?: return emptyList()
+        val root = HttpClient.getJson(url, throttle = true) ?: return emptyList()
         val recordings = root.optJSONArray("recordings") ?: return emptyList()
         val out = ArrayList<Candidate>()
         for (i in 0 until recordings.length()) {
@@ -753,7 +765,7 @@ object MusicBrainz {
         if (recordingId.isBlank()) return null
         val url = "https://musicbrainz.org/ws/2/recording/$recordingId" +
             "?inc=releases+artist-credits+genres+tags&fmt=json"
-        val rec = HttpClient.getJson(url) ?: return null
+        val rec = HttpClient.getJson(url, throttle = true) ?: return null
         val title = rec.optString("title").trim()
         if (title.isBlank()) return null
         var artist = parseArtistCredit(rec)
@@ -807,7 +819,7 @@ object MusicBrainz {
         if (recordingId.isBlank()) return emptyList()
         val url = "https://musicbrainz.org/ws/2/recording/$recordingId?inc=genres+tags&fmt=json"
         val rec = try {
-            HttpClient.getJson(url)
+            HttpClient.getJson(url, throttle = true)
         } catch (e: Exception) {
             null
         } ?: return emptyList()
@@ -820,7 +832,7 @@ object MusicBrainz {
         val query = "artist:\"${escape(clean)}\""
         val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
         val root = try {
-            HttpClient.getJson(url)
+            HttpClient.getJson(url, throttle = true)
         } catch (e: Exception) {
             null
         } ?: return emptyList()
@@ -829,7 +841,7 @@ object MusicBrainz {
         if (artistId.isBlank()) return emptyList()
         val detailsUrl = "https://musicbrainz.org/ws/2/artist/$artistId?inc=genres+tags&fmt=json"
         val details = try {
-            HttpClient.getJson(detailsUrl)
+            HttpClient.getJson(detailsUrl, throttle = true)
         } catch (e: Exception) {
             null
         } ?: return emptyList()
@@ -840,7 +852,7 @@ object MusicBrainz {
         if (releaseId.isBlank()) return ""
         val url = "https://musicbrainz.org/ws/2/release/$releaseId?inc=release-groups&fmt=json"
         val root = try {
-            HttpClient.getJson(url)
+            HttpClient.getJson(url, throttle = true)
         } catch (e: Exception) {
             null
         } ?: return ""
@@ -883,7 +895,7 @@ object MusicBrainz {
             }
             val url = "https://musicbrainz.org/ws/2/release/$releaseId" +
                 "?inc=genres+tags+release-groups+artist-credits&fmt=json"
-            val root = HttpClient.getJson(url)
+            val root = HttpClient.getJson(url, throttle = true)
             if (root != null) {
                 var genre = pickGenre(root)
                 val rg = root.optJSONObject("release-group")
@@ -927,7 +939,7 @@ object MusicBrainz {
         if (candidate.genre.isBlank() && candidate.releaseGroupId.isNotBlank()) {
             val url = "https://musicbrainz.org/ws/2/release-group/${candidate.releaseGroupId}" +
                 "?inc=genres+tags&fmt=json"
-            val rg = HttpClient.getJson(url)
+            val rg = HttpClient.getJson(url, throttle = true)
             if (rg != null) {
                 val genre = pickGenre(rg)
                 val originalYear = parseYearStrict(rg.optString("first-release-date"))
@@ -994,7 +1006,7 @@ object MusicBrainz {
         if (artistCountryMiss.contains(key)) return ""
         val query = "artist:\"${escape(clean)}\""
         val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
-        val root = HttpClient.getJson(url)
+        val root = HttpClient.getJson(url, throttle = true)
         if (root == null) {
             artistCountryMiss.add(key)
             return ""
@@ -1094,9 +1106,19 @@ object CoverFinder {
                 candidates.addAll(DeezerApi.searchBasic(q))
             } catch (e: Exception) {
             }
-            if (candidates.any { it.coverUrl.isNotBlank() }) break
         }
-        val sorted = candidates.filter { it.coverUrl.isNotBlank() }.sortedByDescending { c ->
+        val matched = candidates.filter { c ->
+            if (c.coverUrl.isBlank()) return@filter false
+            if (!TrackMatcher.titleMatches(cleanTitle, c.title)) return@filter false
+            if (cleanArtist.isNotBlank() &&
+                !TrackMatcher.artistMatches(cleanArtist, c.artist)
+            ) return@filter false
+            if (durationMs > 0L &&
+                !TrackMatcher.durationMatches(durationMs, c.durationMs)
+            ) return@filter false
+            true
+        }
+        val sorted = matched.sortedByDescending { c ->
             var score = TrackMatcher.similarity(
                 TrackMatcher.normalize(cleanTitle), TrackMatcher.normalize(c.title)
             )

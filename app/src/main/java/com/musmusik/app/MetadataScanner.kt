@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -215,6 +216,10 @@ object MetadataScanner {
     @Volatile
     private var cancelled = false
 
+    @Volatile
+    var lastAiError: String = ""
+        private set
+
     private var job: Job? = null
 
     fun addListener(listener: (Progress) -> Unit) {
@@ -276,15 +281,40 @@ object MetadataScanner {
             }
         }
         try {
+            lastAiError = ""
             val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
             val savedKey = prefs.getString("acoustid_key", null)
             val apiKey = if (savedKey.isNullOrBlank()) AcoustId.DEFAULT_KEY else savedKey
-            if (ignoreCache) {
-                MetadataStore.init(ctx)
-                MetadataStore.clearNonManual()
+            MetadataStore.init(ctx)
+            val oldSnapshot: Map<String, TrackMeta> = if (ignoreCache) {
+                MetadataStore.all().also { MetadataStore.clearNonManual() }
+            } else {
+                emptyMap()
             }
-            val all = withContext(Dispatchers.IO) { ScanLibrary.load(ctx) }
-            if (all.isEmpty()) return
+            val loaded = withContext(Dispatchers.IO) { ScanLibrary.load(ctx) }
+            if (loaded.isEmpty()) return
+            // Old online-only entries may have had their MediaStore tags written
+            // from the previous buggy AI/search pass. For those entries ignore
+            // tag fields that exactly equal the stored old values, so the
+            // re-scan starts from the file name / embedded tags instead of
+            // reinforcing the old mistake.
+            val all = loaded.map { t ->
+                val old = if (ignoreCache) oldSnapshot[t.uri] else MetadataStore.get(t.uri)
+                if (old != null &&
+                    old.pipelineVersion < MetadataStore.PIPELINE_VERSION &&
+                    !old.isManuallyEdited
+                ) {
+                    t.copy(
+                        tagTitle = t.tagTitle.takeUnless { it.equals(old.title, true) } ?: "",
+                        tagArtist = t.tagArtist.takeUnless { it.equals(old.artist, true) } ?: "",
+                        tagAlbum = t.tagAlbum.takeUnless { it.equals(old.album, true) } ?: "",
+                        tagYear = if (t.tagYear == old.year) 0 else t.tagYear,
+                        tagGenre = t.tagGenre.takeUnless { it.equals(old.genre, true) } ?: ""
+                    )
+                } else {
+                    t
+                }
+            }
             total = all.size
             MetadataRecognizer.resetCaches()
             publish(Progress(true, 0, total, ""))
@@ -322,15 +352,17 @@ object MetadataScanner {
                                     // filled user field, only fill empty ones.
                                     val needsFill = manual.album.isBlank() || manual.year <= 0 ||
                                         manual.genre.isBlank() || manual.language.isBlank()
-                                    val merged = if (needsFill) {
+                                    val merged = (if (needsFill) {
                                         val fetched = MetadataRecognizer.recognizeForManualFill(
                                             ctx, track, apiKey, manual
                                         )
                                         mergeManualFill(manual, fetched)
                                     } else {
                                         manual.copy(verified = true)
-                                    }
-                                    if (merged != manual || !manual.verified) {
+                                    }).copy(pipelineVersion = MetadataStore.PIPELINE_VERSION)
+                                    if (merged != manual || !manual.verified ||
+                                        manual.pipelineVersion != MetadataStore.PIPELINE_VERSION
+                                    ) {
                                         MetadataStore.put(track.uri, merged, save = false)
                                         TagWriter.write(ctx, track.uri, merged)
                                         PlayerEngine.onMetadataUpdated(track.uri)
@@ -339,13 +371,21 @@ object MetadataScanner {
                                     val meta = MetadataRecognizer.recognize(ctx, track, apiKey)
                                     if (meta != null) {
                                         val old = MetadataStore.get(track.uri)
+                                        val oldNameFits = old != null &&
+                                            old.title.equals(meta.title, true) &&
+                                            old.artist.equals(meta.artist, true)
                                         val fixed = if (meta.coverPath.isBlank() &&
                                             old != null && old.coverPath.isNotBlank() &&
-                                            java.io.File(old.coverPath).exists()
+                                            java.io.File(old.coverPath).exists() &&
+                                            (old.pipelineVersion >= MetadataStore.PIPELINE_VERSION ||
+                                                oldNameFits)
                                         ) {
                                             meta.copy(coverPath = old.coverPath)
                                         } else meta
-                                        val stored = fixed.copy(verified = true)
+                                        val stored = fixed.copy(
+                                            verified = true,
+                                            pipelineVersion = MetadataStore.PIPELINE_VERSION
+                                        )
                                         MetadataStore.put(track.uri, stored, save = false)
                                         TagWriter.write(ctx, track.uri, stored)
                                         PlayerEngine.onMetadataUpdated(track.uri)
@@ -353,9 +393,16 @@ object MetadataScanner {
                                         val old = MetadataStore.get(track.uri)
                                         if (old == null) {
                                             MetadataStore.markNotFound(track.uri, save = false)
-                                        } else if (!old.verified) {
+                                        } else if (!old.verified ||
+                                            old.pipelineVersion != MetadataStore.PIPELINE_VERSION
+                                        ) {
                                             MetadataStore.put(
-                                                track.uri, old.copy(verified = true), save = false
+                                                track.uri,
+                                                old.copy(
+                                                    verified = true,
+                                                    pipelineVersion = MetadataStore.PIPELINE_VERSION
+                                                ),
+                                                save = false
                                             )
                                         }
                                     }
@@ -402,6 +449,7 @@ object MetadataScanner {
         done: Int,
         total: Int
     ) {
+        if (!NetworkUtils.isOnline(ctx)) return
         val candidates = ArrayList<ScanTrack>()
         for (t in tracks) {
             val meta = MetadataStore.get(t.uri) ?: continue
@@ -412,23 +460,35 @@ object MetadataScanner {
         if (candidates.isEmpty()) return
 
         var processed = 0
-        for (chunk in candidates.chunked(10)) {
+        for (chunk in candidates.chunked(AiMetadataVerifier.BATCH_SIZE)) {
             if (cancelled) break
-            val inputs = chunk.map { t ->
-                val m = MetadataStore.get(t.uri) ?: TrackMeta()
-                AiMetadataVerifier.AiTrackInput(
-                    fileName = t.displayName.ifBlank { t.path.substringAfterLast('/') },
-                    artist = m.artist,
-                    title = m.title,
-                    album = m.album,
-                    year = m.year,
-                    genre = m.genre,
-                    language = m.language
-                )
+            if (!NetworkUtils.isOnline(ctx)) break
+            val inputs = withContext(Dispatchers.IO) {
+                chunk.map { t ->
+                    val m = MetadataStore.get(t.uri) ?: TrackMeta()
+                    val fileName = t.displayName.ifBlank { t.path.substringAfterLast('/') }
+                    val aiCandidates = try {
+                        MetadataRecognizer.collectCandidatesForAi(ctx, t, m)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                    AiMetadataVerifier.AiTrackInput(
+                        fileName = fileName,
+                        artist = m.artist,
+                        title = m.title,
+                        album = m.album,
+                        year = m.year,
+                        genre = m.genre,
+                        language = m.language,
+                        durationMs = t.duration,
+                        candidates = aiCandidates
+                    )
+                }
             }
             val shown = min(processed + chunk.size, candidates.size)
             publish(Progress(true, done, total, "ИИ-проверка $shown/${candidates.size}"))
-            if (processed > 0) kotlinx.coroutines.delay(4500L)
             val results = try {
                 AiMetadataVerifier.verifyBatch(inputs)
             } catch (e: CancellationException) {
@@ -436,18 +496,41 @@ object MetadataScanner {
             } catch (e: Exception) {
                 null
             }
-            // AI server unavailable / timed out: keep regular search results and stop.
-            if (results == null) { processed += chunk.size; kotlinx.coroutines.delay(5000L); continue }
+            // Keep regular search results when the AI server is unavailable, but
+            // do not hammer a dead/limited endpoint or silently pretend the chunk
+            // was AI-verified: remember the reason and stop on fatal errors.
+            if (results == null) {
+                processed += chunk.size
+                val err = AiMetadataVerifier.lastError.ifBlank { "ИИ временно недоступен" }
+                lastAiError = err
+                val fatal = !NetworkUtils.isOnline(ctx) ||
+                    err.contains("Лимит запросов") ||
+                    err.contains("HTTP 401") ||
+                    err.contains("HTTP 403") ||
+                    err.contains("HTTP 429") ||
+                    err.contains("HTTP 5") ||
+                    err.contains("Ошибка сети") ||
+                    err.contains("Пустой ответ") ||
+                    err.contains("Некорректный ответ")
+                if (fatal) break
+                delay(600L)
+                continue
+            }
 
             var changedAny = false
             for ((idx, result) in results) {
                 val track = chunk.getOrNull(idx) ?: continue
+                val input = inputs.getOrNull(idx) ?: continue
                 val current = MetadataStore.get(track.uri) ?: continue
                 if (current.isManuallyEdited) continue
-                var updated = AiMetadataVerifier.applyResult(current, result)
+                var updated = AiMetadataVerifier.applyResult(
+                    current, result, input.fileName, input.candidates
+                )
                 val correctedName = updated.title != current.title ||
                     updated.artist != current.artist
-                if (correctedName) {
+                if (correctedName &&
+                    (AiMetadataVerifier.isHighConfidence(result) || result.candidateIndex >= 0)
+                ) {
                     val cover = try {
                         withContext(Dispatchers.IO) {
                             AiMetadataVerifier.downloadCorrectedCover(
@@ -464,7 +547,8 @@ object MetadataScanner {
                 if (updated != current) {
                     val stored = updated.copy(
                         updatedAt = System.currentTimeMillis(),
-                        verified = true
+                        verified = true,
+                        pipelineVersion = MetadataStore.PIPELINE_VERSION
                     )
                     MetadataStore.put(track.uri, stored, save = false)
                     TagWriter.write(ctx, track.uri, stored)
@@ -499,14 +583,6 @@ object MetadataScanner {
                         val track = tracks[i]
                         val uri = track.uri
                         val existing = MetadataStore.get(uri)
-                        if (!force && existing != null) {
-                            // Startup auto-scan: ONLY files that are not in MetadataStore
-                            // yet. Every stored entry (including not-found/manual/covers)
-                            // is final and is never re-scanned on app launch.
-                            done.incrementAndGet()
-                            report(track.displayName, false)
-                            continue
-                        }
                         if (existing?.isManuallyEdited == true) {
                             if (!force) {
                                 done.incrementAndGet()
@@ -515,6 +591,16 @@ object MetadataScanner {
                                 track.localMeta = existing
                                 pending.add(track)
                             }
+                            report(track.displayName, false)
+                            continue
+                        }
+                        if (!force && existing != null &&
+                            existing.pipelineVersion >= MetadataStore.PIPELINE_VERSION
+                        ) {
+                            // Startup auto-scan: skip entries already processed by
+                            // the current metadata pipeline. Entries from older
+                            // versions are re-checked so old/AI-corrupted fields can heal.
+                            done.incrementAndGet()
                             report(track.displayName, false)
                             continue
                         }
@@ -527,7 +613,10 @@ object MetadataScanner {
                                 local.title, local.artist, local.album
                             )
                         ) {
-                            val verified = local.copy(verified = true)
+                            val verified = local.copy(
+                                verified = true,
+                                pipelineVersion = MetadataStore.PIPELINE_VERSION
+                            )
                             MetadataStore.put(uri, verified, save = false)
                             needsNetwork = false
                             try {
@@ -554,7 +643,8 @@ object MetadataScanner {
             genre = manual.genre.ifBlank { fetched.genre },
             language = manual.language.ifBlank { fetched.language },
             coverPath = manual.coverPath.ifBlank { fetched.coverPath },
-            verified = true
+            verified = true,
+            pipelineVersion = MetadataStore.PIPELINE_VERSION
         )
     }
 
