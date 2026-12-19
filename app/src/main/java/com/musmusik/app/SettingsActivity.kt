@@ -1,9 +1,13 @@
 package com.musmusik.app
 
+import android.Manifest
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -13,6 +17,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 
 class SettingsActivity : AppCompatActivity() {
+
+    companion object {
+        private const val TAG = "SettingsActivity"
+        private const val REQUEST_EXPORT_REPORT = 4201
+    }
 
     private lateinit var prefs: SharedPreferences
     private lateinit var switchAuto: SwitchCompat
@@ -106,7 +115,77 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
 
+        val exportButton = findViewById<Button>(R.id.btnExportReport)
+        exportButton.setOnClickListener {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(
+                    arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    REQUEST_EXPORT_REPORT
+                )
+                return@setOnClickListener
+            }
+            exportScanReport(exportButton)
+        }
+
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
+    }
+
+    private fun exportScanReport(button: Button) {
+        button.isEnabled = false
+        val appContext = applicationContext
+        Thread {
+            try {
+                val savedName = ScanReportExporter.export(appContext, MetadataStore.all())
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this,
+                            "Сохранено в Download: $savedName",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to export scan report", e)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this,
+                            "Не удалось сохранить отчёт: ${e.message ?: "ошибка"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } finally {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) button.isEnabled = true
+                }
+            }
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_EXPORT_REPORT) {
+            if (grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            ) {
+                exportScanReport(findViewById(R.id.btnExportReport))
+            } else {
+                Toast.makeText(
+                    this,
+                    "Для сохранения в Download нужно разрешение на запись",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     override fun onResume() {

@@ -137,6 +137,14 @@
         android:text="Полное обновление с нуля (игнорировать старый кэш)"
         android:textSize="13sp" />
 
+    <Button
+        android:id="@+id/btnExportReport"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="ЭКСПОРТИРОВАТЬ ОТЧЁТ СКАНИРОВАНИЯ В DOWNLOAD"
+        android:textSize="13sp" />
+
     <TextView
         android:id="@+id/settingsStatus"
         android:layout_width="match_parent"
