@@ -1,6 +1,5 @@
 package com.musmusik.app
 
-import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -15,8 +14,9 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 /**
- * Builds and saves a compact human-readable report of all recognized tracks
- * in MetadataStore. On Android 10+ the report is written through
+ * Builds and saves a compact human-readable report of all MediaStore music
+ * tracks, joined with MetadataStore (unprocessed tracks show unknown
+ * placeholders). On Android 10+ the report is written through
  * MediaStore.Downloads (no storage permission needed); on older versions it
  * goes to the public Download directory using the already-declared legacy
  * storage permission.
@@ -26,19 +26,6 @@ object ScanReportExporter {
     const val FILE_NAME = "musmusik_scan_report.txt"
 
     private val whitespace = safeRegex("\\s+")
-
-    private data class AudioInfo(val displayName: String, val durationMs: Long)
-
-    private class AudioLookup(
-        private val byUri: Map<String, AudioInfo>,
-        private val byId: Map<String, AudioInfo>
-    ) {
-        fun find(uri: String): AudioInfo? {
-            byUri[uri]?.let { return it }
-            val id = uri.substringAfterLast('/').substringBefore('?')
-            return if (id.isNotBlank()) byId[id] else null
-        }
-    }
 
     fun formatDuration(durationMs: Long): String {
         if (durationMs <= 0L) return "—"
@@ -94,54 +81,35 @@ object ScanReportExporter {
         return Uri.decode(last)
     }
 
-    private fun loadAudioInfo(resolver: ContentResolver): AudioLookup {
-        val byUri = HashMap<String, AudioInfo>()
-        val byId = HashMap<String, AudioInfo>()
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.DISPLAY_NAME,
-            MediaStore.Audio.Media.DURATION
-        )
-        try {
-            resolver.query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                null,
-                null,
-                null
-            )?.use { c ->
-                val iId = c.getColumnIndex(MediaStore.Audio.Media._ID)
-                val iName = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
-                val iDuration = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
-                if (iId < 0) return@use
-                while (c.moveToNext()) {
-                    val id = c.getLong(iId).toString()
-                    val name = if (iName >= 0) c.getString(iName).orEmpty() else ""
-                    val duration = if (iDuration >= 0) c.getLong(iDuration) else 0L
-                    val info = AudioInfo(name, duration)
-                    byId[id] = info
-                    val itemUri = Uri.withAppendedPath(
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                        id
-                    ).toString()
-                    byUri[itemUri] = info
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to query audio metadata for scan report", e)
+    internal fun formatEntry(displayName: String, durationMs: Long, meta: TrackMeta?): String =
+        formatLine(displayName, durationMs, meta ?: TrackMeta())
+
+    /**
+     * Enumerates the complete MediaStore music library (the same IS_MUSIC != 0
+     * query as "Все песни"), joining each URI with its MetadataStore entry and
+     * rendering unknown placeholders for tracks that were not processed yet.
+     */
+    fun buildReport(context: Context): String {
+        val tracks = ScanLibrary.load(context)
+            .sortedWith(compareBy({ it.displayName.lowercase() }, { it.uri }))
+        val sb = StringBuilder()
+        for (track in tracks) {
+            val meta = MetadataStore.get(track.uri)
+            val name = track.displayName.takeIf { it.isNotBlank() }
+                ?: fileNameFromUri(track.uri).takeIf { it.isNotBlank() }
+                ?: meta?.title?.takeIf { it.isNotBlank() }
+                ?: track.uri
+            sb.append(formatEntry(name, track.duration, meta)).append('\n')
         }
-        return AudioLookup(byUri, byId)
+        return sb.toString()
     }
 
     fun buildReport(context: Context, entries: Map<String, TrackMeta>): String {
-        val lookup = loadAudioInfo(context.contentResolver)
         val sb = StringBuilder()
         for ((uri, meta) in entries.toSortedMap()) {
-            val info = lookup.find(uri)
-            val name = info?.displayName?.takeIf { it.isNotBlank() }
-                ?: fileNameFromUri(uri).takeIf { it.isNotBlank() }
+            val name = fileNameFromUri(uri).takeIf { it.isNotBlank() }
                 ?: meta.title.ifBlank { uri }
-            sb.append(formatLine(name, info?.durationMs ?: 0L, meta)).append('\n')
+            sb.append(formatLine(name, 0L, meta)).append('\n')
         }
         return sb.toString()
     }
@@ -215,13 +183,18 @@ object ScanReportExporter {
         return outFile.name
     }
 
-    /** Saves the report and returns the actual display name of the saved file. */
-    fun export(context: Context, entries: Map<String, TrackMeta>): String {
-        val content = buildReport(context, entries)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private fun saveReport(context: Context, content: String): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             saveModern(context, content)
         } else {
             saveLegacy(content)
         }
-    }
+
+    /** Saves the report and returns the actual display name of the saved file. */
+    fun export(context: Context): String =
+        saveReport(context, buildReport(context))
+
+    /** Compatibility overload for callers that already collected entries. */
+    fun export(context: Context, entries: Map<String, TrackMeta>): String =
+        saveReport(context, buildReport(context, entries))
 }

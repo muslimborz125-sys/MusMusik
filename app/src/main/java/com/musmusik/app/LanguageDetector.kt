@@ -48,6 +48,7 @@ object LanguageDetector {
         "hye" to "Армянский",
         "arm" to "Армянский",
         "aze" to "Азербайджанский",
+        "inh" to "Ингушский",
         "kaz" to "Казахский",
         "uzb" to "Узбекский",
         "tha" to "Тайский",
@@ -63,7 +64,7 @@ object LanguageDetector {
         "Русский", "Английский", "Испанский", "Французский", "Немецкий",
         "Румынский", "Молдавский", "Итальянский", "Португальский", "Украинский",
         "Белорусский", "Польский", "Турецкий", "Татарский", "Башкирский",
-        "Киргизский", "Таджикский", "Персидский", "Корейский", "Японский",
+        "Ингушский", "Киргизский", "Таджикский", "Персидский", "Корейский", "Японский",
         "Китайский", "Арабский", "Греческий", "Иврит", "Нидерландский",
         "Шведский", "Норвежский", "Датский", "Финский", "Чешский",
         "Венгерский", "Болгарский", "Сербский", "Хорватский", "Словацкий",
@@ -80,6 +81,10 @@ object LanguageDetector {
     )
 
     private val bracketSegment = safeRegex("\\[[^\\]]*\\]|\\([^)]*\\)|\\{[^}]*\\}")
+    // Ingush self-designation "Г1алг1ай" / "ГIалгIай" (palochka or digit 1
+    // variants). It shares Cyrillic letters with Russian, so check it before
+    // generic Cyrillic fallback.
+    private val ingushMarker = safeRegex("(?iu)г[1iіӏl]алг[1iіӏl]ай")
     private val arabicRecitationWords = safeRegex(
         "(?iu)\\b(?:surat|surah|suurat|quran|qur'an|qur’an|koran|juz|ayat|ayah)\\b"
     )
@@ -103,6 +108,9 @@ object LanguageDetector {
         return cleaned.replace(Regex("\\s+"), " ").trim()
     }
 
+    fun isIngushText(text: String?): Boolean =
+        !text.isNullOrBlank() && ingushMarker.containsMatchIn(text)
+
     /** Priority 1: Cyrillic in the song title itself locks the language. */
     fun titleCyrillicLanguage(title: String?): String {
         val cleaned = stripLatinBrackets(title)
@@ -110,6 +118,7 @@ object LanguageDetector {
         if (letters.isEmpty()) return ""
         val cyr = cleaned.count { it in '\u0400'..'\u04FF' }
         if (cyr <= 0) return ""
+        if (ingushMarker.containsMatchIn(cleaned)) return "Ингушский"
         if (cleaned.any { it in "ўЎ" }) return "Белорусский"
         val srp = cleaned.count { it in "ђјљњћџЂЈЉЊЋЏ" }
         if (srp > 0 && srp.toDouble() / cyr >= 0.03) return "Сербский"
@@ -314,6 +323,7 @@ object LanguageDetector {
         if (letters.length < 4) return LanguageGuess("", 0.0, "too_short")
 
         val scores = LinkedHashMap<String, Double>()
+        if (ingushMarker.containsMatchIn(cleaned)) scores["Ингушский"] = 95.0
         val script = scriptLanguages(letters)
         for ((lang, conf) in script) scores[lang] = maxOf(scores[lang] ?: 0.0, conf * 100.0)
 
@@ -355,6 +365,7 @@ object LanguageDetector {
         val alternatives = ArrayList<String>()
         alternatives.add(top.key)
         for (e in sorted.drop(1)) {
+            if (alternatives.size >= 2) break
             if (e.value >= 4.0 && e.value / top.value >= 0.25) alternatives.add(e.key)
         }
         // A very ambiguous Latin-only result should not be presented as fact.
@@ -385,6 +396,7 @@ object LanguageDetector {
     private fun detectUniqueScriptAndDiacritics(joined: String, lower: String): String {
         val letters = joined.filter { it.isLetter() }
         if (letters.isEmpty()) return ""
+        if (ingushMarker.containsMatchIn(joined)) return "Ингушский"
         val script = scriptLanguages(letters)
         if (script.isNotEmpty()) return script.maxByOrNull { it.second }?.first.orEmpty()
         if (lower.any { it in "șțăîâ" }) return "Румынский"

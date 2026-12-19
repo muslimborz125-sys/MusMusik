@@ -35,22 +35,36 @@ object LocalTags {
             val rawYear = value(MediaMetadataRetriever.METADATA_KEY_YEAR)
             val rawGenre = value(MediaMetadataRetriever.METADATA_KEY_GENRE)
 
-            val title = FileNameParser.cleanDisplayTitle(FileNameParser.sanitize(rawTitle))
+            val titleTag = FileNameParser.cleanTagValue(rawTitle)
+            val artistTag = FileNameParser.cleanTagValue(rawArtist)
+            val albumTag = FileNameParser.cleanTagValue(rawAlbum)
+
+            val title = FileNameParser.cleanDisplayTitle(FileNameParser.sanitize(titleTag.value))
                 .takeIf { !FileNameParser.isGenericTitle(it) && !FileNameParser.looksBad(it) }
                 .orEmpty()
-            val artist = FileNameParser.sanitize(rawArtist)
+            val artist = FileNameParser.sanitize(artistTag.value)
                 .takeIf {
                     !FileNameParser.isJunk(it) && !FileNameParser.looksBad(it) &&
                         !FileNameParser.isGenericTitle(it) &&
                         !FileNameParser.isFolderLike(it, path)
                 }
                 .orEmpty()
-            val album = FileNameParser.sanitize(rawAlbum)
+            val tagAlbum = FileNameParser.sanitize(albumTag.value)
                 .takeIf {
                     !FileNameParser.isBadAlbum(it, path, rejectFolders = true) &&
                         !it.equals(title, ignoreCase = true)
                 }
                 .orEmpty()
+            val prefixHint = artistTag.albumHint.ifBlank { titleTag.albumHint }
+                .ifBlank { albumTag.albumHint }
+            val album = tagAlbum.ifBlank {
+                val hint = FileNameParser.sanitize(prefixHint)
+                hint.takeIf {
+                    it.isNotBlank() &&
+                        !FileNameParser.isBadAlbum(it, path, rejectFolders = true) &&
+                        !it.equals(title, ignoreCase = true)
+                }.orEmpty()
+            }
             val year = Regex("\\d{4}").find(rawYear)?.value?.toIntOrNull()
                 ?.takeIf { it in 1850..2100 } ?: 0
             val genreRaw = GenreNormalizer.normalize(rawGenre)
@@ -61,7 +75,7 @@ object LocalTags {
                 artist = artist,
                 album = album,
                 genre = genre,
-                originalTitle = rawTitle
+                originalTitle = titleTag.value.ifBlank { rawTitle }
             )
             val language = langGuess.language.takeIf { it.isNotBlank() } ?: LanguageDetector.UNKNOWN
             val langInfo = languageInfoOf(langGuess)

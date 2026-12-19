@@ -138,7 +138,7 @@ class SettingsActivity : AppCompatActivity() {
         val appContext = applicationContext
         Thread {
             try {
-                val savedName = ScanReportExporter.export(appContext, MetadataStore.all())
+                val savedName = ScanReportExporter.export(appContext)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(

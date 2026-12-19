@@ -135,6 +135,32 @@ object MetadataRecognizer {
         )
     }
 
+    private fun hasVocalEvidence(
+        title: String,
+        artist: String,
+        album: String,
+        genre: String,
+        originalTitle: String
+    ): Boolean {
+        val normGenre = GenreNormalizer.normalize(genre)
+        if (normGenre in setOf(
+                GenreNormalizer.POP, GenreNormalizer.RAP, GenreNormalizer.RNB,
+                GenreNormalizer.ROCK, GenreNormalizer.ALTERNATIVE, GenreNormalizer.CHANSON_FOLK
+            )
+        ) return true
+        val text = listOf(title, artist, album, originalTitle)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (safeRegex("(?iu)(?:\\bfeat\\.?|\\bft\\.?|\\bfeaturing\\b|при\\s+участии)")
+                .containsMatchIn(text)
+        ) return true
+        if (artist.contains('&') || artist.contains(',')) return true
+        if (FileNameParser.featuredArtists(title).isNotEmpty() ||
+            FileNameParser.featuredArtists(originalTitle).isNotEmpty()
+        ) return true
+        return false
+    }
+
     /**
      * Language selection: actual lyrics (LRCLIB) and specialized script/recitation
      * signals only. Country of origin and artist nationality are never used.
@@ -183,21 +209,28 @@ object MetadataRecognizer {
             null
         }
         if (lrc?.instrumental == true) {
-            return instrumentalResolution("lrclib_instrumental", 0.95, "lrclib_instrumental")
+            // LRCLIB occasionally marks a vocal track as instrumental. Never
+            // override clear vocal evidence (features, pop/rap genres, etc.).
+            if (!hasVocalEvidence(title, artist, album, genre, originalTitle)) {
+                return instrumentalResolution("lrclib_instrumental", 0.95, "lrclib_instrumental")
+            }
         }
         val lyrics = lrc?.lyrics
         if (!lyrics.isNullOrBlank()) {
             val cleaned = cleanLyricsForDetection(lyrics)
             val guess = LanguageDetector.detectFromLyricsDetailed(cleaned)
             if (guess.language.isNotBlank()) {
-                val langs = LinkedHashSet<String>()
+                val langs = ArrayList<String>()
                 langs.add(guess.language)
                 for (alt in guess.alternatives) {
-                    if (alt.isNotBlank() && alt != LanguageDetector.UNKNOWN) langs.add(alt)
+                    if (langs.size >= 2) break
+                    if (alt.isNotBlank() && alt != LanguageDetector.UNKNOWN &&
+                        alt != guess.language && !langs.contains(alt)
+                    ) langs.add(alt)
                 }
                 return LanguageResolution(
                     language = guess.language,
-                    languages = langs.toList(),
+                    languages = langs,
                     info = FieldInfo(
                         "lrclib_lyrics",
                         guess.confidence,
@@ -401,17 +434,36 @@ object MetadataRecognizer {
             .firstOrNull { it.isNotBlank() && java.io.File(it).exists() }
             ?: localCover.ifBlank { storedCover }
 
-        val featuredFromNativeTitle = FileNameParser.featuredArtists(nativeTitleRaw)
-        var tagTitle = if (FileNameParser.looksBad(nativeTitleRaw) ||
-            FileNameParser.isGenericTitle(nativeTitleRaw)
-        ) "" else FileNameParser.cleanTitle(FileNameParser.sanitize(nativeTitleRaw))
-        var tagArtist = if (FileNameParser.isJunk(nativeArtistRaw) ||
-            FileNameParser.looksBad(nativeArtistRaw) ||
-            FileNameParser.isGenericTitle(nativeArtistRaw) ||
-            FileNameParser.isFolderLike(nativeArtistRaw, track.path)
-        ) "" else FileNameParser.sanitize(nativeArtistRaw)
-        val tagAlbum = if (FileNameParser.isBadAlbum(nativeAlbumRaw, track.path, rejectFolders = true)) "" else
-            FileNameParser.sanitize(nativeAlbumRaw)
+        val titleTag = FileNameParser.cleanTagValue(nativeTitleRaw)
+        val artistTag = FileNameParser.cleanTagValue(nativeArtistRaw)
+        val albumTag = FileNameParser.cleanTagValue(nativeAlbumRaw)
+        val cleanNativeTitle = titleTag.value.ifBlank { nativeTitleRaw }
+        val cleanNativeArtist = artistTag.value.ifBlank { nativeArtistRaw }
+        val cleanNativeAlbum = albumTag.value.ifBlank { nativeAlbumRaw }
+
+        val featuredFromNativeTitle = FileNameParser.featuredArtists(cleanNativeTitle)
+        var tagTitle = if (FileNameParser.looksBad(cleanNativeTitle) ||
+            FileNameParser.isGenericTitle(cleanNativeTitle)
+        ) "" else FileNameParser.cleanTitle(FileNameParser.sanitize(cleanNativeTitle))
+        var tagArtist = if (FileNameParser.isJunk(cleanNativeArtist) ||
+            FileNameParser.looksBad(cleanNativeArtist) ||
+            FileNameParser.isGenericTitle(cleanNativeArtist) ||
+            FileNameParser.isFolderLike(cleanNativeArtist, track.path)
+        ) "" else FileNameParser.sanitize(cleanNativeArtist)
+        var tagAlbum = if (FileNameParser.isBadAlbum(cleanNativeAlbum, track.path, rejectFolders = true)) "" else
+            FileNameParser.sanitize(cleanNativeAlbum)
+
+        val prefixAlbumHint = artistTag.albumHint.ifBlank { titleTag.albumHint }
+            .ifBlank { albumTag.albumHint }
+        if (tagAlbum.isBlank() && prefixAlbumHint.isNotBlank()) {
+            val hint = FileNameParser.sanitize(prefixAlbumHint)
+            if (hint.isNotBlank() &&
+                !FileNameParser.isBadAlbum(hint, track.path, rejectFolders = true) &&
+                !hint.equals(tagTitle, ignoreCase = true)
+            ) {
+                tagAlbum = hint
+            }
+        }
 
         if (featuredFromNativeTitle.isNotEmpty()) {
             val names = LinkedHashSet<String>()
@@ -464,26 +516,45 @@ object MetadataRecognizer {
             .firstOrNull { it.isNotBlank() && java.io.File(it).exists() }
             ?: localCover.ifBlank { storedCover }
 
-        val rawArtistIsUnknown = nativeArtistRaw.isBlank() ||
-            FileNameParser.isJunk(nativeArtistRaw) ||
-            FileNameParser.isGenericTitle(nativeArtistRaw) ||
-            nativeArtistRaw.trim().equals("<unknown>", ignoreCase = true) ||
-            FileNameParser.looksBad(nativeArtistRaw) ||
-            FileNameParser.isFolderLike(nativeArtistRaw, track.path)
+        val titleTag = FileNameParser.cleanTagValue(nativeTitleRaw)
+        val artistTag = FileNameParser.cleanTagValue(nativeArtistRaw)
+        val albumTag = FileNameParser.cleanTagValue(nativeAlbumRaw)
+        val cleanNativeTitle = titleTag.value.ifBlank { nativeTitleRaw }
+        val cleanNativeArtist = artistTag.value.ifBlank { nativeArtistRaw }
+        val cleanNativeAlbum = albumTag.value.ifBlank { nativeAlbumRaw }
 
-        val featuredFromNativeTitle = FileNameParser.featuredArtists(nativeTitleRaw)
-        var tagTitle = if (FileNameParser.looksBad(nativeTitleRaw) ||
-            FileNameParser.isGenericTitle(nativeTitleRaw)
-        ) "" else FileNameParser.cleanTitle(FileNameParser.sanitize(nativeTitleRaw))
-        var tagArtist = if (FileNameParser.isJunk(nativeArtistRaw) ||
-            FileNameParser.looksBad(nativeArtistRaw) ||
-            FileNameParser.isGenericTitle(nativeArtistRaw) ||
-            FileNameParser.isFolderLike(nativeArtistRaw, track.path)
-        ) "" else FileNameParser.sanitize(nativeArtistRaw)
-        val tagAlbum = if (FileNameParser.isBadAlbum(nativeAlbumRaw, track.path, rejectFolders = true)) "" else
-            FileNameParser.sanitize(nativeAlbumRaw)
+        val rawArtistIsUnknown = cleanNativeArtist.isBlank() ||
+            FileNameParser.isJunk(cleanNativeArtist) ||
+            FileNameParser.isGenericTitle(cleanNativeArtist) ||
+            cleanNativeArtist.trim().equals("<unknown>", ignoreCase = true) ||
+            FileNameParser.looksBad(cleanNativeArtist) ||
+            FileNameParser.isFolderLike(cleanNativeArtist, track.path)
+
+        val featuredFromNativeTitle = FileNameParser.featuredArtists(cleanNativeTitle)
+        var tagTitle = if (FileNameParser.looksBad(cleanNativeTitle) ||
+            FileNameParser.isGenericTitle(cleanNativeTitle)
+        ) "" else FileNameParser.cleanTitle(FileNameParser.sanitize(cleanNativeTitle))
+        var tagArtist = if (FileNameParser.isJunk(cleanNativeArtist) ||
+            FileNameParser.looksBad(cleanNativeArtist) ||
+            FileNameParser.isGenericTitle(cleanNativeArtist) ||
+            FileNameParser.isFolderLike(cleanNativeArtist, track.path)
+        ) "" else FileNameParser.sanitize(cleanNativeArtist)
+        var tagAlbum = if (FileNameParser.isBadAlbum(cleanNativeAlbum, track.path, rejectFolders = true)) "" else
+            FileNameParser.sanitize(cleanNativeAlbum)
+        val tagPrefixHint = artistTag.albumHint.ifBlank { titleTag.albumHint }
+            .ifBlank { albumTag.albumHint }
+        val fileNameAlbumHint = FileNameParser.leadingAlbumHint(track.displayName)
+        if (tagAlbum.isBlank() && tagPrefixHint.isNotBlank()) {
+            val hint = FileNameParser.sanitize(tagPrefixHint)
+            if (hint.isNotBlank() &&
+                !FileNameParser.isBadAlbum(hint, track.path, rejectFolders = true) &&
+                !hint.equals(tagTitle, ignoreCase = true)
+            ) {
+                tagAlbum = hint
+            }
+        }
         val artistUnknownEffective = rawArtistIsUnknown ||
-            FileNameParser.cleanForSearch(nativeArtistRaw).isBlank()
+            FileNameParser.cleanForSearch(cleanNativeArtist).isBlank()
 
         val explicitYear = FileNameParser.extractExplicitYear(
             nativeTitleRaw, track.tagTitle, tagTitle,
@@ -589,44 +660,69 @@ object MetadataRecognizer {
             }
         }
 
-        if (accepted.isNotEmpty()) {
-            return buildFromAccepted(
-                context, track, queryTitle, queryArtist, accepted,
-                queryFeatured = featuredFromNativeTitle
-            )
+        // Reversed "Title - Artist" tags: only accept a swapped query when it
+        // strictly matches both names and the duration, then correct the fields.
+        if (accepted.isEmpty() && queryTitle.isNotBlank() && queryArtist.isNotBlank()) {
+            val swappedRaw = try {
+                findAcceptedOnline(track, queryArtist, queryTitle, allowMusicBrainz = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val swappedStrict = swappedRaw.filter { c ->
+                TrackMatcher.durationMatches(track.duration, c.durationMs) &&
+                    TrackMatcher.titleMatches(queryArtist, c.title) &&
+                    TrackMatcher.artistMatches(queryTitle, c.artist)
+            }
+            if (swappedStrict.isNotEmpty()) {
+                return buildFromAccepted(
+                    context, track, queryArtist, queryTitle, swappedStrict,
+                    queryFeatured = FileNameParser.featuredArtists(queryArtist)
+                )
+            }
         }
 
         if (goodNative) {
             val existingCover = nativeCover
             val hasCover = existingCover.isNotBlank() && java.io.File(existingCover).exists()
             val normalizedNativeGenre = GenreNormalizer.normalize(nativeGenreRaw)
+            val effectiveAlbumHint = tagAlbum.ifBlank { tagPrefixHint }.ifBlank { fileNameAlbumHint }
             val needEnrich = !hasCover ||
                 (explicitYear <= 0 && nativeYear <= 0) ||
                 !GenreNormalizer.isReal(normalizedNativeGenre) ||
                 FileNameParser.isBadAlbum(tagAlbum, track.path, rejectFolders = true) ||
                 tagAlbum.isBlank()
-            val candidate = if (needEnrich) {
+            val enrichmentPool: List<Candidate> = if (!needEnrich) {
+                emptyList()
+            } else if (accepted.isNotEmpty()) {
+                accepted
+            } else {
                 try {
-                    findCoverCandidate(track, queryTitle, queryArtist)
+                    listOfNotNull(findCoverCandidate(track, queryTitle, queryArtist))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Cover/catalog enrichment failed for ${track.displayName}", e)
-                    null
+                    emptyList()
                 }
-            } else null
-            val ranked = if (candidate != null) {
+            }
+            val ranked = if (enrichmentPool.isNotEmpty()) {
                 MetadataPolicy.rankCandidates(
                     queryTitle = queryTitle,
                     queryArtist = queryArtist,
                     durationMs = track.duration,
-                    candidates = listOf(candidate),
+                    candidates = enrichmentPool,
                     queryContext = track.displayName,
-                    albumHint = track.tagAlbum
+                    albumHint = effectiveAlbumHint
                 )
             } else emptyList()
             val acceptedBest = ranked.firstOrNull { it.acceptable }?.candidate
-            val acceptedList = if (acceptedBest != null) listOf(acceptedBest) else emptyList()
+                ?: enrichmentPool.firstOrNull()
+            val acceptedList = ranked.filter { it.acceptable }.map { it.candidate }
+                .ifEmpty { if (acceptedBest != null) listOf(acceptedBest) else emptyList() }
 
             val downloaded = if (!hasCover && acceptedBest != null &&
                 acceptedBest.coverUrl.isNotBlank()
@@ -652,7 +748,7 @@ object MetadataRecognizer {
                 nativeYear = nativeYear,
                 best = acceptedBest,
                 accepted = acceptedList,
-                albumHint = track.tagAlbum
+                albumHint = effectiveAlbumHint
             )
             val genreRes = resolveGenres(
                 context = context,
@@ -699,6 +795,13 @@ object MetadataRecognizer {
                 genreInfo = fieldInfoOf(genreRes),
                 yearInfo = fieldInfoOf(yearRes),
                 languageInfo = langRes.info
+            )
+        }
+
+        if (accepted.isNotEmpty()) {
+            return buildFromAccepted(
+                context, track, queryTitle, queryArtist, accepted,
+                queryFeatured = featuredFromNativeTitle
             )
         }
 
@@ -1101,6 +1204,11 @@ object MetadataRecognizer {
         val cleanTitle = FileNameParser.cleanForSearch(title, track.path)
         val cleanArtist = FileNameParser.cleanForSearch(artist)
         if (cleanTitle.isBlank()) return emptyList()
+        val displayBase = track.displayName.replace('_', ' ')
+        val hasDashSeparator = Regex("\\s+[-–—]\\s+").containsMatchIn(displayBase)
+        val wholeCleanName = if (cleanArtist.isBlank() && !hasDashSeparator) {
+            FileNameParser.cleanForSearch(displayBase, track.path)
+        } else ""
         val queries = LinkedHashSet<String>()
         val fullQuery = buildQuery(title, artist, track.path)
         if (fullQuery.isNotBlank()) queries.add(fullQuery)
@@ -1114,6 +1222,9 @@ object MetadataRecognizer {
             }
         }
         if (cleanTitle.isNotBlank()) queries.add(cleanTitle)
+        // Files without " - " often have artist and title glued together in
+        // the filename; always search the whole cleaned filename as fallback.
+        if (wholeCleanName.isNotBlank()) queries.add(wholeCleanName)
 
         val queryProfile = MetadataPolicy.versionProfile(title, track.displayName)
         fun versionOk(c: Candidate): Boolean {
@@ -1144,7 +1255,25 @@ object MetadataRecognizer {
                     if (!versionOk(candidate)) return@filter false
                     val strict = TrackMatcher.isAcceptable(title, artist, track.duration, candidate)
                     if (strict) return@filter true
+                    if (wholeCleanName.isNotBlank() &&
+                        TrackMatcher.isAcceptable(wholeCleanName, "", track.duration, candidate)
+                    ) return@filter true
                     if (!TrackMatcher.durationMatches(track.duration, candidate.durationMs)) return@filter false
+                    if (wholeCleanName.isNotBlank()) {
+                        val candArtistInName = candidate.artist.isNotBlank() &&
+                            TrackMatcher.containsAllTokens(wholeCleanName, candidate.artist)
+                        val nameTitleSim = TrackMatcher.similarity(
+                            TrackMatcher.normalize(wholeCleanName),
+                            TrackMatcher.normalize(candidate.title)
+                        )
+                        if (candArtistInName &&
+                            (nameTitleSim >= 0.60 ||
+                                TrackMatcher.bagOfWordsSimilarity(
+                                    wholeCleanName,
+                                    "${candidate.artist} ${candidate.title}"
+                                ) >= 0.55)
+                        ) return@filter true
+                    }
                     if (cleanArtist.isNotBlank() &&
                         !TrackMatcher.artistMatches(cleanArtist, candidate.artist)
                     ) return@filter false

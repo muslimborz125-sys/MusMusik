@@ -120,6 +120,68 @@ class LanguageAndParserTest {
     }
 
     @Test
+    fun ingushMarkersAreDetectedAndSupported() {
+        assertTrue(LanguageDetector.all.contains("Ингушский"))
+        assertEquals("Ингушский", LanguageDetector.detect("Г1алг1ай к1анти (NEW 2014)", "Лема Нальгиева"))
+        assertEquals("Ингушский", LanguageDetector.detect("ГIалгIайче", "ЛКН"))
+        assertEquals("Ингушский", LanguageDetector.fromCode("inh"))
+        assertTrue(LanguageDetector.isIngushText("ГIалгIайче"))
+        assertFalse(LanguageDetector.isIngushText("Русский романс"))
+    }
+
+    @Test
+    fun lyricAlternativesAreCappedToPrimaryLanguages() {
+        val multilang = LanguageDetector.detectFromLyricsDetailed(
+            "I love you tonight you are my heart forever\n" +
+                "I want you baby stay with me tonight my love\n" +
+                "El la noche te quiero mucho mi amor\n" +
+                "Je t'aime toujours mon amour avec toi\n" +
+                "Der die das und ich nicht mit ein eine Nacht"
+        )
+        assertTrue(multilang.alternatives.isNotEmpty())
+        assertTrue(multilang.alternatives.size <= 2)
+    }
+
+    @Test
+    fun embeddedTagPrefixAndDecorSymbolsAreCleaned() {
+        val artistTag = FileNameParser.cleanTagValue("(Night at the Roxbury) Haddaway")
+        assertEquals("Haddaway", artistTag.value)
+        assertEquals("Night at the Roxbury", artistTag.albumHint)
+
+        val plain = FileNameParser.cleanTagValue("►Alexandra Stan")
+        assertEquals("Alexandra Stan", plain.value)
+        assertEquals("Till I Collapse", FileNameParser.cleanTagValue("'Till I Collapse").value)
+        assertEquals(
+            "Night at the Roxbury",
+            FileNameParser.leadingAlbumHint("(Night at the Roxbury) Haddaway - What Is Love.mp3")
+        )
+
+        val symbol = FileNameParser.parse("(Saxobeats) ►Alexandra Stan - Mr Sex of beat.mp3", "")
+        assertEquals("Mr Sex of beat", symbol.first)
+        assertEquals("Alexandra Stan", symbol.second)
+    }
+
+    @Test
+    fun featuredArtistsNeverSwallowTrackTitles() {
+        assertEquals(
+            listOf("Ollane"),
+            FileNameParser.featuredArtists("Эндшпиль feat. Ollane - Приятная")
+        )
+        assertEquals(
+            listOf("L.V."),
+            FileNameParser.featuredArtists("Coolio feat. L.V. - Gangsta's Paradise (feat. L.V.)")
+        )
+        assertEquals(
+            listOf("Эндшпиль", "Ollane"),
+            FileNameParser.splitArtists("Эндшпиль, Ollane, Ollane - Приятная")
+        )
+        assertEquals(
+            listOf("Coolio", "L.V."),
+            FileNameParser.splitArtists("Coolio, L.V., L.V. - Gangsta's Paradise (, L.V.)")
+        )
+    }
+
+    @Test
     fun genreNormalizerIsDeterministicAndFiltersNoise() {
         assertEquals(GenreNormalizer.ROCK, GenreNormalizer.normalize("Classic Rock"))
         assertEquals(GenreNormalizer.ALTERNATIVE, GenreNormalizer.normalize("Indie Rock"))

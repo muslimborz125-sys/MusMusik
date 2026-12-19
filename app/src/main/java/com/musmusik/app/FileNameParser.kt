@@ -12,6 +12,12 @@ object FileNameParser {
     )
     private val coverBracket = safeRegex("(?iu)\\s*[\\[(]([^\\])]+?)\\s+cover[\\])]")
     private val leadingBracket = safeRegex("^\\s*[\\[(]([^\\])]{1,80})[\\])]\\s+")
+    private val leadingDescriptorParen = safeRegex("^\\s*\\(([^()]{1,100})\\)\\s+(.+)$")
+    private val leadingDescriptorSquare = safeRegex("^\\s*\\[([^\\[\\]]{1,100})\\]\\s+(.+)$")
+    private val leadingDecor = safeRegex("^[\\s\"'“”‘’`´►▶▸▹▻•●○★☆♪♫♬♩]+")
+    private val artistDashTail = safeRegex("\\s+[-–—]\\s+")
+    private val leadingPunctuation = safeRegex("^[\\s(\\[{,;]+")
+    private val trailingPunctuation = safeRegex("[\\s)\\]},;]+$")
     private val leadingNoiseWords = safeRegex(
         "(?iu)(?:лучших\\s+песен|лучшие\\s+песни|сборник|best|hits|top|bass\\s*boost|" +
             "slowed|reverb|nightcore|speed\\s*up|official|lyrics?|audio|video|clip|" +
@@ -138,6 +144,70 @@ object FileNameParser {
         return s
     }
 
+    private fun splitLeadingDescriptor(value: String): Pair<String, String>? {
+        val trimmed = value.trim()
+        val m = leadingDescriptorParen.find(trimmed)
+            ?: leadingDescriptorSquare.find(trimmed)
+            ?: return null
+        val prefix = sanitize(m.groupValues[1])
+        val rest = m.groupValues[2].trim()
+        if (prefix.isBlank() || rest.isBlank()) return null
+        return prefix to rest
+    }
+
+    private fun stripLeadingDecor(value: String): String =
+        spaces.replace(leadingDecor.replace(value, ""), " ").trim()
+
+    private fun stripLeadingDescriptorText(input: String): String {
+        var s = input.trim()
+        var guard = 0
+        while (s.isNotBlank() && guard++ < 4) {
+            val before = s
+            splitLeadingDescriptor(s)?.let { (_, rest) -> s = rest }
+            s = stripLeadingDecor(s)
+            if (s == before) break
+        }
+        return s
+    }
+
+    data class CleanedTag(val value: String, val albumHint: String = "")
+
+    /**
+     * Cleans an embedded tag value: leading bracketed release/album prefixes
+     * and decorative symbols (►, quotes, etc.) are stripped. The first prefix
+     * is returned so callers can use it as an album hint when the tag has no
+     * album of its own.
+     */
+    fun cleanTagValue(raw: String): CleanedTag {
+        var s = raw.trim()
+        var hint = ""
+        var guard = 0
+        while (s.isNotBlank() && guard++ < 4) {
+            val before = s
+            splitLeadingDescriptor(s)?.let { (prefix, rest) ->
+                if (hint.isBlank()) hint = prefix
+                s = rest
+            }
+            s = stripLeadingDecor(s)
+            if (s == before) break
+        }
+        return CleanedTag(s.trim(), hint)
+    }
+
+    /** Album hint from a leading "(Album)" / "[Album]" filename descriptor. */
+    fun leadingAlbumHint(displayName: String): String {
+        if (displayName.isBlank()) return ""
+        val base = displayName.substringBeforeLast('.').replace('_', ' ').replace('\\', ' ')
+        var s = sanitize(base)
+        s = stripLeadingDecor(s)
+        val pair = splitLeadingDescriptor(s) ?: return ""
+        val prefix = sanitize(pair.first)
+        if (prefix.isBlank() || isJunk(prefix) || looksBad(prefix) ||
+            isKnownFolderName(prefix) || prefix.matches(Regex("^\\d+$"))
+        ) return ""
+        return prefix
+    }
+
     fun parse(displayName: String, path: String): Pair<String, String> {
         var name = displayName
         if (name.isBlank() && path.isNotBlank()) name = path.substringAfterLast('/')
@@ -149,6 +219,7 @@ object FileNameParser {
         name = name.replace(junkBrackets, " ")
         name = name.replace(trackPrefix, " ")
         name = name.replace(Regex("(?iu)^\\s*\\[?audio\\]?\\s*"), " ")
+        name = stripLeadingDescriptorText(name)
         name = spaces.replace(name, " ").trim()
 
         val m = dashSplit.find(name)
@@ -157,12 +228,11 @@ object FileNameParser {
             var title = sanitize(m.groupValues[2].trim())
             // Filenames exported from some libraries start with a bracketed
             // album/release descriptor: "(Album Name) Artist - Title.mp3".
-            // Strip that prefix from the artist; never use it as an album
-            // unless a catalog/tag explicitly confirms it.
-            val leadingDesc = Regex("^\\s*\\(([^()]{1,100})\\)\\s+(.+)$").find(artist)
-                ?: safeRegex("^\\s*\\[([^\\[\\]]{1,100})\\]\\s+(.+)$").find(artist)
+            // Strip that prefix from the artist; use it only as an album hint
+            // via leadingAlbumHint(), never synthesize it here.
+            val leadingDesc = splitLeadingDescriptor(artist)
             if (leadingDesc != null) {
-                val rest = sanitize(leadingDesc.groupValues[2])
+                val rest = sanitize(leadingDesc.second)
                 if (rest.isNotBlank() && !isJunk(rest)) artist = rest
             }
             if (artist.all { it.isDigit() } ||
@@ -248,12 +318,27 @@ object FileNameParser {
 
     fun sanitize(input: String): String {
         var s = input.replace('\\', ' ').replace(backtick, "")
+        s = leadingDecor.replace(s, "")
         s = adDomain.replace(s, " ")
         s = techTail.replace(s, " ")
         s = techAny.replace(s, " ")
         s = spaces.replace(s, " ").trim()
         s = typoPattern.replace(s) { canonicalTypo(it.value) }
         return spaces.replace(s, " ").trim()
+    }
+
+    private fun cleanArtistToken(raw: String): String {
+        var p = raw.trim()
+        val cut = artistDashTail.find(p)
+        if (cut != null) {
+            val head = p.substring(0, cut.range.first).trim()
+            if (head.isNotBlank()) p = head
+        }
+        p = leadingPunctuation.replace(p, "")
+        p = trailingPunctuation.replace(p, "")
+        p = sanitize(p)
+        p = spaces.replace(p, " ").trim()
+        return p
     }
 
     fun isBadAlbum(
@@ -285,7 +370,7 @@ object FileNameParser {
         val cleaned = sanitize(value)
         if (cleaned.isBlank()) return emptyList()
         val parts = artistSeparator.split(cleaned)
-            .map { spaces.replace(it, " ").trim() }
+            .map { cleanArtistToken(it) }
             .filter { it.isNotBlank() && !isJunk(it) }
         return parts.distinctBy { it.lowercase() }
     }
@@ -294,8 +379,18 @@ object FileNameParser {
         val found = mutableListOf<String>()
         val bracket = Regex("(?iu)[\\[(](?:feat\\.?|ft\\.?|with|при участии)\\s+([^\\])]+)[\\])]")
         bracket.findAll(title).forEach { found.addAll(splitArtists(it.groupValues[1])) }
-        val tail = Regex("(?iu)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+(.+)$").find(title)
-        tail?.let { found.addAll(splitArtists(it.groupValues[1])) }
+        // Search the tail outside brackets so malformed "(feat. X" text is not
+        // captured twice, and stop at the " - Title" separator so the track
+        // title never becomes part of the artist list.
+        val withoutBrackets = bracket.replace(title, " ")
+        val tail = Regex("(?iu)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+([^\\n]+)$")
+            .find(withoutBrackets)
+        tail?.let { m ->
+            val captured = m.groupValues[1]
+            val cut = artistDashTail.find(captured)
+            val artistPart = if (cut != null) captured.substring(0, cut.range.first) else captured
+            found.addAll(splitArtists(artistPart))
+        }
         return found.distinctBy { it.lowercase() }
     }
 

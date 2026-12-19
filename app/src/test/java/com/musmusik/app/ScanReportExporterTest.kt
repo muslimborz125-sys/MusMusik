@@ -34,4 +34,13 @@ class ScanReportExporterTest {
         assertEquals("1:01:01", ScanReportExporter.formatDuration(3_661_000L))
         assertTrue(ScanReportExporter.sanitize(" A | B\nC ").contains("A / B C"))
     }
+
+    @Test
+    fun unprocessedTracksRenderUnknownPlaceholders() {
+        assertEquals(
+            "New Track.mp3 | 3:05 | — [—, unknown] | — [—, unknown] | — [—, unknown] | " +
+                "— [—, unknown] | — [—, unknown] | — [—, unknown]",
+            ScanReportExporter.formatEntry("New Track.mp3", 185_000L, null)
+        )
+    }
 }
