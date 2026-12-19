@@ -18,7 +18,7 @@ object TrackMatcher {
     const val MAX_DURATION_DIFF_MS = 12000L
     private const val MIN_SIMILARITY = 0.75
 
-    private val compilationRegex = Regex(
+    private val compilationRegex = safeRegex(
         "(?i)(?:\\bhits\\b|\\bbest\\s+of\\b|\\bbest\\b|\\bgreatest\\b|" +
             "\\bcollection\\b|\\bcompilation\\b|\\bplaylist\\b|" +
             "\\bvarious\\s+artists\\b|\\bsoundtrack\\b|саундтрек|музыка\\s+из|" +
@@ -30,19 +30,19 @@ object TrackMatcher {
         "the", "a", "an", "and", "of", "feat", "ft", "with", "группа", "group"
     )
 
-    private val bracketRegex = Regex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}")
-    private val featRegex = Regex(
+    private val bracketRegex = safeRegex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}")
+    private val featRegex = safeRegex(
         "(?i)\\b(feat(?:uring)?|ft|при участии|с участием)\\b.*$"
     )
-    private val noiseSuffix = Regex(
+    private val noiseSuffix = safeRegex(
         "(?i)(?:\\s+(?:official|video|audio|lyrics?|visualizer|remaster(?:ed)?|" +
             "radio edit|original mix|extended mix|extended|single version|album version|" +
             "bass boosted|slowed|reverb|nightcore|speed up|hq|hd|mv|clip))+$"
     )
-    private val combining = Regex("\\p{Mn}+")
-    private val punctuation = Regex("[^\\p{L}\\p{N}\\s]+")
-    private val apostrophes = Regex("[’'`´]")
-    private val spaces = Regex("\\s+")
+    private val combining = safeRegex("\\p{Mn}+")
+    private val punctuation = safeRegex("[^\\p{L}\\p{N}\\s]+")
+    private val apostrophes = safeRegex("[’'`´]")
+    private val spaces = safeRegex("\\s+")
 
     fun normalize(input: String): String {
         if (input.isBlank()) return ""

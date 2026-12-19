@@ -53,7 +53,7 @@ object ApiThrottle {
 object HttpClient {
     private const val TAG = "HttpClient"
     private const val USER_AGENT = "MusMusik/1.0 (https://github.com/musmusik-app/musmusik)"
-    private val secretQuery = Regex(
+    private val secretQuery = safeRegex(
         "(?i)(api_key|client|key|token|access_token|fingerprint)=([^&]+)"
     )
 

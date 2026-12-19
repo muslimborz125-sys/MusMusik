@@ -95,6 +95,24 @@ class LanguageAndParserTest {
     }
 
     @Test
+    fun versionProfileHandlesParenthesesSquareAndCurlyBrackets() {
+        val paren = MetadataPolicy.versionProfile("Song (Live)")
+        assertEquals("song", paren.baseTitle)
+        assertTrue(MetadataPolicy.FLAG_LIVE in paren.flags)
+
+        val square = MetadataPolicy.versionProfile("Song [Remix]")
+        assertEquals("song", square.baseTitle)
+        assertTrue(MetadataPolicy.FLAG_REMIX in square.flags)
+
+        val curly = MetadataPolicy.versionProfile("Song {Acoustic}")
+        assertEquals("song", curly.baseTitle)
+        assertTrue(MetadataPolicy.FLAG_ACOUSTIC in curly.flags)
+
+        val mixed = MetadataPolicy.versionProfile("Song [Club Mix] {2020 Remaster}")
+        assertEquals("song", mixed.baseTitle)
+    }
+
+    @Test
     fun explicitYearIgnoresRemasterNoise() {
         assertEquals(0, FileNameParser.extractExplicitYear("Song (2015 Remaster)", "Album"))
         assertEquals(1999, FileNameParser.extractExplicitYear("Song (1999)", "Album"))

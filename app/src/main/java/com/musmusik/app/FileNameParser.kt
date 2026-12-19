@@ -2,7 +2,7 @@ package com.musmusik.app
 
 object FileNameParser {
 
-    private val junkBrackets = Regex(
+    private val junkBrackets = safeRegex(
         "(?iu)\\s*[\\[(][^\\])]*(official|lyrics?|audio|video|visualizer|remaster(?:ed)?(?:\\s*\\d{4})?|" +
             "bass\\s*boost(?:ed)?|slowed|reverb|nightcore|sped\\s*up|speed\\s*up|" +
             "single\\s+mix|single\\s+version|radio\\s+edit|original\\s+mix|extended\\s+mix|" +
@@ -10,50 +10,50 @@ object FileNameParser {
             "album\\s+version|hq|hd|mv|clip|music video|премьера|клип|премьера клипа|" +
             "лучших\\s+песен|сборник|drivemusic|mp3xa|\\bcover\\b)[^\\])]*[\\])]"
     )
-    private val coverBracket = Regex("(?iu)\\s*[\\[(]([^\\])]+?)\\s+cover[\\])]")
-    private val leadingBracket = Regex("^\\s*[\\[(]([^\\])]{1,80})[\\])]\\s+")
-    private val leadingNoiseWords = Regex(
+    private val coverBracket = safeRegex("(?iu)\\s*[\\[(]([^\\])]+?)\\s+cover[\\])]")
+    private val leadingBracket = safeRegex("^\\s*[\\[(]([^\\])]{1,80})[\\])]\\s+")
+    private val leadingNoiseWords = safeRegex(
         "(?iu)(?:лучших\\s+песен|лучшие\\s+песни|сборник|best|hits|top|bass\\s*boost|" +
             "slowed|reverb|nightcore|speed\\s*up|official|lyrics?|audio|video|clip|" +
             "remaster|single\\s+mix|radio\\s+edit|original\\s+motion\\s+picture|" +
             "soundtrack|\\bost\\b|cover)"
     )
-    private val acronymBracket = Regex("^(?:[\\p{L}\\p{N}]\\.){2,}[\\p{L}\\p{N}]?\\.?$")
-    private val bracketYear = Regex("\\s*[\\[(]\\s*(?:19[5-9]\\d|20(?:[0-1]\\d|2[0-6]))\\s*[\\])]")
-    private val explicitYearRegex = Regex("(?<!\\d)(?:19[5-9]\\d|20(?:[0-1]\\d|2[0-6]))(?!\\d)")
-    private val featBrackets = Regex(
+    private val acronymBracket = safeRegex("^(?:[\\p{L}\\p{N}]\\.){2,}[\\p{L}\\p{N}]?\\.?$")
+    private val bracketYear = safeRegex("\\s*[\\[(]\\s*(?:19[5-9]\\d|20(?:[0-1]\\d|2[0-6]))\\s*[\\])]")
+    private val explicitYearRegex = safeRegex("(?<!\\d)(?:19[5-9]\\d|20(?:[0-1]\\d|2[0-6]))(?!\\d)")
+    private val featBrackets = safeRegex(
         "(?iu)\\s*[\\[(](feat\\.?|ft\\.?|with|при участии)[^\\])]*[\\])]"
     )
-    private val trackPrefix = Regex("^\\s*\\d{1,3}\\s*[\\.\\-–—\\)]\\s*")
-    private val dashSplit = Regex("^(.{2,}?)\\s+[-–—]\\s+(.+)$")
-    private val adDomain = Regex(
+    private val trackPrefix = safeRegex("^\\s*\\d{1,3}\\s*[\\.\\-–—\\)]\\s*")
+    private val dashSplit = safeRegex("^(.{2,}?)\\s+[-–—]\\s+(.+)$")
+    private val adDomain = safeRegex(
         "(?iu)\\s*[\\[(]?\\s*(?:https?://)?(?:www\\.)?(?:[a-z0-9*_-]+\\.)+(?:me|cc|ru|com|net|org|io|tv|fm|info|biz|xyz|top|site|online|club|link|pro|su|by|kz|ua)\\b/?[^\\s\\])]*\\s*[\\])]?"
     )
-    private val techTail = Regex(
+    private val techTail = safeRegex(
         "(?iu)(?:\\s*[\\[(]?\\s*(?:audio\\s*cutter|audiocutter|audio\\s*format|audioformat|cutter|convert(?:er)?|lyric\\s+video\\s+from.*|lyrics?\\s+video|official\\s+video|official\\s+audio|music\\s+video|video\\s+clip|клип|премьера\\s+клипа|audio)\\s*[\\])]?\\s*)+$"
     )
-    private val techAny = Regex(
+    private val techAny = safeRegex(
         "(?iu)\\b(?:audio\\s*cutter|audiocutter|audio\\s*format|audioformat|cutter|convert(?:er)?)\\b"
     )
-    private val featTail = Regex("(?iu)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+.*$")
-    private val unclosedBracket = Regex("\\s*[\\[(\\{][^\\])}]*$")
-    private val emptyBrackets = Regex("\\(\\s*\\)|\\[\\s*\\]|\\{\\s*\\}")
-    private val searchNoiseWords = Regex(
+    private val featTail = safeRegex("(?iu)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+.*$")
+    private val unclosedBracket = safeRegex("\\s*[\\[(\\{][^\\])}]*$")
+    private val emptyBrackets = safeRegex("\\(\\s*\\)|\\[\\s*\\]|\\{\\s*\\}")
+    private val searchNoiseWords = safeRegex(
         "(?iu)russian\\s*music\\s*stars|lyrics?\\s*video|" +
             "\\b(?:official\\s+video|official\\s+audio|official)\\b"
     )
     // Junk words that should be stripped from search queries (user-requested).
-    private val queryJunkWords = Regex(
+    private val queryJunkWords = safeRegex(
         "(?iu)\\b(?:группа|песня|трек|музыка|слушать|скачать|полная\\s+версия|full|original|hq|hd)\\b"
     )
-    private val unknownToken = Regex(
+    private val unknownToken = safeRegex(
         "(?iu)<\\s*unknown\\s*>|\\bunknown(?:\\s+artist)?\\b|неизвестный\\s+исполнитель"
     )
-    private val artistSeparator = Regex(
+    private val artistSeparator = safeRegex(
         "(?iu)\\s*(?:,|;|&|×|\\s+x\\s+|\\bfeat\\.?(?=\\s|$)|\\bfeature\\b|\\bft\\.?(?=\\s|$)|(?<=\\s)with(?=\\s)|(?<=\\s)vs\\.?(?=\\s|$))\\s*"
     )
-    private val spaces = Regex("\\s+")
-    private val backtick = Regex("[`´]")
+    private val spaces = safeRegex("\\s+")
+    private val backtick = safeRegex("[`´]")
 
     private val junkValues = setOf(
         "telegram", "telegram audio", "tg", "audios", "audio", "music", "musik",
@@ -78,7 +78,7 @@ object FileNameParser {
         "files", "загрузки", "музыка", "аудио", "мои треки", "прочее"
     )
 
-    private val typoPattern = Regex(
+    private val typoPattern = safeRegex(
         "(?iu)\\b(?:camila\\s+cambelo|camila\\s+cabello|the\\s+weeknd|weeknd|" +
             "sean\\s+paul|dualipa|dua\\s+lipa|system\\s+of\\s+a\\s+down|" +
             "linkin\\s+park|imagine\\s+dragons)\\b"
@@ -160,7 +160,7 @@ object FileNameParser {
             // Strip that prefix from the artist; never use it as an album
             // unless a catalog/tag explicitly confirms it.
             val leadingDesc = Regex("^\\s*\\(([^()]{1,100})\\)\\s+(.+)$").find(artist)
-                ?: Regex("^\\s*\\[([^\\[\\]]{1,100})]\\s+(.+)$").find(artist)
+                ?: safeRegex("^\\s*\\[([^\\[\\]]{1,100})\\]\\s+(.+)$").find(artist)
             if (leadingDesc != null) {
                 val rest = sanitize(leadingDesc.groupValues[2])
                 if (rest.isNotBlank() && !isJunk(rest)) artist = rest

@@ -51,8 +51,10 @@ object MetadataPolicy {
             get() = variantFlags.isNotEmpty()
     }
 
-    private val bracketContent = Regex("\\(([^)]*)\\)|\\[([^\\]]*)]|\\{([^}]*)}")
-    private val remasterYearSuffix = Regex(
+    private val bracketContent = safeRegex(
+        "\\(([^)]*)\\)|\\[([^\\]]*)\\]|\\{([^}]*)\\}"
+    )
+    private val remasterYearSuffix = safeRegex(
         "(?iu)\\b(?:19[5-9]\\d|20[0-2]\\d)\\s*(?:remaster(?:ed)?|digital remaster|re-master)\\b"
     )
 
@@ -217,7 +219,7 @@ object MetadataPolicy {
         return VersionMatch(true, (1.0 - remasterPenalty).coerceIn(0.0, 1.0))
     }
 
-    private val compilationTitle = Regex(
+    private val compilationTitle = safeRegex(
         "(?iu)(?:\\b(?:compilation|collection|playlist|anthology|greatest\\s+hits|" +
             "best\\s+of|very\\s+best|essential|various\\s+artists|hits)\\b|" +
             "сборник|лучшие\\s+песни|лучших\\s+песен|хиты)"

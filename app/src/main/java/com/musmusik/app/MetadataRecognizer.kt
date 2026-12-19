@@ -61,7 +61,7 @@ object MetadataRecognizer {
 
     private fun cleanLyricsForDetection(raw: String): String {
         if (raw.isBlank()) return ""
-        val noTs = raw.replace(Regex("\\[[^\\]]*]"), " ")
+        val noTs = raw.replace(safeRegex("\\[[^\\]]*\\]"), " ")
         return noTs.replace(Regex("\\s+"), " ").trim()
     }
 

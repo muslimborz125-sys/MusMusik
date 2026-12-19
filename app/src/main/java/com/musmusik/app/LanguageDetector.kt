@@ -79,12 +79,12 @@ object LanguageDetector {
         val alternatives: List<String> = emptyList()
     )
 
-    private val bracketSegment = Regex("\\[[^\\]]*]|\\([^)]*\\)|\\{[^}]*\\}")
-    private val arabicRecitationWords = Regex(
+    private val bracketSegment = safeRegex("\\[[^\\]]*\\]|\\([^)]*\\)|\\{[^}]*\\}")
+    private val arabicRecitationWords = safeRegex(
         "(?iu)\\b(?:surat|surah|suurat|quran|qur'an|qur’an|koran|juz|ayat|ayah)\\b"
     )
-    private val arabicNamePrefix = Regex("(?iu)(?:^|\\s)(?:al|ad|as|ash|at|ar|an|az)-[\\p{L}]+")
-    private val reciterMarkers = Regex(
+    private val arabicNamePrefix = safeRegex("(?iu)(?:^|\\s)(?:al|ad|as|ash|at|ar|an|az)-[\\p{L}]+")
+    private val reciterMarkers = safeRegex(
         "(?iu)\\b(?:abdullah|abdul|abdur|sheikh|shaykh|qari|qori|reciter|recitation|" +
             "mishary|sudais|sudays|alafasy|afasy|ghamdi|shatri|husary|minshawi|" +
             "muaiqly|dossary|basit|ajmi|maher|shaker|jamal)\\b"
@@ -253,9 +253,9 @@ object LanguageDetector {
     )
 
 
-    private val lyricSyncedTags = Regex("\\[[^\\]]*]")
+    private val lyricSyncedTags = safeRegex("\\[[^\\]]*\\]")
 
-    private val instrumentalWords = Regex(
+    private val instrumentalWords = safeRegex(
         "(?iu)(?<![\\p{L}])(?:instrumental|инструментал(?:ьный|ьная)?|karaoke|караоке|backing\\s*track|minus\\s*one|минус(?:овка)?)(?![\\p{L}])"
     )
 

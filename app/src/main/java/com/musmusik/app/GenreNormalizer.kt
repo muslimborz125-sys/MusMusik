@@ -55,7 +55,7 @@ object GenreNormalizer {
         "instrumental music", "russian music", "english music"
     )
 
-    private val yearTagRegex = Regex("^(?:19|20)\\d{2}s?$")
+    private val yearTagRegex = safeRegex("^(?:19|20)\\d{2}s?$")
 
     fun isNoiseTag(raw: String): Boolean {
         val g = raw.trim().lowercase()
