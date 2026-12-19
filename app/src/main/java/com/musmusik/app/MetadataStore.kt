@@ -1,8 +1,14 @@
 package com.musmusik.app
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,6 +29,9 @@ object MetadataStore {
     const val FILE_NAME = "track_metadata.json"
     const val COVERS_DIR = "covers"
     const val COVER_MAX_SIZE = 320
+    /** Public backup shared across reinstalls: Download/MusMusik/musmusik_backup.json */
+    const val BACKUP_FILE_NAME = "musmusik_backup.json"
+    const val BACKUP_RELATIVE_DIR = "MusMusik"
     /** v4: per-field confidence/status model, grounded year/album/language logic. */
     const val PIPELINE_VERSION = 4
 
@@ -40,6 +49,9 @@ object MetadataStore {
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
         ensureLoaded()
+        // First launch after a reinstall: the private cache is empty, but the
+        // public Download/MusMusik backup may still be there.
+        restoreFromBackupIfNeeded()
     }
 
     private fun ensureLoaded() {
@@ -83,6 +95,7 @@ object MetadataStore {
     private fun parseStored(uri: String, o: JSONObject): TrackMeta {
         val source = o.optString("source")
         val manual = o.optBoolean("isManuallyEdited", false)
+        val storedManualFields = parseStrings(o.optJSONArray("manualFields")).toSet()
         fun legacyInfo(valuePresent: Boolean): FieldInfo = when {
             !valuePresent -> FieldInfo.unknown()
             manual -> FieldInfo.manual()
@@ -108,6 +121,17 @@ object MetadataStore {
         } else {
             source.isNotBlank() || o.optLong("updatedAt") > 0L
         }
+        val coverPath = o.optString("coverPath")
+        // Legacy aggregate flag -> per-field locks, so old manual edits keep
+        // being protected after the migration.
+        val manualFields = storedManualFields.ifEmpty {
+            if (manual) {
+                ManualFields.nonEmpty(
+                    title = title, artist = artist, album = album, year = year,
+                    genre = genre, language = language, coverPath = coverPath
+                )
+            } else emptySet()
+        }
         return TrackMeta(
             title = title,
             artist = artist,
@@ -115,11 +139,11 @@ object MetadataStore {
             year = year,
             genre = genre,
             language = language,
-            coverPath = o.optString("coverPath"),
+            coverPath = coverPath,
             source = source,
             mbid = o.optString("mbid"),
             updatedAt = o.optLong("updatedAt"),
-            isManuallyEdited = manual,
+            manualFields = manualFields,
             verified = verified,
             pipelineVersion = o.optInt("pipelineVersion", 0),
             genres = genres,
@@ -279,40 +303,44 @@ object MetadataStore {
         if (!loaded) ensureLoaded()
     }
 
+    private fun metaToJson(m: TrackMeta): JSONObject = JSONObject().apply {
+        put("title", m.title)
+        put("artist", m.artist)
+        put("album", m.album)
+        put("year", m.year)
+        put("genre", m.genre)
+        put("language", m.language)
+        put("coverPath", m.coverPath)
+        put("source", m.source)
+        put("mbid", m.mbid)
+        put("updatedAt", m.updatedAt)
+        // Kept for older app versions reading the same file.
+        put("isManuallyEdited", m.isManuallyEdited)
+        put("manualFields", JSONArray(m.manualFields.toList()))
+        put("verified", m.verified)
+        put("pipelineVersion", m.pipelineVersion)
+        put("genres", JSONArray(m.genres))
+        put("languages", JSONArray(m.languages))
+        put("originalYear", m.originalYear)
+        put("editionYear", m.editionYear)
+        put("releaseType", m.releaseType.value)
+        put("titleInfo", infoToJson(m.titleInfo))
+        put("artistInfo", infoToJson(m.artistInfo))
+        put("albumInfo", infoToJson(m.albumInfo))
+        put("genreInfo", infoToJson(m.genreInfo))
+        put("yearInfo", infoToJson(m.yearInfo))
+        put("languageInfo", infoToJson(m.languageInfo))
+        put("needsRetry", m.needsRetry)
+        put("sourceModifiedAt", m.sourceModifiedAt)
+        put("sourceSize", m.sourceSize)
+    }
+
     private fun saveLocked() {
         val ctx = appContext ?: return
         try {
             val root = JSONObject()
             for ((uri, m) in map) {
-                val o = JSONObject()
-                o.put("title", m.title)
-                o.put("artist", m.artist)
-                o.put("album", m.album)
-                o.put("year", m.year)
-                o.put("genre", m.genre)
-                o.put("language", m.language)
-                o.put("coverPath", m.coverPath)
-                o.put("source", m.source)
-                o.put("mbid", m.mbid)
-                o.put("updatedAt", m.updatedAt)
-                o.put("isManuallyEdited", m.isManuallyEdited)
-                o.put("verified", m.verified)
-                o.put("pipelineVersion", m.pipelineVersion)
-                o.put("genres", JSONArray(m.genres))
-                o.put("languages", JSONArray(m.languages))
-                o.put("originalYear", m.originalYear)
-                o.put("editionYear", m.editionYear)
-                o.put("releaseType", m.releaseType.value)
-                o.put("titleInfo", infoToJson(m.titleInfo))
-                o.put("artistInfo", infoToJson(m.artistInfo))
-                o.put("albumInfo", infoToJson(m.albumInfo))
-                o.put("genreInfo", infoToJson(m.genreInfo))
-                o.put("yearInfo", infoToJson(m.yearInfo))
-                o.put("languageInfo", infoToJson(m.languageInfo))
-                o.put("needsRetry", m.needsRetry)
-                o.put("sourceModifiedAt", m.sourceModifiedAt)
-                o.put("sourceSize", m.sourceSize)
-                root.put(uri, o)
+                root.put(uri, metaToJson(m))
             }
             val target = File(ctx.filesDir, FILE_NAME)
             val tmp = File(ctx.filesDir, "$FILE_NAME.tmp")
@@ -326,6 +354,172 @@ object MetadataStore {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save metadata cache; will retry on next flush", e)
             dirty = true
+        }
+    }
+
+    // ---- Public backup: Download/MusMusik/musmusik_backup.json ----
+
+    private fun backupRelativePath(): String =
+        Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_RELATIVE_DIR + "/"
+
+    @Suppress("DEPRECATION")
+    private fun legacyBackupFile(): File = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        "$BACKUP_RELATIVE_DIR/$BACKUP_FILE_NAME"
+    )
+
+    /** Existing backup entry in MediaStore.Downloads, if any. */
+    private fun backupContentUri(ctx: Context): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        return try {
+            ctx.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?",
+                arrayOf(BACKUP_FILE_NAME, backupRelativePath()),
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to query metadata backup", e)
+            null
+        }
+    }
+
+    private fun writeBackupFile(ctx: Context, payload: String) {
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = ctx.contentResolver
+            val existing = backupContentUri(ctx)
+            if (existing != null) {
+                try {
+                    resolver.openOutputStream(existing, "wt")?.use {
+                        it.write(bytes)
+                        it.flush()
+                    }
+                    return
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not overwrite existing backup, inserting a new one", e)
+                }
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, BACKUP_FILE_NAME)
+                put(MediaStore.Downloads.MIME_TYPE, "application/json")
+                put(MediaStore.Downloads.RELATIVE_PATH, backupRelativePath())
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+            try {
+                resolver.openOutputStream(uri, "w")?.use {
+                    it.write(bytes)
+                    it.flush()
+                }
+                resolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+                    null, null
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to write metadata backup", e)
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (cleanup: Exception) {
+                    Log.w(TAG, "Failed to clean up broken backup", cleanup)
+                }
+            }
+        } else {
+            val file = legacyBackupFile()
+            file.parentFile?.mkdirs()
+            file.writeText(payload)
+        }
+    }
+
+    private fun readBackupFile(ctx: Context): String {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val uri = backupContentUri(ctx) ?: return ""
+                ctx.contentResolver.openInputStream(uri)?.use {
+                    it.readBytes().toString(Charsets.UTF_8)
+                }.orEmpty()
+            } else {
+                val file = legacyBackupFile()
+                if (file.exists()) file.readText() else ""
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read metadata backup", e)
+            ""
+        }
+    }
+
+    /**
+     * Mirrors the whole metadata cache and the AI key into the public
+     * Download/MusMusik/musmusik_backup.json so a reinstall can restore them.
+     * Called after a scan or a manual edit, never from every [put].
+     */
+    fun backupNow(context: Context) {
+        init(context)
+        val ctx = context.applicationContext
+        synchronized(lock) {
+            try {
+                val root = JSONObject()
+                root.put("version", 1)
+                root.put("savedAt", System.currentTimeMillis())
+                val meta = JSONObject()
+                for ((uri, m) in map) meta.put(uri, metaToJson(m))
+                root.put("metadata", meta)
+                val key = try {
+                    ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
+                        .getString(AiRouter.API_KEY, "").orEmpty()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to read AI key for backup", e)
+                    ""
+                }
+                root.put("ai_api_key", key)
+                writeBackupFile(ctx, root.toString())
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to create metadata backup", e)
+            }
+        }
+    }
+
+    /** Restores cache + AI key from the public backup when the local cache is empty. */
+    private fun restoreFromBackupIfNeeded() {
+        synchronized(lock) {
+            if (map.isNotEmpty()) return
+            val ctx = appContext ?: return
+            val raw = readBackupFile(ctx)
+            if (raw.isBlank()) return
+            try {
+                val root = JSONObject(raw)
+                val meta = root.optJSONObject("metadata") ?: root.optJSONObject("tracks") ?: JSONObject()
+                val keys = meta.keys()
+                var restored = 0
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val o = meta.optJSONObject(key) ?: continue
+                    try {
+                        map[key] = parseStored(key, o)
+                        restored++
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Skipping corrupted backup entry for $key", e)
+                    }
+                }
+                val key = root.optString("ai_api_key").trim()
+                if (key.isNotBlank()) {
+                    val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
+                    if (prefs.getString(AiRouter.API_KEY, "").isNullOrBlank()) {
+                        prefs.edit().putString(AiRouter.API_KEY, key).apply()
+                    }
+                }
+                if (restored > 0) {
+                    Log.i(TAG, "Restored $restored tracks from public backup")
+                    saveLocked()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to restore metadata backup", e)
+            }
         }
     }
 

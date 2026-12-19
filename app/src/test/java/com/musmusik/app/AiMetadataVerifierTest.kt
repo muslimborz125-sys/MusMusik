@@ -32,7 +32,8 @@ class AiMetadataVerifierTest {
             fileName = fileName,
             title = "Midnight Rain",
             artist = "Nova",
-            candidates = candidates
+            candidates = candidates,
+            manualFields = emptySet()
         )
 
     @Test
@@ -78,7 +79,7 @@ class AiMetadataVerifierTest {
 
     @Test
     fun ungroundedModelMemoryIsRejected() {
-        val meta = TrackMeta(title = "Midnight Rain", artist = "", album = "")
+        val meta = TrackMeta(title = "Midnight Rain", artist = "", album = "", manualFields = emptySet())
         val result = AiMetadataVerifier.AiTrackResult(
             artist = "Invented Artist",
             title = "Invented Title",
@@ -86,6 +87,7 @@ class AiMetadataVerifierTest {
             year = 1999,
             genre = "Рок",
             language = "Английский",
+            genres = emptyList(),
             confidence = "high",
             candidateIndex = -1
         )
@@ -94,13 +96,15 @@ class AiMetadataVerifierTest {
 
     @Test
     fun groundedCandidateFillsFieldsWithPerFieldStatus() {
-        val meta = TrackMeta(title = "Midnight Rain", artist = "", album = "")
+        val meta = TrackMeta(title = "Midnight Rain", artist = "", album = "", manualFields = emptySet())
         val result = AiMetadataVerifier.AiTrackResult(
             artist = "Nova",
             title = "Midnight Rain",
             album = "Real Album",
             year = 2005,
             genre = "Рок",
+            language = "",
+            genres = listOf("Рок"),
             confidence = "high",
             candidateIndex = 0
         )
@@ -116,7 +120,7 @@ class AiMetadataVerifierTest {
 
     @Test
     fun candidateForAnotherTrackIsRejectedEntirely() {
-        val meta = TrackMeta(title = "Midnight Rain", artist = "Nova", album = "")
+        val meta = TrackMeta(title = "Midnight Rain", artist = "Nova", album = "", manualFields = emptySet())
         val wrong = candidate(title = "Different Midnight Rain", artist = "Other Band")
         val result = AiMetadataVerifier.AiTrackResult(
             artist = "Other Band", title = "Different Midnight Rain", album = "Wrong Album",
@@ -127,7 +131,7 @@ class AiMetadataVerifierTest {
 
     @Test
     fun outOfRangeCandidateIndexIsRejected() {
-        val meta = TrackMeta(title = "Midnight Rain", artist = "Nova")
+        val meta = TrackMeta(title = "Midnight Rain", artist = "Nova", manualFields = emptySet())
         val result = AiMetadataVerifier.AiTrackResult(
             artist = "Nova", title = "Midnight Rain", album = "Real Album",
             confidence = "high", candidateIndex = 3
@@ -137,7 +141,7 @@ class AiMetadataVerifierTest {
 
     @Test
     fun manualEditProtectionAndNoYearMoveForward() {
-        val manual = TrackMeta(title = "My Midnight Rain", artist = "My Artist", isManuallyEdited = true)
+        val manual = TrackMeta(title = "My Midnight Rain", artist = "My Artist", manualFields = setOf(ManualFields.TITLE, ManualFields.ARTIST), pipelineVersion = 0)
         val result = AiMetadataVerifier.AiTrackResult(
             artist = "Nova", title = "Midnight Rain", album = "Real Album",
             year = 2005, confidence = "high", candidateIndex = 0
@@ -146,7 +150,8 @@ class AiMetadataVerifierTest {
 
         val meta = TrackMeta(
             title = "Midnight Rain", artist = "Nova", year = 1995,
-            yearInfo = FieldInfo("catalog", 0.9, FieldStatus.HIGH)
+            yearInfo = FieldInfo("catalog", 0.9, FieldStatus.HIGH),
+            manualFields = emptySet()
         )
         val later = result.copy(year = 2015)
         val applied = AiMetadataVerifier.applyResult(

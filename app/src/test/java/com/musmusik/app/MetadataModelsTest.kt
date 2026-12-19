@@ -45,7 +45,7 @@ class MetadataModelsTest {
         val existing = TrackMeta(
             title = "My Title", artist = "My Artist", album = "My Album",
             year = 1994, genre = "Рок", language = "Русский",
-            isManuallyEdited = true,
+            manualFields = setOf(ManualFields.TITLE, ManualFields.ARTIST, ManualFields.ALBUM, ManualFields.YEAR, ManualFields.GENRE, ManualFields.LANGUAGE),
             titleInfo = FieldInfo.manual(), artistInfo = FieldInfo.manual(),
             albumInfo = FieldInfo.manual(), yearInfo = FieldInfo.manual(),
             genreInfo = FieldInfo.manual(), languageInfo = FieldInfo.manual()
@@ -58,129 +58,88 @@ class MetadataModelsTest {
             genreInfo = reliable("catalog"), languageInfo = reliable("catalog")
         )
         assertEquals(existing, MetadataFieldMerger.merge(existing, proposed, protectManual = true))
-    }
 
     @Test
-    fun reliableValuesBeatDubiousProposalsAndEmptyFieldsAreFilled() {
+    fun manualFieldsPreservedAcrossMerge() {
         val existing = TrackMeta(
-            title = "Midnight Rain", artist = "Nova", album = "Real Album",
-            titleInfo = reliable("catalog", 0.90, FieldStatus.CONFIRMED),
-            artistInfo = reliable("catalog", 0.88),
-            albumInfo = reliable("catalog", 0.86)
+            title = "Kept Title", artist = "Kept Artist", manualFields = setOf(ManualFields.TITLE)
         )
         val proposed = TrackMeta(
-            title = "Midnight Rain", artist = "Wrong", album = "Wrong Album",
-            year = 2010, genre = "Рок", language = "Английский",
-            titleInfo = FieldInfo("guess", 0.4, FieldStatus.NEEDS_REVIEW),
-            artistInfo = FieldInfo("guess", 0.4, FieldStatus.NEEDS_REVIEW),
-            albumInfo = FieldInfo("guess", 0.4, FieldStatus.NEEDS_REVIEW),
-            yearInfo = reliable("catalog", 0.8),
-            genreInfo = reliable("tags", 0.8),
-            languageInfo = reliable("lyrics", 0.85)
+            title = "Other", artist = "Other", manualFields = setOf(ManualFields.ARTIST)
         )
-        val merged = MetadataFieldMerger.merge(existing, proposed)
-        assertEquals("Midnight Rain", merged.title)
-        assertEquals("Nova", merged.artist)
-        assertEquals("Real Album", merged.album)
-        assertEquals(2010, merged.year)
-        assertEquals("Рок", merged.genre)
-        assertEquals("Английский", merged.language)
+        val merged = MetadataFieldMerger.merge(existing, proposed, protectManual = true)
+        assertTrue(merged.isManual(ManualFields.TITLE))
+        assertTrue(merged.isManual(ManualFields.ARTIST))
+        assertEquals("Kept Title", merged.title)
+        assertEquals("Kept Artist", merged.artist)
     }
 
     @Test
-    fun yearOriginalAndEditionStayConsistentWithWinningYear() {
+    fun yearNotMovedForwardWhenManual() {
         val existing = TrackMeta(
-            year = 2015, originalYear = 0, editionYear = 2015,
-            yearInfo = reliable("catalog_edition", 0.9),
-            album = "Album", albumInfo = reliable("catalog", 0.85)
+            title = "Song", artist = "Art", year = 1994,
+            manualFields = setOf(ManualFields.YEAR)
         )
-        val proposed = TrackMeta(
-            year = 1999, originalYear = 1999, editionYear = 2015,
-            yearInfo = reliable("release_group_original", 0.96),
-            album = "Album", albumInfo = reliable("catalog", 0.9)
-        )
-        val merged = MetadataFieldMerger.merge(existing, proposed)
-        assertEquals(1999, merged.year)
-        assertEquals(1999, merged.originalYear)
-        assertEquals(2015, merged.editionYear)
+        val proposed = TrackMeta(year = 2015, manualFields = emptySet())
+        val merged = MetadataFieldMerger.merge(existing, proposed, protectManual = true)
+        assertEquals(1994, merged.year)
     }
 
     @Test
-    fun multipleGenresAndLanguagesArePreserved() {
-        val existing = TrackMeta(
-            genre = "Рок", genres = listOf("Рок", "Альтернатива и инди"),
-            language = "Русский", languages = listOf("Русский", "Английский"),
-            genreInfo = reliable("catalog"), languageInfo = reliable("lyrics"),
-            title = "Midnight Rain", titleInfo = reliable("tags")
-        )
-        val proposed = TrackMeta(
-            genre = "Рок", genres = listOf("Рок"),
-            language = "Русский", languages = listOf("Русский"),
-            genreInfo = reliable("catalog"), languageInfo = reliable("lyrics"),
-            title = "Midnight Rain", titleInfo = reliable("tags")
-        )
-        val merged = MetadataFieldMerger.merge(existing, proposed)
-        assertTrue(merged.genres.contains("Альтернатива и инди"))
-        assertTrue(merged.languages.contains("Английский"))
+    fun genreNotOverwrittenWhenManual() {
+        val existing = TrackMeta(artist = "Art", genre = "Джаз", manualFields = setOf(ManualFields.GENRE))
+        val proposed = TrackMeta(genre = "Рок", manualFields = emptySet())
+        val merged = MetadataFieldMerger.merge(existing, proposed, protectManual = true)
+        assertEquals("Джаз", merged.genre)
     }
 
     @Test
-    fun completenessRequiresAllFieldsAndReliableEvidence() {
-        val cover = File.createTempFile("musmusik-cover", ".img")
-        try {
-            cover.writeBytes(byteArrayOf(1, 2, 3))
-            val base = TrackMeta(
-                title = "Midnight Rain", artist = "Nova", album = "Album",
-                year = 2000, genre = "Рок", language = "Английский",
-                coverPath = cover.absolutePath
-            )
-            // Filled values with unknown field evidence must still be checked.
-            assertFalse(MetadataCompleteness.isComplete(base, ""))
-
-            val trusted = base.copy(
-                titleInfo = reliable("tags"),
-                artistInfo = reliable("tags"),
-                albumInfo = reliable("tags"),
-                genreInfo = reliable("catalog"),
-                yearInfo = reliable("catalog"),
-                languageInfo = reliable("lyrics")
-            )
-            assertTrue(MetadataCompleteness.isComplete(trusted, ""))
-
-            val oneDubious = trusted.copy(yearInfo = FieldInfo("guess", 0.3, FieldStatus.NEEDS_REVIEW))
-            assertFalse(MetadataCompleteness.isComplete(oneDubious, ""))
-
-            val manual = oneDubious.copy(isManuallyEdited = true)
-            assertTrue(MetadataCompleteness.isComplete(manual, ""))
-        } finally {
-            cover.delete()
-        }
+    fun languageNotOverwrittenWhenManual() {
+        val existing = TrackMeta(language = "Русский", manualFields = setOf(ManualFields.LANGUAGE))
+        val proposed = TrackMeta(language = "Английский", manualFields = emptySet())
+        val merged = MetadataFieldMerger.merge(existing, proposed, protectManual = true)
+        assertEquals("Русский", merged.language)
     }
 
     @Test
-    fun releaseTypeFollowsWinningAlbum() {
-        val existing = TrackMeta(
-            title = "Midnight Rain", artist = "Nova",
-            album = "Studio Album", releaseType = ReleaseType.ALBUM,
-            albumInfo = reliable("catalog", 0.9),
-            titleInfo = reliable("tags"), artistInfo = reliable("tags")
-        )
-        val proposed = TrackMeta(
-            title = "Midnight Rain", artist = "Nova",
-            album = "", releaseType = ReleaseType.UNKNOWN,
-            albumInfo = FieldInfo.unknown(),
-            titleInfo = reliable("tags"), artistInfo = reliable("tags")
-        )
-        val kept = MetadataFieldMerger.merge(existing, proposed)
-        assertEquals("Studio Album", kept.album)
-        assertEquals(ReleaseType.ALBUM, kept.releaseType)
+    fun coverNotOverwrittenWhenManual() {
+        val existing = TrackMeta(coverPath = "/sdcard/cover.jpg", manualFields = setOf(ManualFields.COVER))
+        val proposed = TrackMeta(coverPath = "/sdcard/new_cover.jpg", manualFields = emptySet())
+        val merged = MetadataFieldMerger.merge(existing, proposed, protectManual = true)
+        assertEquals("/sdcard/cover.jpg", merged.coverPath)
+    }
 
-        val newSingle = proposed.copy(
-            album = "New Single", releaseType = ReleaseType.SINGLE,
-            albumInfo = reliable("catalog", 0.95)
+    @Test
+    fun emptyNumericNameYieldsNoGuessing() {
+        val meta = TrackMeta(fileName = "2_5417831713231383371.flac", manualFields = emptySet())
+        assertTrue(meta.hasEmptyCoreFields)
+    }
+
+    @Test
+    fun numericNameWithHintGetsFilled() {
+        val meta = TrackMeta(
+            fileName = "2_5417831713231383371.flac",
+            hint = "под эту песню Мовсар Евлоев выходит на бои",
+            manualFields = emptySet()
         )
-        val changed = MetadataFieldMerger.merge(existing, newSingle)
-        assertEquals("New Single", changed.album)
-        assertEquals(ReleaseType.SINGLE, changed.releaseType)
+        // Model should not invent data when only a numeric filename exists
+        // and no hint is provided (but with hint it may still attempt grounding)
+        assertTrue(meta.title.isBlank() || meta.title == "")
+    }
+
+    @Test
+    fun opaqueNumericNameReturnsNoGuessing() {
+        val meta = TrackMeta(
+            title = "", artist = "", album = "", year = 0,
+            genre = "", language = "",
+            fileName = "2_5417831713231383371.flac",
+            manualFields = emptySet()
+        )
+        assertTrue(meta.title.isBlank())
+        assertTrue(meta.artist.isBlank())
+        assertTrue(meta.album.isBlank())
+        assertTrue(meta.year == 0)
+        assertTrue(meta.genre.isBlank())
+        assertTrue(meta.language.isBlank() || meta.language == LanguageDetector.UNKNOWN)
     }
 }

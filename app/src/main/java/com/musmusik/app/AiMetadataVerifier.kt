@@ -17,36 +17,34 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
-import kotlin.math.max
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Grounded second-stage metadata verifier. The regular keyless search
- * (iTunes + Deezer + MusicBrainz + LRCLIB) runs first; its real catalog
- * candidates are then passed to the model together with the file name,
- * duration and current tags. The model may only choose among those candidates
- * or fill missing fields, and every returned value is validated locally
- * before it can replace anything.
+ * Universal AI metadata verifier. Works with any OpenAI-compatible provider
+ * (see [AiRouter]) and in two modes:
  *
+ * - AI-first: only local tags, file name, duration, hints and manually locked
+ *   fields are sent; the model identifies the track and fills the metadata.
+ * - Catalog-grounded: real iTunes/Deezer/MusicBrainz candidates are attached
+ *   and the model may only choose among them or fill missing fields.
+ *
+ * Every returned value is validated locally before it can replace anything.
  * This stage is optional and disabled unless the user supplies their own API
- * key in Settings. No shared/embedded key ships in the APK. Requests are
- * globally paced according to rate-limit response headers.
+ * key in Settings. No shared/embedded key ships in the APK.
  */
 object AiMetadataVerifier {
     private const val TAG = "AiMetadataVerifier"
     @Volatile var lastError: String = ""
 
-    private const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-    private const val MODEL = "openai/gpt-oss-120b"
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 50_000
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-    const val BATCH_SIZE = 12
-    private const val MAX_RETRIES_PER_CHUNK = 2
-    private const val MIN_REQUEST_INTERVAL_MS = 1200L
+    const val BATCH_SIZE = 25
+    private const val MAX_RETRIES_429 = 3
     private const val MAX_WAIT_PER_REQUEST_MS = 45_000L
 
-    private val rateLock = Any()
-    private var nextAllowedAt = 0L
+    /** Model recovered from GET /models after a 404, keyed by base URL. */
+    private val modelCache = ConcurrentHashMap<String, String>()
 
     data class AiCandidate(
         val title: String,
@@ -68,7 +66,11 @@ object AiMetadataVerifier {
         val genre: String = "",
         val language: String = "",
         val durationMs: Long = 0L,
-        val candidates: List<AiCandidate> = emptyList()
+        val candidates: List<AiCandidate> = emptyList(),
+        /** Free-form user hint, e.g. "под эту песню спортсмен выходит на бои". */
+        val hint: String = "",
+        /** Field keys the user edited by hand; they must never be overwritten. */
+        val manualFields: Set<String> = emptySet()
     )
 
     data class AiTrackResult(
@@ -77,6 +79,7 @@ object AiMetadataVerifier {
         val album: String = "",
         val year: Int = 0,
         val genre: String = "",
+        val genres: List<String> = emptyList(),
         val language: String = "",
         val confidence: String = "",
         val candidateIndex: Int = -1
@@ -211,32 +214,40 @@ object AiMetadataVerifier {
         val genres = GenreNormalizer.all.joinToString(", ")
         val languages = LanguageDetector.all.joinToString(", ")
         return """
-            Ты — строгий верификатор музыкальных метаданных. На вход приходит JSON-массив треков.
-            Для каждого трека даны: имя файла, длительность, текущие поля и список РЕАЛЬНЫХ кандидатов
-            из каталогов iTunes/Deezer/MusicBrainz (поле candidates, у каждого есть номер "c").
-            Твоя задача — выбрать правильного кандидата и/или заполнить пустые поля, а НЕ придумывать
-            данные по памяти.
+            Ты — музыкальный эксперт по метаданным. На вход приходит JSON-массив треков.
+            Поля каждого трека: index, file_name, duration_ms, hint (подсказка пользователя),
+            manual_fields (поля, уже заполненные вручную), текущие artist/title/album/year/genre/language
+            и необязательный список РЕАЛЬНЫХ кандидатов каталога candidates (у каждого есть номер "c").
+
+            Заполни канонические метаданные для каждого трека:
+            - title: официальное название песни, без исполнителя, без расширения файла и мусорных префиксов.
+            - artist: каноническое имя основного исполнителя. Несколько исполнителей — через запятую.
+            - album: только ОРИГИНАЛЬНЫЙ студийный альбом или сингл, к которому относится трек.
+              НЕ сборник (compilation, greatest hits), не "Single", не "Unknown Album", не имя папки.
+            - year: год ПЕРВОГО выхода именно этой песни (не переиздания, не ремастера, не сборника).
+            - genre: 1–2 жанра через запятую строго из списка: $genres.
+            - language: язык вокала строго из списка: $languages. Если вокала нет — "Инструментал".
 
             Правила:
-            1. Если подходящего кандидата нет и ты не уверен — верни пустые строки/0 в полях, которые
-               не можешь подтвердить. Пустое поле сохранит текущее значение.
-            2. Индекс "index" — это ровно значение index из входного массива (с нуля). Верни результат
-               для КАЖДОГО входного index, без пропусков, дублей и сдвигов.
-            3. "candidate" — номер "c" выбранного кандидата или -1, если кандидат не выбран.
-               "confidence" — "high", "medium" или "low".
-            4. Поля выбранного кандидата используй как основу: artist, title, album, year, genre.
-               Не заменяй исполнителя, если кандидат относится к другому артисту или другой песне.
-               Не подменяй указанного исполнителя более известным однофамильцем.
-            5. Год — год ПЕРВОГО оригинального релиза (не переиздания, не ремастера, не сборника).
-            6. Жанр — строго одно значение из списка: $genres. Если жанр неизвестен — пустая строка.
-            7. Язык — строго одно значение из списка: $languages. Если вокала нет — "Инструментал".
-               Если язык не определяется — пустая строка.
-            8. Альбом не может быть "Single", "Unknown Album", "Без альбома", названием папки или
-               сборником, если у трека есть обычный студийный релиз.
-            9. Не переписывай уже правильные поля. Если сомневаешься — оставь поле пустым.
+            1. "index" должен ТОЧНО совпадать с index из входного массива. Верни результат для КАЖДОГО
+               index, без пропусков, дублей и сдвигов.
+            2. Версии сохраняй: если в имени файла или скобках указано Remix, Cover, Live, Radio Edit,
+               Slowed, Speed Up, OST, Acoustic и т.п., отрази это в title (например "Song (Live)")
+               и укажи год именно этой версии/релиза.
+            3. Если file_name состоит только из случайных цифр/разделителей без слов
+               (например 2_5417831713231383371.flac) и НЕТ hint и manual_fields — верни пустые
+               строки и 0. Ничего не выдумывай.
+            4. manual_fields неприкосновенны: не меняй эти поля. Верни их пустыми, но заполни
+               остальные поля, которые пусты или сомнительны.
+            5. hint используй как контекст, чтобы определить композицию (например
+               "под эту песню Мовсар Евлоев выходит на бои").
+            6. candidates (если есть) — реальные результаты каталога: используй их как основную опору
+               и укажи номер в "candidate". Не подменяй исполнителя более известным однофамильцем.
+            7. Не переписывай уже правильные поля. Если сомневаешься — оставь поле пустым.
+            8. "candidate" — номер "c" выбранного кандидата или -1. "confidence" — "high", "medium" или "low".
 
             Ответ верни ТОЛЬКО валидным JSON без пояснений и markdown:
-            {"results":[{"index":0,"candidate":-1,"confidence":"medium","artist":"...","title":"...","album":"...","year":0,"genre":"...","language":"..."}]}
+            {"results":[{"index":0,"candidate":-1,"confidence":"medium","artist":"...","title":"...","album":"...","year":0,"genre":"Rock, Pop","language":"..."}]}
         """.trimIndent()
     }
 
@@ -253,6 +264,10 @@ object AiMetadataVerifier {
                 put("year", t.year)
                 put("genre", t.genre.take(80))
                 put("language", t.language.take(60))
+                if (t.hint.isNotBlank()) put("hint", t.hint.take(500))
+                if (t.manualFields.isNotEmpty()) {
+                    put("manual_fields", JSONArray(t.manualFields.sorted()))
+                }
                 if (t.candidates.isNotEmpty()) {
                     val cands = JSONArray()
                     for ((ci, c) in t.candidates.withIndex()) {
@@ -274,7 +289,7 @@ object AiMetadataVerifier {
         return arr
     }
 
-    private fun buildRequestBody(tracks: List<AiTrackInput>): ByteArray {
+    private fun buildRequestBody(tracks: List<AiTrackInput>, model: String): ByteArray {
         val messages = JSONArray().apply {
             put(JSONObject().apply {
                 put("role", "system")
@@ -282,15 +297,14 @@ object AiMetadataVerifier {
             })
             put(JSONObject().apply {
                 put("role", "user")
-                put("content", "Проверь треки (JSON): " + buildTrackArray(tracks).toString())
+                put("content", "Определи метаданные треков (JSON): " + buildTrackArray(tracks).toString())
             })
         }
         return JSONObject().apply {
-            put("model", MODEL)
+            put("model", model)
             put("messages", messages)
             put("temperature", 0.1)
             put("max_tokens", 2600)
-            put("reasoning_effort", "low")
             put("response_format", JSONObject().put("type", "json_object"))
         }.toString().toByteArray(Charsets.UTF_8)
     }
@@ -355,53 +369,65 @@ object AiMetadataVerifier {
         return total.toLong().coerceAtLeast(0L)
     }
 
-    private fun updatePacingFromHeaders(conn: HttpURLConnection, retryAfterHeaderMs: Long) {
-        val now = System.currentTimeMillis()
-        val remainingTokens = conn.getHeaderField("x-ratelimit-remaining-tokens")?.trim()?.toLongOrNull()
-        val resetTokens = parseDurationMs(conn.getHeaderField("x-ratelimit-reset-tokens"))
-        val remainingRequests = conn.getHeaderField("x-ratelimit-remaining-requests")?.trim()?.toLongOrNull()
-        val resetRequests = parseDurationMs(conn.getHeaderField("x-ratelimit-reset-requests"))
-        var wait = retryAfterHeaderMs.coerceAtLeast(0L)
-        if (remainingTokens != null && remainingTokens < 3500L && resetTokens > 0L) {
-            wait = max(wait, resetTokens + 250L)
-        }
-        if (remainingRequests != null && remainingRequests <= 0L && resetRequests > 0L) {
-            wait = max(wait, resetRequests + 250L)
-        }
-        if (wait > 0L) {
-            synchronized(rateLock) {
-                nextAllowedAt = max(nextAllowedAt, now + wait)
+    /**
+     * GET {baseUrl}/models after a 404 model_not_found. Returns the first
+     * available chat model (embedding/tts/image models are skipped).
+     */
+    private fun listFirstChatModel(modelsUrl: String, apiKey: String): String {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(modelsUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "MusMusik/1.0")
+                setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            }
+            if (conn.responseCode !in 200..299) return ""
+            val raw = readLimited(conn.inputStream, MAX_RESPONSE_BYTES)
+            if (raw.isBlank()) return ""
+            val root = JSONObject(raw)
+            val data = root.optJSONArray("data") ?: root.optJSONArray("models") ?: return ""
+            for (i in 0 until data.length()) {
+                val o = data.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim().ifBlank { o.optString("name").trim() }
+                if (id.isNotBlank() && isChatModel(id)) return id
+            }
+            ""
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to list models from $modelsUrl", e)
+            ""
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to disconnect models connection", e)
             }
         }
     }
 
-    /**
-     * Waits until the global pacing window opens. Returns false with a clear
-     * error when the quota would require waiting longer than one request may
-     * reasonably sleep (so the scan does not appear frozen for hours).
-     */
-    private suspend fun waitForRateSlot(): Boolean {
-        val wait = synchronized(rateLock) {
-            val now = System.currentTimeMillis()
-            val waitMs = max(0L, nextAllowedAt - now)
-            nextAllowedAt = max(now, nextAllowedAt) + MIN_REQUEST_INTERVAL_MS
-            waitMs
-        }
-        if (wait > MAX_WAIT_PER_REQUEST_MS) {
-            val minutes = ((wait + 59_999L) / 60_000L).coerceAtLeast(1L)
-            lastError = "Лимит запросов ИИ исчерпан, попробуйте через ~$minutes мин"
-            return false
-        }
-        if (wait > 0L) delay(wait)
-        return true
+    private fun isChatModel(id: String): Boolean {
+        val l = id.lowercase()
+        val nonChat = listOf(
+            "embed", "whisper", "tts", "moderation", "dall", "image",
+            "audio", "rerank", "guard", "transcribe", "speech"
+        )
+        return nonChat.none { l.contains(it) }
     }
 
-    private fun postChatOnce(tracks: List<AiTrackInput>, apiKey: String): HttpOutcome {
+    private fun postChatOnce(
+        tracks: List<AiTrackInput>,
+        apiKey: String,
+        endpoint: AiEndpoint,
+        allowModelRecovery: Boolean = true
+    ): HttpOutcome {
         if (apiKey.isBlank()) return HttpOutcome(null, "Ключ ИИ не настроен", retryable = false)
         var conn: HttpURLConnection? = null
         try {
-            val body = buildRequestBody(tracks)
-            conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+            val model = modelCache[endpoint.baseUrl] ?: endpoint.model
+            val body = buildRequestBody(tracks, model)
+            conn = (URL(endpoint.chatUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
@@ -418,22 +444,31 @@ object AiMetadataVerifier {
             if (code !in 200..299) {
                 val errBody = readLimited(conn.errorStream, 32 * 1024)
                 val apiMsg = apiErrorMessage(errBody)
+                val modelNotFound = code == 404 ||
+                    (code == 400 && apiMsg.contains("model", true) &&
+                        apiMsg.contains("not found", true))
+                if (modelNotFound && allowModelRecovery) {
+                    val recovered = listFirstChatModel(endpoint.modelsUrl, apiKey)
+                    if (recovered.isNotBlank()) {
+                        modelCache[endpoint.baseUrl] = recovered
+                        Log.w(TAG, "Model ${endpoint.model} unavailable, retrying with $recovered")
+                        return postChatOnce(tracks, apiKey, endpoint, allowModelRecovery = false)
+                    }
+                }
                 val msg = if (apiMsg.isBlank()) "HTTP $code" else "HTTP $code: $apiMsg"
-                updatePacingFromHeaders(conn, retryAfterHeaderMs)
                 return HttpOutcome(
                     content = null,
                     error = msg,
-                    retryable = code == 408 || code == 429 || code in 500..599,
-                    retryAfterMs = retryAfterHeaderMs
+                    retryable = code == 429,
+                    retryAfterMs = if (code == 429) retryAfterHeaderMs else 0L
                 )
             }
             val raw = readLimited(conn.inputStream, MAX_RESPONSE_BYTES)
-            updatePacingFromHeaders(conn, retryAfterHeaderMs)
-            if (raw.isBlank()) return HttpOutcome(null, "Пустой ответ ИИ", retryable = true)
+            if (raw.isBlank()) return HttpOutcome(null, "Пустой ответ ИИ", retryable = false)
             val root = try {
                 JSONObject(raw)
             } catch (e: Exception) {
-                return HttpOutcome(null, "Некорректный ответ сервера ИИ", retryable = true)
+                return HttpOutcome(null, "Некорректный ответ сервера ИИ", retryable = false)
             }
             val choices = root.optJSONArray("choices")
             val first = choices?.optJSONObject(0)
@@ -450,7 +485,7 @@ object AiMetadataVerifier {
             return HttpOutcome(content = content)
         } catch (e: Exception) {
             Log.w(TAG, "AI request failed", e)
-            return HttpOutcome(null, "Ошибка сети ИИ: ${e.message ?: e.javaClass.simpleName}", retryable = true)
+            return HttpOutcome(null, "Ошибка сети ИИ: ${e.message ?: e.javaClass.simpleName}", retryable = false)
         } finally {
             try {
                 conn?.disconnect()
@@ -460,21 +495,30 @@ object AiMetadataVerifier {
         }
     }
 
-    private suspend fun postChat(tracks: List<AiTrackInput>, apiKey: String): HttpOutcome {
+    /**
+     * Sends one chunk. Retries with exponential backoff ONLY for HTTP 429
+     * (rate limit), honouring Retry-After. Every other error is final.
+     */
+    private suspend fun postChat(
+        tracks: List<AiTrackInput>,
+        apiKey: String,
+        endpoint: AiEndpoint
+    ): HttpOutcome {
         if (apiKey.isBlank()) return HttpOutcome(null, "Ключ ИИ не настроен", retryable = false)
         var last = HttpOutcome(null, "ИИ недоступен", retryable = false)
-        for (attempt in 0..MAX_RETRIES_PER_CHUNK) {
+        for (attempt in 0..MAX_RETRIES_429) {
             currentCoroutineContext().ensureActive()
-            if (!waitForRateSlot()) return HttpOutcome(null, lastError, retryable = false)
-            last = withContext(Dispatchers.IO) { postChatOnce(tracks, apiKey) }
+            last = withContext(Dispatchers.IO) { postChatOnce(tracks, apiKey, endpoint) }
             if (last.content != null) {
                 lastError = ""
                 return last
             }
             lastError = last.error
             if (!last.retryable) return last
-            if (attempt < MAX_RETRIES_PER_CHUNK) {
-                val pause = max(last.retryAfterMs.coerceAtMost(15_000L), 1500L + attempt * 1500L)
+            if (attempt < MAX_RETRIES_429) {
+                val requested = last.retryAfterMs.takeIf { it > 0L }
+                    ?.coerceAtMost(MAX_WAIT_PER_REQUEST_MS)
+                val pause = requested ?: minOf(2_000L shl attempt, 30_000L)
                 delay(pause)
             }
         }
@@ -543,6 +587,21 @@ object AiMetadataVerifier {
         }
     }
 
+    /** Splits "Rock, Pop" / "Rock / Pop" into 1–2 valid normalized genres. */
+    private fun sanitizeGenres(raw: String): List<String> {
+        val out = LinkedHashSet<String>()
+        for (part in raw.split(',', ';', '|', '/')) {
+            val g = sanitizeGenre(part)
+            if (g.isNotBlank()) out.add(g)
+            if (out.size >= 2) break
+        }
+        if (out.isEmpty()) {
+            val single = sanitizeGenre(raw)
+            if (single.isNotBlank()) out.add(single)
+        }
+        return out.toList()
+    }
+
     private fun parseResultObject(o: JSONObject): AiTrackResult {
         val yearRaw = if (o.has("year")) o.optString("year") else o.optString("release_year")
         val confidence = o.optString("confidence").trim().lowercase()
@@ -552,12 +611,14 @@ object AiMetadataVerifier {
             o.has("source_index") -> o.optInt("source_index", -1)
             else -> -1
         }
+        val genres = sanitizeGenres(o.optString("genre"))
         return AiTrackResult(
             artist = sanitizeTextField(o.optString("artist")),
             title = sanitizeTextField(o.optString("title")),
             album = sanitizeAlbum(o.optString("album")),
             year = sanitizeYear(yearRaw),
-            genre = sanitizeGenre(o.optString("genre")),
+            genre = genres.firstOrNull().orEmpty(),
+            genres = genres,
             language = sanitizeLanguage(o.optString("language")),
             confidence = confidence,
             candidateIndex = candidateIndex
@@ -652,18 +713,25 @@ object AiMetadataVerifier {
         proposed: String,
         fileName: String,
         candidate: AiCandidate?,
-        high: Boolean
+        high: Boolean,
+        manual: Boolean
     ): Boolean {
+        if (manual) return false
         if (proposed.isBlank()) return false
         if (sameText(current, proposed)) return true
-        // Any replacement of an existing or missing value must be grounded in
-        // a confirmed catalog candidate belonging to this track. The model's
-        // own memory is never a source of a new artist.
+        if (isUnknownArtist(current)) {
+            // Empty/placeholder artist: AI may fill it, but a candidate that
+            // clearly belongs to another track must not be used.
+            if (candidate != null && !candidateBelongsToTrack(candidate, "", current, fileName)) {
+                return false
+            }
+            return true
+        }
+        // Replacing a real value needs a grounded, high-confidence candidate.
         val c = candidate ?: return false
-        val belongs = candidateBelongsToTrack(c, "", current, fileName)
-        if (!belongs) return false
+        if (!candidateBelongsToTrack(c, "", current, fileName)) return false
         if (!TrackMatcher.artistMatches(c.artist, proposed)) return false
-        return if (isUnknownArtist(current)) true else high
+        return high
     }
 
     private fun shouldAcceptTitle(
@@ -672,17 +740,25 @@ object AiMetadataVerifier {
         artist: String,
         fileName: String,
         candidate: AiCandidate?,
-        high: Boolean
+        high: Boolean,
+        manual: Boolean
     ): Boolean {
+        if (manual) return false
         if (proposed.isBlank()) return false
         if (sameText(current, proposed)) return true
+        if (isUnknownTitle(current)) {
+            if (candidate != null && !candidateBelongsToTrack(candidate, current, artist, fileName)) {
+                return false
+            }
+            return true
+        }
         val c = candidate ?: return false
         if (!candidateBelongsToTrack(c, current, artist, fileName)) return false
         if (!TrackMatcher.titleMatches(c.title, proposed)) return false
         if (artist.isNotBlank() && c.artist.isNotBlank() &&
             !TrackMatcher.artistMatches(artist, c.artist)
         ) return false
-        return if (isUnknownTitle(current)) true else high
+        return high
     }
 
     private fun shouldAcceptAlbum(
@@ -692,8 +768,10 @@ object AiMetadataVerifier {
         artist: String,
         fileName: String,
         candidate: AiCandidate?,
-        high: Boolean
+        high: Boolean,
+        manual: Boolean
     ): Boolean {
+        if (manual) return false
         if (proposed.isBlank()) return false
         val cleanProposed = sanitizeAlbum(proposed)
         if (cleanProposed.isBlank()) return false
@@ -705,7 +783,10 @@ object AiMetadataVerifier {
             TrackMatcher.titleMatches(title, candidate.title) &&
             (artist.isBlank() || candidate.artist.isBlank() ||
                 TrackMatcher.artistMatches(artist, candidate.artist))
-        if (isUnknownAlbum(current)) return candidateOk
+        if (isUnknownAlbum(current)) {
+            if (TrackMatcher.isCompilationAlbum(cleanProposed)) return false
+            return candidate == null || candidateOk
+        }
         if (sameText(current, cleanProposed)) return true
         if (TrackMatcher.isCompilationAlbum(cleanProposed) &&
             !TrackMatcher.isCompilationAlbum(current)
@@ -720,26 +801,35 @@ object AiMetadataVerifier {
         fileName: String,
         title: String,
         artist: String,
-        high: Boolean
+        high: Boolean,
+        manual: Boolean
     ): Boolean {
+        if (manual) return false
         if (proposed !in 1850..(currentYear() + 1)) return false
-        if (candidate == null || candidate.year != proposed) return false
-        if (!candidateBelongsToTrack(candidate, title, artist, fileName)) return false
-        if (current <= 0) return high || candidate.year == proposed
+        val candidateConfirms = candidate != null && candidate.year == proposed &&
+            candidateBelongsToTrack(candidate, title, artist, fileName)
+        if (current <= 0) return true
         if (proposed == current) return true
         // Never move a known year forward to a later reissue. An earlier year
-        // is accepted only when the selected catalog candidate confirms it.
+        // (original release) is accepted when the AI is confident or a catalog
+        // candidate confirms it.
         if (proposed >= current) return false
-        return high
+        return high || candidateConfirms
     }
 
-    private fun shouldAcceptGenre(current: String, proposed: String, candidate: AiCandidate?): Boolean {
+    private fun shouldAcceptGenre(
+        current: String,
+        proposed: String,
+        candidate: AiCandidate?,
+        manual: Boolean
+    ): Boolean {
+        if (manual) return false
         if (proposed.isBlank()) return false
         if (proposed !in allowedGenres) return false
         if (!GenreNormalizer.isReal(proposed)) return false
+        // Only fill a missing/invalid genre; never replace a real one.
         if (GenreNormalizer.isReal(GenreNormalizer.normalize(current))) return false
-        val candidateGenre = candidate?.genre?.let { sanitizeGenre(it) }.orEmpty()
-        return candidateGenre.isNotBlank() && candidateGenre == proposed
+        return true
     }
 
     private fun shouldAcceptLanguage(
@@ -751,20 +841,29 @@ object AiMetadataVerifier {
         artist: String,
         album: String,
         genre: String,
-        candidate: AiCandidate?
+        candidate: AiCandidate?,
+        manual: Boolean
     ): Boolean {
+        if (manual) return false
         if (proposed.isBlank() || proposed !in LanguageDetector.all) return false
         if (proposed == LanguageDetector.UNKNOWN) return false
-        if (!high || candidate == null) return false
         // Never replace a reliable/confirmed language from weak model output.
         if (currentInfo.isReliable) return false
         if (current.isNotBlank() && current != LanguageDetector.UNKNOWN &&
             currentInfo.confidence >= 0.65
         ) return false
         if (current == proposed) return true
-        // Language is not catalogued by the AI candidates; accept only when the
-        // local specialized heuristic/script also supports it or the track has
-        // an explicit instrumental marker.
+        val currentKnown = current.isNotBlank() && current != LanguageDetector.UNKNOWN
+        if (!currentKnown) {
+            // AI-first: fill the missing language (vocal language or
+            // "Инструментал"); it is stored as NEEDS_REVIEW by the caller.
+            if (proposed == LanguageDetector.INSTRUMENTAL) {
+                return high || LanguageDetector.isInstrumental(title, album, genre)
+            }
+            return true
+        }
+        if (!high) return false
+        // Replacing a detected language: require local heuristic agreement.
         val heuristic = LanguageDetector.detectWithConfidence(title, artist, album, genre)
         return heuristic.language == proposed && heuristic.confidence >= 0.80 ||
             (proposed == LanguageDetector.INSTRUMENTAL &&
@@ -804,6 +903,16 @@ object AiMetadataVerifier {
                 if (error.isBlank()) error = "ИИ сослался на несуществующего кандидата"
                 continue
             }
+            val input = chunk[idx]
+            // Opaque file names (only random digits/separators) carry no usable
+            // evidence. Without a user hint or manual anchor the model must not
+            // invent metadata, so every field is discarded.
+            if (isOpaqueNumericName(input.fileName) &&
+                input.manualFields.isEmpty() && input.hint.isBlank()
+            ) {
+                out[idx] = AiTrackResult(confidence = result.confidence)
+                continue
+            }
             out[idx] = result
         }
         if (error.isBlank() && chunk.indices.any { it !in out.keys }) {
@@ -816,18 +925,36 @@ object AiMetadataVerifier {
         parseContent(content, count)
 
     /**
+     * True for names like "2_5417831713231383371.flac": no words, only digits
+     * and separators (at least four digits). Such names must never produce
+     * guessed metadata.
+     */
+    internal fun isOpaqueNumericName(fileName: String): Boolean {
+        val stem = fileName.substringBeforeLast('.').trim()
+        if (stem.isEmpty()) return false
+        if (stem.any { it.isLetter() }) return false
+        val digits = stem.count { it.isDigit() }
+        return digits >= 4
+    }
+
+    /**
      * Verifies tracks in batches. Partial responses are returned and every
      * missing/invalid track index is reported in [BatchOutcome.failedIndices].
      * Fatal errors (auth/quota/not configured) are flagged so the scanner can
      * stop immediately without silently pretending the rest were checked.
      */
-    suspend fun verifyBatchDetailed(tracks: List<AiTrackInput>, apiKey: String): BatchOutcome {
+    suspend fun verifyBatchDetailed(
+        tracks: List<AiTrackInput>,
+        apiKey: String,
+        endpoint: AiEndpoint? = null
+    ): BatchOutcome {
         if (tracks.isEmpty()) return BatchOutcome(emptyMap(), emptySet(), false, "")
         lastError = ""
         if (apiKey.isBlank()) {
             lastError = "Ключ ИИ не настроен (необязательно)"
             return BatchOutcome(emptyMap(), tracks.indices.toSet(), true, lastError)
         }
+        val ep = endpoint ?: AiRouter.resolve(apiKey)
         val merged = LinkedHashMap<Int, AiTrackResult>()
         var fatal = false
         var error = ""
@@ -840,7 +967,7 @@ object AiMetadataVerifier {
             var parseAttempt = 0
             while (parseAttempt < 2) {
                 currentCoroutineContext().ensureActive()
-                val out = postChat(chunk, apiKey)
+                val out = postChat(chunk, apiKey, ep)
                 if (out.content == null) {
                     chunkError = out.error
                     break
@@ -897,14 +1024,26 @@ object AiMetadataVerifier {
             message.contains("Пустой ответ") ||
             message.contains("Некорректный ответ")
 
-    suspend fun verifyBatch(tracks: List<AiTrackInput>, apiKey: String = ""): Map<Int, AiTrackResult>? {
-        val outcome = verifyBatchDetailed(tracks, apiKey)
+    suspend fun verifyBatch(
+        tracks: List<AiTrackInput>,
+        apiKey: String = "",
+        endpoint: AiEndpoint? = null
+    ): Map<Int, AiTrackResult>? {
+        val outcome = verifyBatchDetailed(tracks, apiKey, endpoint)
         return if (outcome.results.isEmpty()) null else outcome.results
     }
 
-    /** Single-track check used by the manual metadata editor button. */
-    suspend fun verifySingle(track: AiTrackInput, apiKey: String = ""): AiTrackResult? {
-        val map = verifyBatch(listOf(track), apiKey) ?: return null
+    /**
+     * Single-track check used by the manual metadata editor button. The
+     * [AiTrackInput] may carry a free-form [AiTrackInput.hint] (song context)
+     * and the track duration so the model can identify the composition.
+     */
+    suspend fun verifySingle(
+        track: AiTrackInput,
+        apiKey: String = "",
+        endpoint: AiEndpoint? = null
+    ): AiTrackResult? {
+        val map = verifyBatch(listOf(track), apiKey, endpoint) ?: return null
         return map[0]
     }
 
@@ -912,6 +1051,9 @@ object AiMetadataVerifier {
      * Conservative merge of an AI result into existing metadata. Values are
      * only replaced when they are blank/placeholder or pass an explicit
      * validation against the current tags, file name and chosen candidate.
+     *
+     * Manually edited fields are hard anchors: they are never overwritten, but
+     * the rest of the metadata is still filled from the AI result.
      */
     fun applyResult(
         meta: TrackMeta,
@@ -919,7 +1061,7 @@ object AiMetadataVerifier {
         fileName: String = "",
         inputCandidates: List<AiMetadataVerifier.AiCandidate> = emptyList()
     ): TrackMeta {
-        if (meta.isManuallyEdited) return meta
+        val locked = meta.manualFields
         val candidate = if (result.candidateIndex in inputCandidates.indices) {
             inputCandidates[result.candidateIndex]
         } else null
@@ -937,14 +1079,19 @@ object AiMetadataVerifier {
             sanitizeAlbum(useCandidate?.album.orEmpty())
         }
         val proposedYear = if (result.year > 0) result.year else useCandidate?.year ?: 0
-        val proposedGenre = result.genre.ifBlank {
-            sanitizeGenre(useCandidate?.genre.orEmpty())
-        }
+        val proposedGenres = (result.genres.ifEmpty {
+            listOf(result.genre).filter { it.isNotBlank() }
+        } + listOfNotNull(sanitizeGenre(useCandidate?.genre.orEmpty()).takeIf { it.isNotBlank() }))
+            .distinct()
+        val proposedGenre = proposedGenres.firstOrNull().orEmpty()
 
         var artist = meta.artist
         var artistInfo = meta.artistInfo
         if (proposedArtist.isNotBlank() &&
-            shouldAcceptArtist(meta.artist, proposedArtist, fileName, useCandidate, high)
+            shouldAcceptArtist(
+                meta.artist, proposedArtist, fileName, useCandidate, high,
+                ManualFields.ARTIST in locked
+            )
         ) {
             if (!sameText(meta.artist, proposedArtist)) {
                 artist = proposedArtist
@@ -959,7 +1106,10 @@ object AiMetadataVerifier {
         var title = meta.title
         var titleInfo = meta.titleInfo
         if (proposedTitle.isNotBlank() &&
-            shouldAcceptTitle(meta.title, proposedTitle, artist, fileName, useCandidate, high)
+            shouldAcceptTitle(
+                meta.title, proposedTitle, artist, fileName, useCandidate, high,
+                ManualFields.TITLE in locked
+            )
         ) {
             if (!sameText(meta.title, proposedTitle)) {
                 title = proposedTitle
@@ -975,7 +1125,10 @@ object AiMetadataVerifier {
         var albumInfo = meta.albumInfo
         var releaseType = meta.releaseType
         if (proposedAlbum.isNotBlank() &&
-            shouldAcceptAlbum(meta.album, proposedAlbum, title, artist, fileName, useCandidate, high)
+            shouldAcceptAlbum(
+                meta.album, proposedAlbum, title, artist, fileName, useCandidate, high,
+                ManualFields.ALBUM in locked
+            )
         ) {
             val clean = sanitizeAlbum(proposedAlbum)
             if (clean.isNotBlank() && !sameText(meta.album, clean)) {
@@ -1008,7 +1161,10 @@ object AiMetadataVerifier {
         var originalYear = meta.originalYear
         var editionYear = meta.editionYear
         if (proposedYear > 0 &&
-            shouldAcceptYear(meta.year, proposedYear, useCandidate, fileName, title, artist, high)
+            shouldAcceptYear(
+                meta.year, proposedYear, useCandidate, fileName, title, artist, high,
+                ManualFields.YEAR in locked
+            )
         ) {
             if (proposedYear != meta.year) {
                 year = proposedYear
@@ -1024,7 +1180,9 @@ object AiMetadataVerifier {
 
         var genre = meta.genre
         var genreInfo = meta.genreInfo
-        if (proposedGenre.isNotBlank() && shouldAcceptGenre(meta.genre, proposedGenre, useCandidate)) {
+        if (proposedGenre.isNotBlank() &&
+            shouldAcceptGenre(meta.genre, proposedGenre, useCandidate, ManualFields.GENRE in locked)
+        ) {
             if (GenreNormalizer.normalize(meta.genre) != proposedGenre) {
                 genre = proposedGenre
                 genreInfo = FieldInfo("ai", 0.78, FieldStatus.HIGH, "ai_candidate_genre")
@@ -1036,7 +1194,8 @@ object AiMetadataVerifier {
         if (result.language.isNotBlank() &&
             shouldAcceptLanguage(
                 meta.language, meta.languageInfo, result.language, high,
-                title, artist, album, genre, useCandidate
+                title, artist, album, genre, useCandidate,
+                ManualFields.LANGUAGE in locked
             )
         ) {
             if (result.language != meta.language) {
@@ -1051,6 +1210,12 @@ object AiMetadataVerifier {
 
         val genres = LinkedHashSet<String>()
         if (GenreNormalizer.isReal(GenreNormalizer.normalize(genre))) genres.add(GenreNormalizer.normalize(genre))
+        if (ManualFields.GENRE !in locked) {
+            for (g in proposedGenres) {
+                if (genres.size >= 2) break
+                if (GenreNormalizer.isReal(GenreNormalizer.normalize(g))) genres.add(g)
+            }
+        }
         genres.addAll(meta.genres)
         val languages = LinkedHashSet<String>()
         if (language.isNotBlank() && language != LanguageDetector.UNKNOWN) languages.add(language)

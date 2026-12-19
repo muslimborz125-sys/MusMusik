@@ -127,6 +127,48 @@ data class FieldInfo(
     }
 }
 
+object ManualFields {
+    const val TITLE = "title"
+    const val ARTIST = "artist"
+    const val ALBUM = "album"
+    const val YEAR = "year"
+    const val GENRE = "genre"
+    const val LANGUAGE = "language"
+    const val COVER = "cover"
+
+    val core: List<String> = listOf(TITLE, ARTIST, ALBUM, YEAR, GENRE, LANGUAGE)
+
+    fun nonEmpty(
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+        year: Int = 0,
+        genre: String = "",
+        language: String = "",
+        coverPath: String = ""
+    ): Set<String> {
+        val out = LinkedHashSet<String>()
+        if (title.isNotBlank()) out.add(TITLE)
+        if (artist.isNotBlank()) out.add(ARTIST)
+        if (album.isNotBlank()) out.add(ALBUM)
+        if (year > 0) out.add(YEAR)
+        if (genre.isNotBlank()) out.add(GENRE)
+        if (language.isNotBlank() && language != LanguageDetector.UNKNOWN) out.add(LANGUAGE)
+        if (coverPath.isNotBlank()) out.add(COVER)
+        return out
+    }
+
+    fun nonEmpty(meta: TrackMeta): Set<String> = nonEmpty(
+        title = meta.title,
+        artist = meta.artist,
+        album = meta.album,
+        year = meta.year,
+        genre = meta.genre,
+        language = meta.language,
+        coverPath = meta.coverPath
+    )
+}
+
 data class TrackMeta(
     val title: String = "",
     val artist: String = "",
@@ -138,7 +180,8 @@ data class TrackMeta(
     val source: String = "",
     val mbid: String = "",
     val updatedAt: Long = 0L,
-    val isManuallyEdited: Boolean = false,
+    /** Field keys (see [ManualFields]) explicitly locked by the user. */
+    val manualFields: Set<String> = emptySet(),
     /** True once the track was fully processed; legacy aggregate flag. */
     val verified: Boolean = false,
     /** Version of the metadata pipeline that produced this entry. */
@@ -163,6 +206,18 @@ data class TrackMeta(
     /** MediaStore SIZE at the time this entry was produced. */
     val sourceSize: Long = 0L
 ) {
+    /** Backwards-compatible aggregate lock flag derived from [manualFields]. */
+    val isManuallyEdited: Boolean
+        get() = manualFields.isNotEmpty()
+
+    fun isManual(field: String): Boolean = field in manualFields
+
+    /** True when one of the six core fields is empty/unknown. */
+    val hasEmptyCoreFields: Boolean
+        get() = title.isBlank() || artist.isBlank() || album.isBlank() ||
+            year <= 0 || genre.isBlank() || !GenreNormalizer.isReal(GenreNormalizer.normalize(genre)) ||
+            language.isBlank() || language == LanguageDetector.UNKNOWN
+
     val hasData: Boolean
         get() = title.isNotBlank() || artist.isNotBlank() || album.isNotBlank() ||
                 year > 0 || genre.isNotBlank()
@@ -234,7 +289,7 @@ object MetadataCompleteness {
         if (genre.isBlank() || !GenreNormalizer.isReal(genre)) return false
         if (meta.language.isBlank() || meta.language == LanguageDetector.UNKNOWN) return false
         if (meta.coverPath.isBlank() || !java.io.File(meta.coverPath).exists()) return false
-        if (meta.isManuallyEdited) return true
+        if (meta.manualFields.isNotEmpty()) return true
         // A reliable fast-path result skips heavy network work only when every
         // field carries evidence that is at least "high confidence".
         return listOf(
@@ -290,25 +345,38 @@ object MetadataFieldMerger {
     fun merge(existing: TrackMeta?, proposed: TrackMeta, protectManual: Boolean = true): TrackMeta {
         if (existing == null) return proposed
         if (proposed.isManuallyEdited) return proposed
-        if (protectManual && existing.isManuallyEdited) return existing
+        val locked = if (protectManual) existing.manualFields else emptySet()
 
-        val (title, titleInfo) = chooseString(
+        val mergedTitle = chooseString(
             existing.title, existing.titleInfo, proposed.title, proposed.titleInfo, ::validTitle
         )
-        val (artist, artistInfo) = chooseString(
+        val title = if (ManualFields.TITLE in locked) existing.title else mergedTitle.first
+        val titleInfo = if (ManualFields.TITLE in locked) existing.titleInfo else mergedTitle.second
+
+        val mergedArtist = chooseString(
             existing.artist, existing.artistInfo, proposed.artist, proposed.artistInfo, ::validArtist
         )
-        val (album, albumInfo) = chooseString(
+        val artist = if (ManualFields.ARTIST in locked) existing.artist else mergedArtist.first
+        val artistInfo = if (ManualFields.ARTIST in locked) existing.artistInfo else mergedArtist.second
+
+        val mergedAlbum = chooseString(
             existing.album, existing.albumInfo, proposed.album, proposed.albumInfo, ::validAlbum
         )
-        val (genre, genreInfo) = chooseString(
+        val album = if (ManualFields.ALBUM in locked) existing.album else mergedAlbum.first
+        val albumInfo = if (ManualFields.ALBUM in locked) existing.albumInfo else mergedAlbum.second
+
+        val mergedGenre = chooseString(
             existing.genre, existing.genreInfo, proposed.genre, proposed.genreInfo,
             { it.isNotBlank() && GenreNormalizer.isReal(GenreNormalizer.normalize(it)) }
         )
+        val genre = if (ManualFields.GENRE in locked) existing.genre else mergedGenre.first
+        val genreInfo = if (ManualFields.GENRE in locked) existing.genreInfo else mergedGenre.second
 
         // Year: never move an earlier confirmed/original year forward to a
         // later reissue year when the new value is less reliable.
-        val yearPair: Pair<Int, FieldInfo> = run {
+        val yearPair: Pair<Int, FieldInfo> = if (ManualFields.YEAR in locked) {
+            existing.year to existing.yearInfo
+        } else run {
             val newYearOk = proposed.year in 1850..2100
             val oldYearOk = existing.year in 1850..2100
             if (!newYearOk) return@run existing.year to existing.yearInfo
@@ -317,7 +385,6 @@ object MetadataFieldMerger {
             val oldEffective = if (existing.originalYear in 1850..2100) existing.originalYear else existing.year
             val newEffective = if (proposed.originalYear in 1850..2100) proposed.originalYear else proposed.year
             when {
-                existing.isManuallyEdited -> existing.year to existing.yearInfo
                 existing.yearInfo.status == FieldStatus.CONFIRMED && proposed.yearInfo.status != FieldStatus.CONFIRMED &&
                     proposed.yearInfo.confidence < existing.yearInfo.confidence -> existing.year to existing.yearInfo
                 existing.yearInfo.isReliable && !proposed.yearInfo.isReliable -> existing.year to existing.yearInfo
@@ -331,6 +398,7 @@ object MetadataFieldMerger {
         val yearInfo = yearPair.second
 
         val (language, languageInfo) = run {
+            if (ManualFields.LANGUAGE in locked) return@run existing.language to existing.languageInfo
             if (proposed.language.isBlank() || proposed.language == LanguageDetector.UNKNOWN) {
                 existing.language to existing.languageInfo
             } else if (existing.language.isBlank() || existing.language == LanguageDetector.UNKNOWN) {
@@ -351,6 +419,7 @@ object MetadataFieldMerger {
         }
 
         val coverPath = when {
+            ManualFields.COVER in locked -> existing.coverPath
             proposed.coverPath.isNotBlank() && java.io.File(proposed.coverPath).exists() -> proposed.coverPath
             existing.coverPath.isNotBlank() && java.io.File(existing.coverPath).exists() -> existing.coverPath
             else -> proposed.coverPath.ifBlank { existing.coverPath }
@@ -375,13 +444,17 @@ object MetadataFieldMerger {
         }
         val genres = LinkedHashSet<String>()
         if (GenreNormalizer.isReal(GenreNormalizer.normalize(genre))) genres.add(genre)
-        for (g in proposed.genres + existing.genres) {
+        val genreSources = if (ManualFields.GENRE in locked) existing.genres
+            else proposed.genres + existing.genres
+        for (g in genreSources) {
             val norm = GenreNormalizer.normalize(g)
             if (GenreNormalizer.isReal(norm)) genres.add(norm)
         }
         val languages = LinkedHashSet<String>()
         if (language.isNotBlank() && language != LanguageDetector.UNKNOWN) languages.add(language)
-        for (l in existing.languages + proposed.languages) {
+        val languageSources = if (ManualFields.LANGUAGE in locked) existing.languages
+            else existing.languages + proposed.languages
+        for (l in languageSources) {
             if (l.isNotBlank() && l != LanguageDetector.UNKNOWN) languages.add(l)
         }
 
@@ -399,7 +472,7 @@ object MetadataFieldMerger {
                 else -> proposed.source
             },
             mbid = proposed.mbid.ifBlank { existing.mbid },
-            isManuallyEdited = false,
+            manualFields = existing.manualFields + proposed.manualFields,
             verified = proposed.verified || existing.verified,
             genres = genres.toList(),
             languages = languages.toList(),
