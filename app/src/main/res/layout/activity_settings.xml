@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="#FF1C1C1E"
-    android:padding="16dp">
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
 
     <TextView
         android:layout_width="match_parent"
@@ -142,7 +147,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:text="ЭКСПОРТИРОВАТЬ ОТЧЁТ СКАНИРОВАНИЯ В DOWNLOAD"
+        android:text="Экспортировать отчёт сканирования в Download"
+        android:textAllCaps="false"
         android:textSize="13sp" />
 
     <TextView
@@ -153,12 +159,14 @@
         android:textColor="#FFB388FF"
         android:textSize="13sp" />
 
-    <Button
-        android:id="@+id/btnBack"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:text="НАЗАД"
-        android:textSize="13sp" />
+        <Button
+            android:id="@+id/btnBack"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="НАЗАД"
+            android:textSize="13sp" />
 
-</LinearLayout>
+    </LinearLayout>
+
+</ScrollView>
