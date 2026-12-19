@@ -37,6 +37,11 @@ class MetadataEditor(
     private val launchPicker: () -> Unit,
     private val onSaved: () -> Unit
 ) {
+    companion object {
+        /** Pending meta awaiting Android 11+ write permission result. */
+        @Volatile var pendingWriteUri: String? = null
+        @Volatile var pendingWriteMeta: TrackMeta? = null
+    }
     private var dialog: AlertDialog? = null
     private var preview: ImageView? = null
     private var pendingCover: ByteArray? = null
@@ -90,6 +95,7 @@ class MetadataEditor(
         )
         val genreField = makeDrop(current.genre, GenreNormalizer.all)
         val languageField = makeDrop(current.language, LanguageDetector.all)
+        val hintField = makeEdit("", "Напр.: под эту песню Мовсар Евлоев выходит на бои")
 
         fun addFieldRow(
             label: String,
@@ -181,6 +187,16 @@ class MetadataEditor(
             "Язык трека", languageField,
             "🔍 Определить по тексту", ManualMetadataLookup.Field.LANGUAGE
         )
+        addLabel("Подсказка / описание для ИИ (контекст)")
+        hintField.minLines = 2
+        hintField.maxLines = 4
+        hintField.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        hintField.setTextColor(0xFFE0E0E0.toInt())
+        hintField.setHintTextColor(0xFF808080.toInt())
+        root.addView(hintField, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
         addLabel("Обложка")
         preview = ImageView(activity).apply {
@@ -254,6 +270,7 @@ class MetadataEditor(
                 val y = Regex("\\d{4}").find(yearField.text.toString())?.value?.toIntOrNull() ?: 0
                 val g = genreField.text.toString().trim()
                 val l = languageField.text.toString().trim()
+                val hint = hintField.text.toString().trim()
                 aiBtn.isEnabled = false
                 aiBtn.text = "Проверка ИИ…"
                 val fileName = AiMetadataVerifier.displayName(activity, uri)
@@ -284,8 +301,14 @@ class MetadataEditor(
                             } catch (e: Exception) {
                                 emptyList()
                             }
-                            val aiKey = activity.getSharedPreferences("musmusik", android.content.Context.MODE_PRIVATE)
-                                .getString("groq_api_key", "").orEmpty().trim()
+                            val prefs = activity.getSharedPreferences("musmusik", android.content.Context.MODE_PRIVATE)
+                            val aiKey = prefs.getString(AiRouter.API_KEY, "").orEmpty().trim()
+                            val endpoint = AiRouter.resolve(
+                                aiKey,
+                                prefs.getString(AiRouter.PROVIDER, AiRouter.AUTO).orEmpty(),
+                                prefs.getString(AiRouter.BASE_URL, "").orEmpty(),
+                                prefs.getString(AiRouter.MODEL, "").orEmpty()
+                            )
                             AiMetadataVerifier.verifySingle(
                                 AiMetadataVerifier.AiTrackInput(
                                     fileName = fileName,
@@ -296,9 +319,14 @@ class MetadataEditor(
                                     genre = g,
                                     language = l,
                                     durationMs = durationMs,
-                                    candidates = aiCandidates
+                                    candidates = aiCandidates,
+                                    hint = hint,
+                                    manualFields = ManualFields.nonEmpty(
+                                        title = t, artist = a, album = al, year = y, genre = g, language = l
+                                    )
                                 ),
-                                aiKey
+                                aiKey,
+                                endpoint
                             )
                         } catch (e: CancellationException) {
                             throw e
@@ -435,7 +463,10 @@ class MetadataEditor(
                 source = MetadataStore.SOURCE_MANUAL,
                 mbid = current.mbid,
                 updatedAt = System.currentTimeMillis(),
-                isManuallyEdited = true,
+                manualFields = ManualFields.nonEmpty(
+                    title = title, artist = artist, album = album, year = year,
+                    genre = genre, language = finalLanguage, coverPath = coverPath
+                ),
                 verified = true,
                 pipelineVersion = MetadataStore.PIPELINE_VERSION,
                 genres = if (GenreNormalizer.isReal(normalizedGenre)) listOf(normalizedGenre) else emptyList(),
@@ -456,7 +487,24 @@ class MetadataEditor(
                 sourceSize = current.sourceSize
             )
             MetadataStore.put(uri, meta, save = true)
-            TagWriter.write(activity, uri, meta)
+            val written = TagWriter.write(activity, uri, meta)
+            if (!written && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                // Ask Android 11+ for permission to modify this file, then write.
+                val sender = TagWriter.writeRequestIntentSender(activity, uri)
+                if (sender != null) {
+                    try {
+                        @Suppress("DEPRECATION")
+                        activity.startIntentSenderForResult(
+                            sender, 4202, null, 0, 0, 0
+                        )
+                        // Store pending so caller can retry on result; also write cache now.
+                        pendingWriteMeta = meta
+                    } catch (e: Exception) {
+                        android.util.Log.w("MetadataEditor", "Write request failed", e)
+                    }
+                }
+            }
+            try { MetadataStore.backupNow(activity) } catch (_: Exception) {}
             PlayerEngine.onMetadataUpdated(uri)
             Toast.makeText(activity, "Метаданные сохранены", Toast.LENGTH_SHORT).show()
             d.dismiss()

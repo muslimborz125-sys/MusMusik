@@ -11,153 +11,162 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Настройки"
-        android:textColor="#FFFFFFFF"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Настройки"
+            android:textColor="#FFFFFFFF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
 
-    <androidx.appcompat.widget.SwitchCompat
-        android:id="@+id/switchAutoMetadata"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:text="Автоматически определять данные треков при наличии интернета"
-        android:textColor="#FFE0E0E0"
-        android:textSize="15sp" />
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchAutoMetadata"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Автоматически определять данные треков при наличии интернета"
+            android:textColor="#FFE0E0E0"
+            android:textSize="15sp" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="При запуске приложения в фоне распознаются название, исполнитель, альбом, год, жанр, язык и обложка. Работает офлайн по встроенным тегам и именам файлов; интернет-поиск и ИИ-проверка необязательны."
-        android:textColor="#FF8E8E93"
-        android:textSize="12sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="AI-First: при наличии ключа ИИ треки распознаются по локальным тегам, имени файла и длительности (без медленного поиска по каталогам). Если ключ пустой — используется обычный каталог-поиск."
+            android:textColor="#FF8E8E93"
+            android:textSize="12sp" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:text="API-ключ AcoustID"
-        android:textColor="#FFE0E0E0"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Провайдер ИИ"
+            android:textColor="#FFE0E0E0"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-    <EditText
-        android:id="@+id/acoustIdKey"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:hint="Ключ приложения AcoustID"
-        android:inputType="text"
-        android:maxLines="1"
-        android:padding="12dp"
-        android:textColor="#FFE0E0E0"
-        android:textColorHint="#FF808080"
-        android:background="#FF2C2C2E" />
+        <Spinner
+            android:id="@+id/aiProvider"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#FF2C2C2E"
+            android:padding="8dp" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="Необязательно. Укажите свой ключ приложения с acoustid.org/new-application; без ключа распознавание по отпечатку не выполняется."
-        android:textColor="#FF8E8E93"
-        android:textSize="12sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="«Авто по ключу» определяет провайдер по префиксу (gsk_, csk-, xai-, pplx-, fw_, sk-or-vv-, sk-or-, sk-proj-, sk-)."
+            android:textColor="#FF8E8E93"
+            android:textSize="12sp" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="API-ключ Groq для ИИ-проверки (необязательно)"
-        android:textColor="#FFE0E0E0"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="API-ключ"
+            android:textColor="#FFE0E0E0"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-    <EditText
-        android:id="@+id/groqKey"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:hint="Личный ключ Groq API"
-        android:inputType="textPassword"
-        android:maxLines="1"
-        android:padding="12dp"
-        android:textColor="#FFE0E0E0"
-        android:textColorHint="#FF808080"
-        android:background="#FF2C2C2E" />
+        <EditText
+            android:id="@+id/aiApiKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="Ключ API (любого поддерживаемого провайдера)"
+            android:inputType="textPassword"
+            android:maxLines="1"
+            android:padding="12dp"
+            android:textColor="#FFE0E0E0"
+            android:textColorHint="#FF808080"
+            android:background="#FF2C2C2E" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="Ключ не встроен в приложение. Без него ИИ-проверка отключается, а все остальные функции работают."
-        android:textColor="#FF8E8E93"
-        android:textSize="12sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Базовый URL (необязательно)"
+            android:textColor="#FFE0E0E0"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="API-ключ Last.fm (необязательно)"
-        android:textColor="#FFE0E0E0"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        <EditText
+            android:id="@+id/aiBaseUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="https://api.example.com/v1"
+            android:inputType="textUri"
+            android:maxLines="1"
+            android:padding="12dp"
+            android:textColor="#FFE0E0E0"
+            android:textColorHint="#FF808080"
+            android:background="#FF2C2C2E" />
 
-    <EditText
-        android:id="@+id/lastFmKey"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:hint="Ключ Last.fm (для жанров/тегов)"
-        android:inputType="text"
-        android:maxLines="1"
-        android:padding="12dp"
-        android:textColor="#FFE0E0E0"
-        android:textColorHint="#FF808080"
-        android:background="#FF2C2C2E" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Модель (необязательно)"
+            android:textColor="#FFE0E0E0"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="Если ключ пустой, вызовы Last.fm пропускаются. Нужен только для улучшения жанров."
-        android:textColor="#FF8E8E93"
-        android:textSize="12sp" />
+        <EditText
+            android:id="@+id/aiModel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="deepseek/deepseek-chat"
+            android:inputType="text"
+            android:maxLines="1"
+            android:padding="12dp"
+            android:textColor="#FFE0E0E0"
+            android:textColorHint="#FF808080"
+            android:background="#FF2C2C2E" />
 
-    <Button
-        android:id="@+id/btnRescan"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:text="ПЕРЕСКАНИРОВАТЬ БИБЛИОТЕКУ"
-        android:textSize="13sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="По умолчанию: deepseek/deepseek-chat. При HTTP 404 model_not_found модель подбирается автоматически через /models."
+            android:textColor="#FF8E8E93"
+            android:textSize="12sp" />
 
-    <Button
-        android:id="@+id/btnFullRebuild"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="Полное обновление с нуля (игнорировать старый кэш)"
-        android:textSize="13sp" />
+        <Button
+            android:id="@+id/btnRescan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="ПЕРЕСКАНИРОВАТЬ БИБЛИОТЕКУ"
+            android:textSize="13sp" />
 
-    <Button
-        android:id="@+id/btnExportReport"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="Экспортировать отчёт сканирования в Download"
-        android:textAllCaps="false"
-        android:textSize="13sp" />
+        <Button
+            android:id="@+id/btnFullRebuild"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Полное обновление с нуля (игнорировать старый кэш)"
+            android:textSize="13sp" />
 
-    <TextView
-        android:id="@+id/settingsStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:textColor="#FFB388FF"
-        android:textSize="13sp" />
+        <Button
+            android:id="@+id/btnExportReport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Экспортировать отчёт сканирования в Download"
+            android:textAllCaps="false"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/settingsStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="#FFB388FF"
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/btnBack"
@@ -168,5 +177,4 @@
             android:textSize="13sp" />
 
     </LinearLayout>
-
 </ScrollView>

@@ -9,8 +9,11 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.Log
 import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -25,7 +28,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var switchAuto: SwitchCompat
+    private lateinit var providerSpinner: Spinner
     private lateinit var keyField: EditText
+    private lateinit var baseUrlField: EditText
+    private lateinit var modelField: EditText
     private lateinit var statusText: TextView
 
     private val scannerListener: (MetadataScanner.Progress) -> Unit = { p ->
@@ -40,49 +46,32 @@ class SettingsActivity : AppCompatActivity() {
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
 
         switchAuto = findViewById(R.id.switchAutoMetadata)
-        keyField = findViewById(R.id.acoustIdKey)
+        providerSpinner = findViewById(R.id.aiProvider)
+        keyField = findViewById(R.id.aiApiKey)
+        baseUrlField = findViewById(R.id.aiBaseUrl)
+        modelField = findViewById(R.id.aiModel)
         statusText = findViewById(R.id.settingsStatus)
 
         switchAuto.isChecked = prefs.getBoolean("auto_metadata", true)
         switchAuto.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("auto_metadata", checked).apply()
-            if (checked) {
-                MetadataScanner.startAuto(this)
-            } else {
-                MetadataScanner.cancel()
-            }
+            if (checked) MetadataScanner.startAuto(this) else MetadataScanner.cancel()
         }
 
-        keyField.setText(prefs.getString("acoustid_key", "").orEmpty().trim())
-        keyField.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val value = s?.toString()?.trim() ?: ""
-                prefs.edit().putString("acoustid_key", value).apply()
-            }
-        })
+        setupProviderSpinner()
 
-        val groqField = findViewById<EditText>(R.id.groqKey)
-        groqField.setText(prefs.getString("groq_api_key", "").orEmpty().trim())
-        groqField.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val value = s?.toString()?.trim() ?: ""
-                prefs.edit().putString("groq_api_key", value).apply()
-            }
-        })
+        keyField.setText(prefs.getString(AiRouter.API_KEY, "").orEmpty().trim())
+        baseUrlField.setText(prefs.getString(AiRouter.BASE_URL, "").orEmpty().trim())
+        modelField.setText(prefs.getString(AiRouter.MODEL, "").orEmpty().trim())
 
-        val lastFmField = findViewById<EditText>(R.id.lastFmKey)
-        lastFmField.setText(prefs.getString("lastfm_api_key", "").orEmpty())
-        lastFmField.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val value = s?.toString()?.trim() ?: ""
-                prefs.edit().putString("lastfm_api_key", value).apply()
-            }
+        keyField.addTextChangedListener(simpleWatcher { value ->
+            prefs.edit().putString(AiRouter.API_KEY, value).apply()
+        })
+        baseUrlField.addTextChangedListener(simpleWatcher { value ->
+            prefs.edit().putString(AiRouter.BASE_URL, value).apply()
+        })
+        modelField.addTextChangedListener(simpleWatcher { value ->
+            prefs.edit().putString(AiRouter.MODEL, value).apply()
         })
 
         findViewById<Button>(R.id.btnRescan).setOnClickListener {
@@ -118,19 +107,41 @@ class SettingsActivity : AppCompatActivity() {
         val exportButton = findViewById<Button>(R.id.btnExportReport)
         exportButton.setOnClickListener {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                PackageManager.PERMISSION_GRANTED
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
             ) {
-                requestPermissions(
-                    arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                    REQUEST_EXPORT_REPORT
-                )
+                requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQUEST_EXPORT_REPORT)
                 return@setOnClickListener
             }
             exportScanReport(exportButton)
         }
 
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
+    }
+
+    private fun setupProviderSpinner() {
+        val labels = AiRouter.providers.map { it.second }
+        val ids = AiRouter.providers.map { it.first }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        providerSpinner.adapter = adapter
+
+        val saved = prefs.getString(AiRouter.PROVIDER, AiRouter.AUTO).orEmpty()
+        val idx = ids.indexOf(saved).takeIf { it >= 0 } ?: 0
+        providerSpinner.setSelection(idx)
+
+        providerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val value = ids.getOrNull(position) ?: AiRouter.AUTO
+                prefs.edit().putString(AiRouter.PROVIDER, value).apply()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun simpleWatcher(onChange: (String) -> Unit): TextWatcher = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) { onChange(s?.toString()?.trim().orEmpty()) }
     }
 
     private fun exportScanReport(button: Button) {
@@ -141,49 +152,29 @@ class SettingsActivity : AppCompatActivity() {
                 val savedName = ScanReportExporter.export(appContext)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(
-                            this,
-                            "Сохранено в Download: $savedName",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        Toast.makeText(this, "Сохранено в Download: $savedName", Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to export scan report", e)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(
-                            this,
-                            "Не удалось сохранить отчёт: ${e.message ?: "ошибка"}",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        Toast.makeText(this, "Не удалось сохранить отчёт: ${e.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
                     }
                 }
             } finally {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) button.isEnabled = true
-                }
+                runOnUiThread { if (!isFinishing && !isDestroyed) button.isEnabled = true }
             }
         }.start()
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_EXPORT_REPORT) {
-            if (grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
-            ) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 exportScanReport(findViewById(R.id.btnExportReport))
             } else {
-                Toast.makeText(
-                    this,
-                    "Для сохранения в Download нужно разрешение на запись",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this, "Для сохранения в Download нужно разрешение на запись", Toast.LENGTH_LONG).show()
             }
         }
     }

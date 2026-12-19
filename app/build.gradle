@@ -25,6 +25,15 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            storeFile rootProject.file('keystore/musmusik-release.jks')
+            storePassword 'musmusik123'
+            keyAlias 'musmusik'
+            keyPassword 'musmusik123'
+        }
+    }
+
     externalNativeBuild {
         cmake {
             path 'src/main/cpp/CMakeLists.txt'
@@ -41,7 +50,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.release
+        }
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
         }
     }
