@@ -743,7 +743,7 @@ object MetadataScanner {
                         }
                         val d = done.incrementAndGet()
                         if (d % 10 == 0) MetadataStore.flush()
-                        report(label)
+                        report(label, false)
                     }
                 }
             }
