@@ -609,6 +609,7 @@ class LibraryActivity : AppCompatActivity() {
             try {
                 if (contentResolver.delete(u, null, null) > 0) ok++
             } catch (e: Exception) {
+                android.util.Log.w("LibraryActivity", "Failed to delete media item", e)
             }
         }
         if (ok > 0) {
@@ -1444,7 +1445,7 @@ class LibraryActivity : AppCompatActivity() {
                     val genre = GenreNormalizer.label(genreRaw)
                     val year = if (meta != null && meta.year > 0) meta.year else int(iYear)
                     val language = meta?.language?.takeIf { it.isNotBlank() }
-                        ?: LanguageDetector.detect(title, artist, album, "", genre)
+                        ?: LanguageDetector.detect(title, artist, album, genre)
                             .ifBlank { LanguageDetector.UNKNOWN }
                     result.add(
                         Track(
@@ -1467,6 +1468,7 @@ class LibraryActivity : AppCompatActivity() {
                 }
             }
         } catch (e: Exception) {
+            android.util.Log.w("LibraryActivity", "Failed to query audio tracks", e)
             return emptyList()
         }
         return result
@@ -1543,10 +1545,12 @@ class LibraryActivity : AppCompatActivity() {
                             while (mc.moveToNext()) map[mc.getLong(mi)] = name
                         }
                     } catch (e: Exception) {
+                        android.util.Log.w("LibraryActivity", "Failed to read track members", e)
                     }
                 }
             }
         } catch (e: Exception) {
+            android.util.Log.w("LibraryActivity", "Failed to resolve album members", e)
         }
         return map
     }
@@ -1907,6 +1911,7 @@ class LibraryActivity : AppCompatActivity() {
                 Bitmap.createScaledBitmap(it, 128, 128, true)
             }
         } catch (e: Exception) {
+            android.util.Log.w("LibraryActivity", "Failed to load album art", e)
             null
         }
         coverCache[albumId] = bmp

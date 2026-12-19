@@ -1,5 +1,7 @@
 package com.musmusik.app
 
+import android.util.Log
+
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
@@ -44,6 +46,7 @@ object LyricsStore {
                         }
                     }
                 } catch (e: Exception) {
+                    Log.w("LyricsStore", "Failed to load cached lyrics", e)
                 }
             }
             loaded = true
@@ -87,6 +90,7 @@ object LyricsStore {
                 }
                 dirty = false
             } catch (e: Exception) {
+                Log.w("LyricsStore", "Failed to persist lyrics cache", e)
             }
         }
     }

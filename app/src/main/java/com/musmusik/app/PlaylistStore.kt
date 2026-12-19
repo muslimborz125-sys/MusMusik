@@ -1,6 +1,7 @@
 package com.musmusik.app
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,7 +25,9 @@ object PlaylistStore {
                 for (i in 0 until arr.length()) list.add(arr.getString(i))
                 map[name] = list
             }
-        } catch (e: Exception) {}
+        } catch (e: Exception) {
+            Log.w("PlaylistStore", "Failed to parse saved playlists", e)
+        }
         return map
     }
 

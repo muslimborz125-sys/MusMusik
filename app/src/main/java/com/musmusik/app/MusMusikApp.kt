@@ -24,6 +24,7 @@ class MusMusikApp : Application() {
                     .putString("last_crash", trace.takeLast(4000))
                     .commit()
             } catch (ignored: Exception) {
+                Log.w("MusMusikApp", "Failed to persist crash report", ignored)
             }
             if (system != null) {
                 system.uncaughtException(t, e)

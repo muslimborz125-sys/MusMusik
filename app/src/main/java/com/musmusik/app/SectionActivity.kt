@@ -382,6 +382,7 @@ class SectionActivity : AppCompatActivity() {
             try {
                 if (contentResolver.delete(u, null, null) > 0) ok++
             } catch (e: Exception) {
+                android.util.Log.w("SectionActivity", "Failed to delete media item", e)
             }
         }
         if (ok > 0) {
@@ -585,7 +586,7 @@ class SectionActivity : AppCompatActivity() {
                 val genre = meta?.genre?.takeIf { it.isNotBlank() }
                     ?.let { GenreNormalizer.label(it) } ?: ""
                 val language = meta?.language?.takeIf { it.isNotBlank() }
-                    ?: LanguageDetector.detect(title, artist, album, "", genre)
+                    ?: LanguageDetector.detect(title, artist, album, genre)
                         .ifBlank { LanguageDetector.UNKNOWN }
                 byUri[uriStr] = arrayOf(
                     title,

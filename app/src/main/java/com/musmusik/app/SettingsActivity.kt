@@ -44,17 +44,24 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        val savedKey = prefs.getString("acoustid_key", null)
-        keyField.setText(if (savedKey.isNullOrBlank()) AcoustId.DEFAULT_KEY else savedKey)
+        keyField.setText(prefs.getString("acoustid_key", "").orEmpty().trim())
         keyField.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 val value = s?.toString()?.trim() ?: ""
-                prefs.edit().putString(
-                    "acoustid_key",
-                    value.ifBlank { AcoustId.DEFAULT_KEY }
-                ).apply()
+                prefs.edit().putString("acoustid_key", value).apply()
+            }
+        })
+
+        val groqField = findViewById<EditText>(R.id.groqKey)
+        groqField.setText(prefs.getString("groq_api_key", "").orEmpty().trim())
+        groqField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val value = s?.toString()?.trim() ?: ""
+                prefs.edit().putString("groq_api_key", value).apply()
             }
         })
 

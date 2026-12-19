@@ -3,12 +3,17 @@ package com.musmusik.app
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Log
 
 /**
  * Fast local pass: reads embedded ID3/MP4/Vorbis tags and embedded cover art
- * directly from the file. No network is involved.
+ * directly from the file. No network is involved. Every extracted field gets
+ * its own confidence/status record; missing or doubtful values stay unknown so
+ * the online pass can enrich them.
  */
 object LocalTags {
+
+    private const val TAG = "LocalTags"
 
     fun read(context: Context, uri: String, path: String = ""): TrackMeta? {
         val retriever = MediaMetadataRetriever()
@@ -18,6 +23,7 @@ object LocalTags {
                 try {
                     retriever.extractMetadata(key)?.trim().orEmpty()
                 } catch (e: Exception) {
+                    Log.w(TAG, "Failed to read metadata key $key for $uri", e)
                     ""
                 }
 
@@ -40,11 +46,25 @@ object LocalTags {
                 }
                 .orEmpty()
             val album = FileNameParser.sanitize(rawAlbum)
-                .takeIf { !FileNameParser.isBadAlbum(it, path, rejectFolders = true) }
+                .takeIf {
+                    !FileNameParser.isBadAlbum(it, path, rejectFolders = true) &&
+                        !it.equals(title, ignoreCase = true)
+                }
                 .orEmpty()
-            val year = Regex("\\d{4}").find(rawYear)?.value?.toIntOrNull() ?: 0
-            val genre = GenreNormalizer.normalize(rawGenre)
-            val language = LanguageDetector.detect(title, artist, album, "", genre)
+            val year = Regex("\\d{4}").find(rawYear)?.value?.toIntOrNull()
+                ?.takeIf { it in 1850..2100 } ?: 0
+            val genreRaw = GenreNormalizer.normalize(rawGenre)
+            val genre = genreRaw.takeIf { GenreNormalizer.isReal(it) }.orEmpty()
+
+            val langGuess = LanguageDetector.detectWithConfidence(
+                title = title,
+                artist = artist,
+                album = album,
+                genre = genre,
+                originalTitle = rawTitle
+            )
+            val language = langGuess.language.takeIf { it.isNotBlank() } ?: LanguageDetector.UNKNOWN
+            val langInfo = languageInfoOf(langGuess)
 
             var coverPath = ""
             try {
@@ -53,10 +73,11 @@ object LocalTags {
                     coverPath = MetadataStore.saveCover(context, uri, picture)
                 }
             } catch (e: Exception) {
+                Log.w(TAG, "Failed to read embedded cover for $uri", e)
             }
 
             if (title.isBlank() && artist.isBlank() && album.isBlank() &&
-                coverPath.isBlank()
+                coverPath.isBlank() && year <= 0 && genre.isBlank()
             ) {
                 null
             } else {
@@ -69,17 +90,52 @@ object LocalTags {
                     language = language,
                     coverPath = coverPath,
                     source = MetadataStore.SOURCE_TAGS,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    titleInfo = if (title.isNotBlank()) {
+                        FieldInfo(SOURCE_TAGS, 0.82, FieldStatus.HIGH, "embedded_tag")
+                    } else FieldInfo.unknown(),
+                    artistInfo = if (artist.isNotBlank()) {
+                        FieldInfo(SOURCE_TAGS, 0.82, FieldStatus.HIGH, "embedded_tag")
+                    } else FieldInfo.unknown(),
+                    albumInfo = if (album.isNotBlank()) {
+                        FieldInfo(SOURCE_TAGS, 0.76, FieldStatus.HIGH, "embedded_tag")
+                    } else FieldInfo.unknown(),
+                    yearInfo = if (year > 0) {
+                        FieldInfo(SOURCE_TAGS, 0.75, FieldStatus.HIGH, "embedded_tag")
+                    } else FieldInfo.unknown(),
+                    genreInfo = if (genre.isNotBlank()) {
+                        FieldInfo(SOURCE_TAGS, 0.72, FieldStatus.HIGH, "embedded_tag")
+                    } else FieldInfo.unknown(),
+                    languageInfo = langInfo
                 )
             }
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to read local tags for $uri", e)
             null
         } finally {
             try {
                 retriever.release()
             } catch (e: Exception) {
+                Log.w(TAG, "Failed to release MediaMetadataRetriever", e)
             }
         }
+    }
+
+    private const val SOURCE_TAGS = MetadataStore.SOURCE_TAGS
+
+    private fun languageInfoOf(guess: LanguageDetector.LanguageGuess): FieldInfo {
+        val lang = guess.language
+        if (lang.isBlank()) {
+            return FieldInfo(SOURCE_TAGS, guess.confidence.coerceAtLeast(0.0), FieldStatus.UNKNOWN, guess.method)
+        }
+        // LocalTags only sees embedded tags/title text. Script/word heuristics
+        // are never enough to mark a language as CONFIRMED without lyric or
+        // dedicated vocal analysis.
+        val status = when {
+            guess.confidence >= 0.72 -> FieldStatus.HIGH
+            else -> FieldStatus.NEEDS_REVIEW
+        }
+        return FieldInfo(SOURCE_TAGS, guess.confidence, status, guess.method)
     }
 
     fun isComplete(meta: TrackMeta?, path: String = ""): Boolean =

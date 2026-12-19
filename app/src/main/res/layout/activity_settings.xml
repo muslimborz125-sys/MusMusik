@@ -27,7 +27,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="При запуске приложения в фоне распознаются название, исполнитель, альбом, год, жанр, язык и обложка для треков без метаданных. Запросы идут последовательно с паузой 1.1 с."
+        android:text="При запуске приложения в фоне распознаются название, исполнитель, альбом, год, жанр, язык и обложка. Работает офлайн по встроенным тегам и именам файлов; интернет-поиск и ИИ-проверка необязательны."
         android:textColor="#FF8E8E93"
         android:textSize="12sp" />
 
@@ -57,7 +57,37 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="Встроен рабочий ключ по умолчанию. Можно указать свой ключ приложения с acoustid.org/new-application."
+        android:text="Необязательно. Укажите свой ключ приложения с acoustid.org/new-application; без ключа распознавание по отпечатку не выполняется."
+        android:textColor="#FF8E8E93"
+        android:textSize="12sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="API-ключ Groq для ИИ-проверки (необязательно)"
+        android:textColor="#FFE0E0E0"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/groqKey"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:hint="Личный ключ Groq API"
+        android:inputType="textPassword"
+        android:maxLines="1"
+        android:padding="12dp"
+        android:textColor="#FFE0E0E0"
+        android:textColorHint="#FF808080"
+        android:background="#FF2C2C2E" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="Ключ не встроен в приложение. Без него ИИ-проверка отключается, а все остальные функции работают."
         android:textColor="#FF8E8E93"
         android:textSize="12sp" />
 

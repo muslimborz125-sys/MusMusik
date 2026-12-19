@@ -1,5 +1,7 @@
 package com.musmusik.app
 
+import android.util.Log
+
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
@@ -139,6 +141,7 @@ object AudioFingerprint {
                     durationUs = format.getLong(MediaFormat.KEY_DURATION)
                 }
             } catch (e: Exception) {
+                Log.w("AudioFingerprint", "Duration metadata unavailable", e)
             }
 
             codec = MediaCodec.createDecoderByType(mime)
@@ -233,6 +236,7 @@ object AudioFingerprint {
                             of.getInteger(MediaFormat.KEY_PCM_ENCODING) ==
                             AudioFormat.ENCODING_PCM_FLOAT
                     } catch (e: Exception) {
+                        Log.w("AudioFingerprint", "Output format update failed", e)
                     }
                     status = codec.dequeueOutputBuffer(info, DECODE_TIMEOUT_US)
                 }
@@ -265,14 +269,17 @@ object AudioFingerprint {
             try {
                 codec?.stop()
             } catch (e: Exception) {
+                Log.w("AudioFingerprint", "Decoder stop failed", e)
             }
             try {
                 codec?.release()
             } catch (e: Exception) {
+                Log.w("AudioFingerprint", "Decoder release failed", e)
             }
             try {
                 extractor.release()
             } catch (e: Exception) {
+                Log.w("AudioFingerprint", "Extractor release failed", e)
             }
         }
     }

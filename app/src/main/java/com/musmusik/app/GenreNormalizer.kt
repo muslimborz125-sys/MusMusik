@@ -125,7 +125,8 @@ object GenreNormalizer {
 
         // Specific sub-genres must be checked before their parent genre.
         if (g.contains("phonk") || g.contains("фонк")) return RAP
-        if (g.contains("alternative") || g.contains("indie") || g.contains("инди") ||
+        if (g.contains("alternative") || g.contains("альтернатив") ||
+            g.contains("indie") || g.contains("инди") ||
             g.contains("synthpop") || g.contains("synth-pop") ||
             g.contains("new wave") || g.contains("new-wave") ||
             g.contains("darkwave") || g.contains("dark wave") ||
@@ -150,7 +151,8 @@ object GenreNormalizer {
             g.contains("swing") || g.contains("bossa nova")
         ) return JAZZ
         if (g.contains("classical") || g.contains("opera") || g.contains("symphon") ||
-            g.contains("orchestra") || g.contains("классик") || g.contains("опера")
+            g.contains("orchestra") || g.contains("классик") || g.contains("классич") ||
+            g.contains("опера")
         ) return CLASSICAL
         if (g.contains("chanson") || g.contains("шансон") || g.contains("folk") ||
             g.contains("country") || g.contains("bluegrass") ||
@@ -160,7 +162,9 @@ object GenreNormalizer {
             g.contains("панк") || g.contains("grunge") ||
             g.contains("rock") || g.contains("рок")
         ) return ROCK
-        if (g.contains("pop") || g.contains("поп") || g.contains("шлягер")) return POP
+        if (g.contains("pop") || g.contains("поп") || g.contains("шлягер") ||
+            g.contains("latin") || g.contains("латин") || g.contains("ретро")
+        ) return POP
         if (g.contains("electronic") || g.contains("electronica") ||
             g.contains("house") || g.contains("techno") || g.contains("trance") ||
             g.contains("dubstep") || g.contains("ambient") || g.contains("synth") ||

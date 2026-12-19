@@ -3,6 +3,7 @@ package com.musmusik.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -50,7 +51,15 @@ object ApiThrottle {
 }
 
 object HttpClient {
+    private const val TAG = "HttpClient"
     private const val USER_AGENT = "MusMusik/1.0 (https://github.com/musmusik-app/musmusik)"
+    private val secretQuery = Regex(
+        "(?i)(api_key|client|key|token|access_token|fingerprint)=([^&]+)"
+    )
+
+    /** Keeps diagnostics useful without writing user API keys/fingerprints to logs. */
+    internal fun redactUrl(url: String): String =
+        secretQuery.replace(url) { m -> "${m.groupValues[1]}=***" }
     private const val CONNECT_TIMEOUT_MS = 6000
     private const val READ_TIMEOUT_MS = 9000
     private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
@@ -86,7 +95,7 @@ object HttpClient {
                             if (n < 0) break
                             total += n
                             if (total > MAX_RESPONSE_BYTES) {
-                                throw IOException("Response too large for $url")
+                                throw IOException("Response too large for ${redactUrl(url)}")
                             }
                             out.write(buf, 0, n)
                         }
@@ -99,18 +108,19 @@ object HttpClient {
                     retry = true
                 } else if (code == 403 || code == 429 || code >= 500) {
                     // Rate limits and transient server errors must not be cached as "not found".
-                    throw IOException("HTTP $code for $url")
+                    throw IOException("HTTP $code for ${redactUrl(url)}")
                 } else {
                     return null
                 }
             } catch (e: IOException) {
                 throw e
             } catch (e: Exception) {
-                throw IOException("Network error for $url: ${e.message}", e)
+                throw IOException("Network error for ${redactUrl(url)}: ${e.message}", e)
             } finally {
                 try {
                     conn?.disconnect()
                 } catch (e: Exception) {
+                    Log.w(TAG, "Failed to disconnect HTTP connection", e)
                 }
             }
             if (retry) {
@@ -119,7 +129,7 @@ object HttpClient {
                     Thread.sleep(SOFT_RETRY_DELAY_MS)
                 } catch (e: InterruptedException) {
                     Thread.currentThread().interrupt()
-                    throw IOException("Interrupted while retrying $url", e)
+                    throw IOException("Interrupted while retrying ${redactUrl(url)}", e)
                 }
                 continue
             }
@@ -131,6 +141,7 @@ object HttpClient {
         return try {
             JSONObject(String(bytes, Charsets.UTF_8))
         } catch (e: Exception) {
+            Log.w(TAG, "Malformed JSON response from ${redactUrl(url)}", e)
             null
         }
     }
@@ -140,31 +151,11 @@ object HttpClient {
         return try {
             JSONArray(String(bytes, Charsets.UTF_8))
         } catch (e: Exception) {
+            Log.w(TAG, "Malformed JSON array response from ${redactUrl(url)}", e)
             null
         }
     }
 }
-
-data class Candidate(
-    val title: String,
-    val artist: String,
-    val album: String = "",
-    val year: Int = 0,
-    val genre: String = "",
-    val durationMs: Long = 0L,
-    val coverUrl: String = "",
-    val source: String = "",
-    val country: String = "",
-    val language: String = "",
-    val mbid: String = "",
-    val releaseId: String = "",
-    val releaseGroupId: String = "",
-    val albumId: Long = 0L,
-    val trackId: String = "",
-    val contributors: List<String> = emptyList(),
-    val genres: List<String> = emptyList(),
-    val popularity: Int = 0
-)
 
 private fun parseYearStrict(date: String): Int {
     if (date.length < 4) return 0
@@ -218,7 +209,13 @@ object ItunesApi {
                     albumId = 0L,
                     trackId = trackId,
                     contributors = FileNameParser.splitArtists(artist),
-                    genres = if (genre.isNotBlank()) listOf(genre) else emptyList()
+                    genres = if (genre.isNotBlank()) listOf(genre) else emptyList(),
+                    // iTunes gives the release date of this storefront item,
+                    // not a release-group first-release date.
+                    originalYear = 0,
+                    editionYear = year,
+                    releaseType = if (o.optInt("trackCount", 0) == 1) "single" else "",
+                    trackCount = o.optInt("trackCount", 0)
                 )
             )
         }
@@ -232,14 +229,6 @@ object ItunesApi {
         return url.replace(Regex("\\d+x\\d+bb"), "600x600bb")
     }
 }
-
-data class AlbumInfo(
-    val year: Int,
-    val genre: String,
-    val coverUrl: String,
-    val title: String,
-    val genres: List<String> = emptyList()
-)
 
 /**
  * Deezer API — another fast keyless source. Search results carry duration and
@@ -328,7 +317,18 @@ object DeezerApi {
             val genre = genreList.firstOrNull().orEmpty()
             val cover = root.optString("cover_xl").ifBlank { root.optString("cover_big") }
             val title = root.optString("title").trim()
-            val info = AlbumInfo(year, genre, cover, title, genreList)
+            val recordType = root.optString("record_type").trim().lowercase()
+            val trackCount = root.optInt("nb_tracks", 0)
+            val info = AlbumInfo(
+                year = year,
+                genre = genre,
+                coverUrl = cover,
+                title = title,
+                genres = genreList,
+                recordType = recordType,
+                originalYear = 0,
+                trackCount = trackCount
+            )
             albumCache[albumId] = info
             return info
         } catch (e: IOException) {
@@ -543,6 +543,7 @@ object LastFmApi {
         return try {
             HttpClient.getJson(url)
         } catch (e: IOException) {
+            Log.w("LastFm", "Last.fm request failed", e)
             null
         }
     }
@@ -569,10 +570,6 @@ object LastFmApi {
  * [AudioFingerprint].
  */
 object AcoustId {
-    // Public application key embedded so recognition works out of the box.
-    // Can be replaced by the user in Settings.
-    const val DEFAULT_KEY = "dsewdZIhPR"
-
     data class Match(
         val score: Double,
         val candidate: Candidate
@@ -595,6 +592,7 @@ object AcoustId {
         val root = try {
             HttpClient.getJson(url)
         } catch (e: Exception) {
+            Log.w("AcoustId", "AcoustID lookup failed", e)
             return emptyList()
         } ?: return emptyList()
         if (root.optString("status") != "ok") return emptyList()
@@ -626,11 +624,16 @@ object AcoustId {
                 val artist = contributors.firstOrNull().orEmpty()
                 var album = ""
                 var releaseGroupId = ""
+                var releaseType = ""
+                var originalYear = 0
                 val groups = rec.optJSONArray("releasegroups")
                 if (groups != null && groups.length() > 0) {
                     val g = groups.optJSONObject(0)
                     album = g?.optString("title")?.trim() ?: ""
                     releaseGroupId = g?.optString("id") ?: ""
+                    releaseType = g?.optString("type")?.trim()?.lowercase().orEmpty()
+                    val firstDate = g?.optString("first-release-date").orEmpty()
+                    originalYear = parseYearStrict(firstDate)
                 }
                 val keyId = (rec.optString("id").ifBlank { "$artist|$title|$album" }).lowercase()
                 if (!seen.add(keyId)) continue
@@ -641,10 +644,13 @@ object AcoustId {
                             title = title,
                             artist = artist,
                             album = album,
+                            year = originalYear,
+                            originalYear = originalYear,
                             source = "acoustid",
                             mbid = rec.optString("id"),
                             releaseGroupId = releaseGroupId,
-                            contributors = contributors
+                            contributors = contributors,
+                            releaseType = releaseType
                         )
                     )
                 )
@@ -699,29 +705,34 @@ object MusicBrainz {
             if (artistOut.isBlank()) artistOut = artist
 
             var album = ""
-            var year = 0
+            var originalYear = 0
+            var editionYear = 0
+            var releaseType = ""
+            var secondaryTypes: List<String> = emptyList()
             var releaseId = ""
             var groupId = ""
             var country = ""
             val releases = rec.optJSONArray("releases")
             if (releases != null && releases.length() > 0) {
                 var bestRelease: JSONObject? = null
-                var bestYear = Int.MAX_VALUE
+                var bestScore = Double.NEGATIVE_INFINITY
                 for (j in 0 until releases.length()) {
                     val r = releases.optJSONObject(j) ?: continue
                     val rg = r.optJSONObject("release-group")
                     val dateYear = parseYearStrict(r.optString("date"))
                     val groupYear = parseYearStrict(rg?.optString("first-release-date") ?: "")
-                    var y = dateYear
-                    if (groupYear > 0 && (y == 0 || groupYear < y)) y = groupYear
                     val rTitle = r.optString("title").trim()
-                    val preferHint = albumHint.isNotBlank() && rTitle.equals(albumHint, true)
-                    val better = bestRelease == null ||
-                        (y > 0 && y < bestYear) ||
-                        (y == bestYear && preferHint)
-                    if (better) {
+                    val rType = rg?.optString("primary-type").orEmpty().lowercase()
+                    var quality = 0.0
+                    if (albumHint.isNotBlank() && rTitle.equals(albumHint, true)) quality += 3.0
+                    if (rType == "album") quality += 1.0
+                    if (rType == "single") quality += 0.5
+                    if (rType == "compilation" || rType == "live" || rType == "soundtrack") quality -= 0.5
+                    if (dateYear > 0 && groupYear > 0 && dateYear - groupYear <= 1) quality += 0.2
+                    if (r.optBoolean("status", true) == false) quality -= 0.2
+                    if (quality > bestScore) {
+                        bestScore = quality
                         bestRelease = r
-                        bestYear = if (y > 0) y else Int.MAX_VALUE
                     }
                 }
                 if (bestRelease != null) {
@@ -730,17 +741,32 @@ object MusicBrainz {
                     val rg = bestRelease.optJSONObject("release-group")
                     groupId = rg?.optString("id") ?: ""
                     country = bestRelease.optString("country").trim()
-                    val d = parseYearStrict(bestRelease.optString("date"))
-                    val g = parseYearStrict(rg?.optString("first-release-date") ?: "")
-                    year = when {
-                        d > 0 && g > 0 -> minOf(d, g)
-                        d > 0 -> d
-                        else -> g
+                    editionYear = parseYearStrict(bestRelease.optString("date"))
+                    originalYear = parseYearStrict(rg?.optString("first-release-date") ?: "")
+                    releaseType = rg?.optString("primary-type")?.trim()?.lowercase().orEmpty()
+                    val sec = rg?.optJSONArray("secondary-types")
+                    if (sec != null) {
+                        val list = ArrayList<String>()
+                        for (k in 0 until sec.length()) {
+                            val v = sec.optString(k).trim().lowercase()
+                            if (v.isNotBlank()) list.add(v)
+                        }
+                        secondaryTypes = list
                     }
                 }
             }
-            if (year == 0) {
-                year = parseYearStrict(rec.optString("first-release-date"))
+            if (originalYear == 0) {
+                originalYear = parseYearStrict(rec.optString("first-release-date"))
+            }
+            val year = when {
+                originalYear > 0 -> originalYear
+                editionYear > 0 -> editionYear
+                else -> 0
+            }
+            val recGenres = extractTagNames(rec).toMutableList()
+            val primaryGenre = pickGenre(rec)
+            if (primaryGenre.isNotBlank() && recGenres.none { it.equals(primaryGenre, true) }) {
+                recGenres.add(0, primaryGenre)
             }
             out.add(
                 Candidate(
@@ -748,13 +774,18 @@ object MusicBrainz {
                     artist = artistOut,
                     album = album,
                     year = year,
-                    genre = pickGenre(rec),
+                    originalYear = originalYear,
+                    editionYear = editionYear,
+                    genre = primaryGenre,
+                    genres = recGenres,
                     durationMs = duration,
                     source = "musicbrainz",
                     country = country,
                     mbid = rec.optString("id"),
                     releaseId = releaseId,
-                    releaseGroupId = groupId
+                    releaseGroupId = groupId,
+                    releaseType = releaseType,
+                    secondaryTypes = secondaryTypes
                 )
             )
         }
@@ -771,47 +802,66 @@ object MusicBrainz {
         var artist = parseArtistCredit(rec)
         val duration = rec.optLong("length", 0L)
         var album = ""
-        var year = 0
+        var originalYear = 0
+        var editionYear = 0
         var releaseId = ""
         var groupId = ""
         var country = ""
+        var releaseType = ""
+        var secondaryTypes: List<String> = emptyList()
         val releases = rec.optJSONArray("releases")
         if (releases != null) {
-            var bestYear = Int.MAX_VALUE
+            var bestScore = Double.NEGATIVE_INFINITY
             for (j in 0 until releases.length()) {
                 val r = releases.optJSONObject(j) ?: continue
                 val rg = r.optJSONObject("release-group")
-                val d = parseYearStrict(r.optString("date"))
+                val rType = rg?.optString("primary-type").orEmpty().lowercase()
                 val g = parseYearStrict(rg?.optString("first-release-date") ?: "")
-                val y = when {
-                    d > 0 && g > 0 -> minOf(d, g)
-                    d > 0 -> d
-                    else -> g
-                }
-                val effective = if (y > 0) y else Int.MAX_VALUE
-                if (effective < bestYear) {
-                    bestYear = effective
+                var score = 0.0
+                if (rType == "album") score += 1.0
+                if (rType == "compilation" || rType == "live" || rType == "soundtrack") score -= 0.6
+                if (g in 1850..2100) score += 0.1
+                if (score > bestScore) {
+                    bestScore = score
                     album = r.optString("title").trim()
                     releaseId = r.optString("id")
                     groupId = rg?.optString("id") ?: ""
                     country = r.optString("country").trim()
-                    if (y > 0) year = y
+                    editionYear = parseYearStrict(r.optString("date"))
+                    originalYear = g.takeIf { it in 1850..2100 }
+                        ?: parseYearStrict(rec.optString("first-release-date"))
+                    releaseType = rType
+                    val sec = rg?.optJSONArray("secondary-types")
+                    if (sec != null) {
+                        val list = ArrayList<String>()
+                        for (k in 0 until sec.length()) {
+                            val v = sec.optString(k).trim().lowercase()
+                            if (v.isNotBlank()) list.add(v)
+                        }
+                        secondaryTypes = list
+                    }
                 }
             }
         }
-        if (artist.isBlank()) artist = ""
+        if (originalYear == 0) originalYear = parseYearStrict(rec.optString("first-release-date"))
+        val year = if (originalYear > 0) originalYear else editionYear
         return Candidate(
             title = title,
             artist = artist,
             album = album,
             year = year,
+            originalYear = originalYear,
+            editionYear = editionYear,
             genre = pickGenre(rec),
+            genres = extractTagNames(rec).toList(),
             durationMs = duration,
             source = "musicbrainz",
             country = country,
             mbid = rec.optString("id"),
             releaseId = releaseId,
-            releaseGroupId = groupId
+            releaseGroupId = groupId,
+            releaseType = releaseType,
+            secondaryTypes = secondaryTypes
         )
     }
 
@@ -821,43 +871,10 @@ object MusicBrainz {
         val rec = try {
             HttpClient.getJson(url, throttle = true)
         } catch (e: Exception) {
+            Log.w("MusicBrainz", "Recording genre lookup failed", e)
             null
         } ?: return emptyList()
         return extractTagNames(rec)
-    }
-
-    fun artistGenres(artist: String): List<String> {
-        val clean = FileNameParser.cleanForSearch(artist)
-        if (clean.isBlank()) return emptyList()
-        val query = "artist:\"${escape(clean)}\""
-        val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
-        val root = try {
-            HttpClient.getJson(url, throttle = true)
-        } catch (e: Exception) {
-            null
-        } ?: return emptyList()
-        val first = root.optJSONArray("artists")?.optJSONObject(0) ?: return emptyList()
-        val artistId = first.optString("id")
-        if (artistId.isBlank()) return emptyList()
-        val detailsUrl = "https://musicbrainz.org/ws/2/artist/$artistId?inc=genres+tags&fmt=json"
-        val details = try {
-            HttpClient.getJson(detailsUrl, throttle = true)
-        } catch (e: Exception) {
-            null
-        } ?: return emptyList()
-        return extractTagNames(details)
-    }
-
-    fun releaseLanguage(releaseId: String): String {
-        if (releaseId.isBlank()) return ""
-        val url = "https://musicbrainz.org/ws/2/release/$releaseId?inc=release-groups&fmt=json"
-        val root = try {
-            HttpClient.getJson(url, throttle = true)
-        } catch (e: Exception) {
-            null
-        } ?: return ""
-        val langCode = root.optJSONObject("text-representation")?.optString("language") ?: ""
-        return LanguageDetector.fromCode(langCode)
     }
 
     private fun extractTagNames(obj: JSONObject?): List<String> {
@@ -883,14 +900,19 @@ object MusicBrainz {
                 return candidate.copy(
                     album = candidate.album.ifBlank { cached.album },
                     year = when {
-                        candidate.year > 0 && cached.year > 0 -> minOf(candidate.year, cached.year)
-                        candidate.year > 0 -> candidate.year
-                        else -> cached.year
+                        candidate.originalYear > 0 -> candidate.year
+                        cached.year > 0 -> cached.year
+                        else -> candidate.year
                     },
                     genre = candidate.genre.ifBlank { cached.genre },
                     country = candidate.country.ifBlank { cached.country },
                     language = candidate.language.ifBlank { cached.language },
-                    releaseGroupId = candidate.releaseGroupId.ifBlank { cached.releaseGroupId }
+                    releaseGroupId = candidate.releaseGroupId.ifBlank { cached.releaseGroupId },
+                    originalYear = candidate.originalYear.takeIf { it > 0 } ?: cached.originalYear,
+                    editionYear = candidate.editionYear.takeIf { it > 0 } ?: cached.editionYear,
+                    releaseType = candidate.releaseType.ifBlank { cached.releaseType },
+                    secondaryTypes = candidate.secondaryTypes.ifEmpty { cached.secondaryTypes },
+                    trackCount = candidate.trackCount.takeIf { it > 0 } ?: cached.trackCount
                 )
             }
             val url = "https://musicbrainz.org/ws/2/release/$releaseId" +
@@ -908,9 +930,14 @@ object MusicBrainz {
                 val groupId = rg?.optString("id") ?: ""
                 val originalYear = parseYearStrict(rg?.optString("first-release-date") ?: "")
                 val releaseYear = parseYearStrict(root.optString("date"))
-                var year = candidate.year
-                if (originalYear > 0 && (year == 0 || originalYear < year)) year = originalYear
-                if (year == 0 && releaseYear > 0) year = releaseYear
+                val releaseType = rg?.optString("primary-type").orEmpty().trim().lowercase()
+                val secondaryTypes = parseStringArray(rg?.optJSONArray("secondary-types"))
+                val year = when {
+                    originalYear > 0 -> originalYear
+                    candidate.year > 0 -> candidate.year
+                    releaseYear > 0 -> releaseYear
+                    else -> 0
+                }
                 val cached = Candidate(
                     title = candidate.title,
                     artist = candidate.artist,
@@ -923,7 +950,12 @@ object MusicBrainz {
                     language = language,
                     mbid = candidate.mbid,
                     releaseId = releaseId,
-                    releaseGroupId = groupId
+                    releaseGroupId = groupId,
+                    originalYear = originalYear,
+                    editionYear = releaseYear,
+                    releaseType = releaseType,
+                    secondaryTypes = secondaryTypes,
+                    trackCount = candidate.trackCount
                 )
                 synchronized(cacheLock) { releaseCache[releaseId] = cached }
                 return candidate.copy(
@@ -932,23 +964,46 @@ object MusicBrainz {
                     genre = candidate.genre.ifBlank { genre },
                     country = candidate.country.ifBlank { country },
                     language = candidate.language.ifBlank { language },
-                    releaseGroupId = candidate.releaseGroupId.ifBlank { groupId }
+                    releaseGroupId = candidate.releaseGroupId.ifBlank { groupId },
+                    originalYear = originalYear,
+                    editionYear = releaseYear,
+                    releaseType = candidate.releaseType.ifBlank { releaseType },
+                    secondaryTypes = candidate.secondaryTypes.ifEmpty { secondaryTypes }
                 )
             }
         }
-        if (candidate.genre.isBlank() && candidate.releaseGroupId.isNotBlank()) {
+        if (candidate.releaseGroupId.isNotBlank() &&
+            (candidate.genre.isBlank() || candidate.originalYear <= 0 || candidate.releaseType.isBlank())
+        ) {
             val url = "https://musicbrainz.org/ws/2/release-group/${candidate.releaseGroupId}" +
                 "?inc=genres+tags&fmt=json"
             val rg = HttpClient.getJson(url, throttle = true)
             if (rg != null) {
                 val genre = pickGenre(rg)
                 val originalYear = parseYearStrict(rg.optString("first-release-date"))
-                var year = candidate.year
-                if (originalYear > 0 && (year == 0 || originalYear < year)) year = originalYear
-                return candidate.copy(genre = genre, year = year)
+                val releaseType = rg.optString("primary-type").trim().lowercase()
+                val secondaryTypes = parseStringArray(rg.optJSONArray("secondary-types"))
+                val year = if (originalYear > 0) originalYear else candidate.year
+                return candidate.copy(
+                    genre = candidate.genre.ifBlank { genre },
+                    year = year,
+                    originalYear = if (originalYear > 0) originalYear else candidate.originalYear,
+                    releaseType = candidate.releaseType.ifBlank { releaseType },
+                    secondaryTypes = candidate.secondaryTypes.ifEmpty { secondaryTypes }
+                )
             }
         }
         return candidate
+    }
+
+    private fun parseStringArray(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val v = arr.optString(i).trim()
+            if (v.isNotBlank()) out.add(v)
+        }
+        return out
     }
 
     private fun parseArtistCredit(rec: JSONObject): String {
@@ -994,49 +1049,6 @@ object MusicBrainz {
         return bestName.replaceFirstChar { it.uppercase() }
     }
 
-    private val artistCountryCache = ConcurrentHashMap<String, String>()
-    private val artistCountryMiss = ConcurrentHashMap.newKeySet<String>()
-
-    /** Country of origin of the artist (ISO code) for language disambiguation. */
-    fun artistCountry(artist: String): String {
-        val clean = FileNameParser.cleanForSearch(artist)
-        if (clean.isBlank()) return ""
-        val key = clean.lowercase()
-        artistCountryCache[key]?.let { return it }
-        if (artistCountryMiss.contains(key)) return ""
-        val query = "artist:\"${escape(clean)}\""
-        val url = "https://musicbrainz.org/ws/2/artist/?query=${encodeQuery(query)}&fmt=json&limit=1"
-        val root = HttpClient.getJson(url, throttle = true)
-        if (root == null) {
-            artistCountryMiss.add(key)
-            return ""
-        }
-        val first = root.optJSONArray("artists")?.optJSONObject(0)
-        if (first == null) {
-            artistCountryMiss.add(key)
-            return ""
-        }
-        val score = first.optInt("score", 0)
-        if (score in 1..49) {
-            artistCountryMiss.add(key)
-            return ""
-        }
-        var country = first.optString("country").trim()
-        if (country.isBlank()) {
-            val area = first.optJSONObject("area")
-            val codes = area?.optJSONArray("iso-3166-1-codes")
-            if (codes != null && codes.length() > 0) {
-                country = codes.optString(0).trim()
-            }
-        }
-        if (country.isNotBlank()) {
-            artistCountryCache[key] = country
-            return country
-        }
-        artistCountryMiss.add(key)
-        return ""
-    }
-
     private fun escape(s: String): String =
         s.replace("\\", "\\\\").replace("\"", "\\\"")
 }
@@ -1050,6 +1062,7 @@ object CoverArt {
             if (!looksLikeImage(bytes)) return ""
             MetadataStore.saveCover(context, uri, bytes)
         } catch (e: Exception) {
+            Log.w("CoverArt", "Cover URL download failed", e)
             ""
         }
     }
@@ -1070,6 +1083,7 @@ object CoverArt {
                 if (!looksLikeImage(bytes)) continue
                 return MetadataStore.saveCover(context, uri, bytes)
             } catch (e: Exception) {
+                Log.w("CoverArt", "Cover archive download failed", e)
                 continue
             }
         }
@@ -1101,10 +1115,12 @@ object CoverFinder {
             try {
                 candidates.addAll(ItunesApi.search(q))
             } catch (e: Exception) {
+                Log.w("CoverFinder", "iTunes cover search failed", e)
             }
             try {
                 candidates.addAll(DeezerApi.searchBasic(q))
             } catch (e: Exception) {
+                Log.w("CoverFinder", "Deezer cover search failed", e)
             }
         }
         val matched = candidates.filter { c ->
@@ -1138,6 +1154,7 @@ object CoverFinder {
                 val bytes = HttpClient.getBytes(c.coverUrl, "image/*") ?: continue
                 if (CoverArt.looksLikeImage(bytes)) return bytes
             } catch (e: Exception) {
+                Log.w("CoverFinder", "Cover image download failed", e)
             }
         }
         return null

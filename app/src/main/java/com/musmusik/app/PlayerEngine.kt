@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.provider.OpenableColumns
 
 object PlayerEngine {
@@ -53,6 +54,7 @@ object PlayerEngine {
             try {
                 listener()
             } catch (e: Exception) {
+                Log.w("PlayerEngine", "Playback listener failed", e)
             }
         }
     }
@@ -305,7 +307,11 @@ object PlayerEngine {
             title = metaTitle ?: cleanFileName(getFileName(uri))
             artist = metaArtist
         } finally {
-            try { retriever.release() } catch (e: Exception) {}
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+                Log.w("PlayerEngine", "Metadata retriever release failed", e)
+            }
         }
         try {
             val p = MediaPlayer()
@@ -356,7 +362,11 @@ object PlayerEngine {
     }
 
     fun pause() {
-        try { player?.pause() } catch (e: Exception) {}
+        try {
+            player?.pause()
+        } catch (e: Exception) {
+            Log.w("PlayerEngine", "Pause failed", e)
+        }
         notifyUpdated()
     }
 
@@ -369,12 +379,18 @@ object PlayerEngine {
                 }
                 player?.start()
             }
-        } catch (e: Exception) {}
+        } catch (e: Exception) {
+            Log.w("PlayerEngine", "Resume failed", e)
+        }
         notifyUpdated()
     }
 
     fun seekTo(pos: Int) {
-        try { player?.seekTo(pos) } catch (e: Exception) {}
+        try {
+            player?.seekTo(pos)
+        } catch (e: Exception) {
+            Log.w("PlayerEngine", "Seek failed", e)
+        }
         notifyUpdated()
     }
 
@@ -394,7 +410,11 @@ object PlayerEngine {
     }
 
     private fun release() {
-        try { player?.release() } catch (e: Exception) {}
+        try {
+            player?.release()
+        } catch (e: Exception) {
+            Log.w("PlayerEngine", "Player release failed", e)
+        }
         player = null
         isPrepared = false
     }

@@ -284,6 +284,8 @@ class MetadataEditor(
                             } catch (e: Exception) {
                                 emptyList()
                             }
+                            val aiKey = activity.getSharedPreferences("musmusik", android.content.Context.MODE_PRIVATE)
+                                .getString("groq_api_key", "").orEmpty().trim()
                             AiMetadataVerifier.verifySingle(
                                 AiMetadataVerifier.AiTrackInput(
                                     fileName = fileName,
@@ -295,7 +297,8 @@ class MetadataEditor(
                                     language = l,
                                     durationMs = durationMs,
                                     candidates = aiCandidates
-                                )
+                                ),
+                                aiKey
                             )
                         } catch (e: CancellationException) {
                             throw e
@@ -400,22 +403,57 @@ class MetadataEditor(
             if (bytes != null) {
                 coverPath = MetadataStore.saveCover(activity, uri, bytes)
             }
+            val manualLanguage = language.isNotBlank()
+            val langGuess = if (manualLanguage) {
+                null
+            } else {
+                LanguageDetector.detectWithConfidence(title, artist, album, genre)
+            }
+            val finalLanguage = language.ifBlank { langGuess?.language.orEmpty() }
+                .ifBlank { LanguageDetector.UNKNOWN }
+            fun manualInfo(valuePresent: Boolean): FieldInfo =
+                if (valuePresent) FieldInfo.manual() else FieldInfo.unknown()
+            val languageInfo = if (manualLanguage) {
+                FieldInfo.manual()
+            } else if (langGuess != null && langGuess.language.isNotBlank()) {
+                val status = when {
+                    langGuess.confidence >= 0.85 -> FieldStatus.HIGH
+                    langGuess.confidence >= 0.55 -> FieldStatus.NEEDS_REVIEW
+                    else -> FieldStatus.NEEDS_REVIEW
+                }
+                FieldInfo("auto", langGuess.confidence, status, langGuess.method)
+            } else FieldInfo.unknown()
+            val normalizedGenre = GenreNormalizer.normalize(genre)
             val meta = TrackMeta(
                 title = title,
                 artist = artist,
                 album = album,
                 year = year,
                 genre = genre,
-                language = language.ifBlank {
-                    LanguageDetector.detect(title, artist, album, "", genre)
-                },
+                language = finalLanguage,
                 coverPath = coverPath,
                 source = MetadataStore.SOURCE_MANUAL,
                 mbid = current.mbid,
                 updatedAt = System.currentTimeMillis(),
                 isManuallyEdited = true,
                 verified = true,
-                pipelineVersion = MetadataStore.PIPELINE_VERSION
+                pipelineVersion = MetadataStore.PIPELINE_VERSION,
+                genres = if (GenreNormalizer.isReal(normalizedGenre)) listOf(normalizedGenre) else emptyList(),
+                languages = if (finalLanguage.isNotBlank() && finalLanguage != LanguageDetector.UNKNOWN) {
+                    listOf(finalLanguage)
+                } else emptyList(),
+                originalYear = if (year > 0) year else current.originalYear,
+                editionYear = if (year > 0) year else current.editionYear,
+                releaseType = current.releaseType,
+                titleInfo = manualInfo(title.isNotBlank()),
+                artistInfo = manualInfo(artist.isNotBlank()),
+                albumInfo = manualInfo(album.isNotBlank()),
+                genreInfo = manualInfo(genre.isNotBlank()),
+                yearInfo = manualInfo(year > 0),
+                languageInfo = languageInfo,
+                needsRetry = false,
+                sourceModifiedAt = current.sourceModifiedAt,
+                sourceSize = current.sourceSize
             )
             MetadataStore.put(uri, meta, save = true)
             TagWriter.write(activity, uri, meta)
