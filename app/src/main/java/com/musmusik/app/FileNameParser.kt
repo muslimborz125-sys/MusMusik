@@ -8,7 +8,9 @@ object FileNameParser {
             "single\\s+mix|single\\s+version|radio\\s+edit|original\\s+mix|extended\\s+mix|" +
             "original\\s+motion\\s+picture|motion\\s+picture|soundtrack|\\bost\\b|" +
             "album\\s+version|hq|hd|mv|clip|music video|премьера|клип|премьера клипа|" +
-            "лучших\\s+песен|сборник|drivemusic|mp3xa|\\bcover\\b)[^\\])]*[\\])]"
+            "лучших\\s+песен|сборник|drivemusic|mp3xa|\\bcover\\b|" +
+            "\\d{2,3}\\s*(?:kbps|kbit(?:/s)?)|\\b(?:flac|alac|mp3|wav|m4a|aac|opus|ogg)\\b|" +
+            "free\\s+download|download|vk\\.com|t\\.me|telegram)[^\\])]*[\\])]"
     )
     private val coverBracket = safeRegex("(?iu)\\s*[\\[(]([^\\])]+?)\\s+cover[\\])]")
     private val leadingBracket = safeRegex("^\\s*[\\[(]([^\\])]{1,80})[\\])]\\s+")
@@ -40,6 +42,12 @@ object FileNameParser {
     )
     private val techAny = safeRegex(
         "(?iu)\\b(?:audio\\s*cutter|audiocutter|audio\\s*format|audioformat|cutter|convert(?:er)?)\\b"
+    )
+    private val bitrateNoise = safeRegex(
+        "(?iu)(?<![\\p{L}\\p{N}])\\d{2,3}\\s*(?:kbps|kbit/s|kbit)(?![\\p{L}\\p{N}])"
+    )
+    private val siteNoise = safeRegex(
+        "(?iu)(?:https?://|www\\.)\\S+|\\b(?:t\\.me|vk\\.com|telegram\\.me)/\\S+"
     )
     private val featTail = safeRegex("(?iu)\\s+(?:feat\\.?|ft\\.?|при участии)\\s+.*$")
     private val unclosedBracket = safeRegex("\\s*[\\[(\\{][^\\])}]*$")
@@ -194,6 +202,32 @@ object FileNameParser {
         return CleanedTag(s.trim(), hint)
     }
 
+    /**
+     * Cleans an arbitrary embedded tag/title/artist value: strips bracketed
+     * technical noise (bitrate/codec/site/official descriptors), URLs, control
+     * characters and decorative separators while preserving infix "feat.".
+     * Leading release-prefix hints are returned separately, as in
+     * [cleanTagValue].
+     */
+    fun cleanMetadataValue(raw: String): CleanedTag {
+        if (raw.isBlank()) return CleanedTag("", "")
+        val noControl = raw.replace('\u0000', ' ')
+            .replace(Regex("[\\p{Cntrl}]"), " ")
+            .replace('_', ' ')
+        val tag = cleanTagValue(noControl)
+        var s = sanitize(tag.value)
+        s = s.replace(junkBrackets, " ")
+        s = s.replace(coverBracket, " ")
+        s = s.replace(emptyBrackets, " ")
+        s = s.replace(bitrateNoise, " ")
+        s = s.replace(siteNoise, " ")
+        s = s.replace(Regex("\\s+"), " ").trim()
+        s = leadingPunctuation.replace(s, "").trim()
+        s = trailingPunctuation.replace(s, "").trim()
+        s = s.replace(Regex("^[\\-–—|~:;]+|[\\-–—|~:;]+$"), "").trim()
+        return CleanedTag(spaces.replace(s, " ").trim(), tag.albumHint)
+    }
+
     /** Album hint from a leading "(Album)" / "[Album]" filename descriptor. */
     fun leadingAlbumHint(displayName: String): String {
         if (displayName.isBlank()) return ""
@@ -320,6 +354,8 @@ object FileNameParser {
         var s = input.replace('\\', ' ').replace(backtick, "")
         s = leadingDecor.replace(s, "")
         s = adDomain.replace(s, " ")
+        s = siteNoise.replace(s, " ")
+        s = bitrateNoise.replace(s, " ")
         s = techTail.replace(s, " ")
         s = techAny.replace(s, " ")
         s = spaces.replace(s, " ").trim()

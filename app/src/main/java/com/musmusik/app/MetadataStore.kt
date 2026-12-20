@@ -32,8 +32,8 @@ object MetadataStore {
     /** Public backup shared across reinstalls: Download/MusMusik/musmusik_backup.json */
     const val BACKUP_FILE_NAME = "musmusik_backup.json"
     const val BACKUP_RELATIVE_DIR = "MusMusik"
-    /** v4: per-field confidence/status model, grounded year/album/language logic. */
-    const val PIPELINE_VERSION = 4
+    /** v5: AcoustID release-scored pipeline, fallback search, local audio analysis. */
+    const val PIPELINE_VERSION = 5
 
     private val lock = Any()
     private val map = HashMap<String, TrackMeta>()
@@ -160,6 +160,11 @@ object MetadataStore {
                 language.isNotBlank() && language != LanguageDetector.UNKNOWN
             ),
             needsRetry = o.optBoolean("needsRetry", false),
+            bpm = o.optInt("bpm", 0).coerceIn(0, 400),
+            musicalKey = o.optString("musicalKey").trim(),
+            keyConfidence = o.optDouble("keyConfidence", 0.0).let { if (it.isNaN()) 0.0 else it.coerceIn(0.0, 1.0) },
+            energy = o.optDouble("energy", 0.0).let { if (it.isNaN()) 0.0 else it.coerceIn(0.0, 1.0) },
+            audioAnalyzedAt = o.optLong("audioAnalyzedAt", 0L),
             sourceModifiedAt = o.optLong("sourceModifiedAt", 0L),
             sourceSize = o.optLong("sourceSize", 0L)
         )
@@ -331,6 +336,11 @@ object MetadataStore {
         put("yearInfo", infoToJson(m.yearInfo))
         put("languageInfo", infoToJson(m.languageInfo))
         put("needsRetry", m.needsRetry)
+        put("bpm", m.bpm)
+        put("musicalKey", m.musicalKey)
+        put("keyConfidence", m.keyConfidence)
+        put("energy", m.energy)
+        put("audioAnalyzedAt", m.audioAnalyzedAt)
         put("sourceModifiedAt", m.sourceModifiedAt)
         put("sourceSize", m.sourceSize)
     }
@@ -530,17 +540,15 @@ object MetadataStore {
     fun saveCover(context: Context, uri: String, bytes: ByteArray): String {
         return try {
             if (bytes.isEmpty()) return ""
-            val dir = File(context.filesDir, COVERS_DIR)
-            if (!dir.exists() && !dir.mkdirs()) {
-                Log.e(TAG, "Could not create covers directory")
+            if (!TagWriteValidator.isValidImage(bytes)) {
+                Log.w(TAG, "Rejected invalid cover bytes for $uri")
                 return ""
             }
+            val dir = File(context.filesDir, COVERS_DIR)
             val f = File(dir, md5(uri) + ".img")
-            val tmp = File(dir, md5(uri) + ".tmp")
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(f)) {
-                f.writeBytes(bytes)
-                tmp.delete()
+            if (!SafeFileWriter.writeAtomic(f, bytes) { TagWriteValidator.isValidImage(it) }) {
+                Log.w(TAG, "Failed to atomically save cover for $uri")
+                return ""
             }
             synchronized(lock) { coverCache.remove(uri) }
             f.absolutePath

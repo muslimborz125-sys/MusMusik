@@ -135,6 +135,36 @@
             android:textColor="#FF8E8E93"
             android:textSize="12sp" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="AcoustID API-ключ (необязательно)"
+            android:textColor="#FFE0E0E0"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/acoustIdKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="Ключ приложения AcoustID"
+            android:inputType="textPassword"
+            android:maxLines="1"
+            android:padding="12dp"
+            android:textColor="#FFE0E0E0"
+            android:textColorHint="#FF808080"
+            android:background="#FF2C2C2E" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Используется для акустического отпечатка (Chromaprint/AcoustID). Если пусто — берётся значение из локальной конфигурации сборки."
+            android:textColor="#FF8E8E93"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/btnRescan"
             android:layout_width="match_parent"

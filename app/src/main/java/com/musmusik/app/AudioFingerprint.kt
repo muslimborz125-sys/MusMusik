@@ -71,7 +71,8 @@ object AudioFingerprint {
         val fingerprint: String,
         val durationSec: Int,
         val decodedSeconds: Int,
-        val sampleRate: Int
+        val sampleRate: Int,
+        val analysis: AudioAnalyzer.AudioAnalysis? = null
     )
 
     /**
@@ -102,8 +103,30 @@ object AudioFingerprint {
                 fingerprint = fingerprint,
                 durationSec = durationSec,
                 decodedSeconds = decodedSeconds,
-                sampleRate = decoded.sampleRate
+                sampleRate = decoded.sampleRate,
+                analysis = AudioAnalyzer.analyze(decoded.samples, decoded.sampleRate)
             )
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Runs only the lightweight local analysis (BPM/key/energy) on the decoded
+     * audio. Useful when no AcoustID key is configured or when tags are skipped.
+     */
+    fun analyze(
+        context: Context,
+        uri: String,
+        fallbackDurationMs: Long = 0L,
+        maxSeconds: Int = DEFAULT_MAX_SECONDS
+    ): AudioAnalyzer.AudioAnalysis? {
+        if (uri.isBlank()) return null
+        return try {
+            val decoded = decodeMono(context, uri, maxSeconds.coerceIn(5, 60)) ?: return null
+            if (decoded.samples.isEmpty()) return null
+            val result = AudioAnalyzer.analyze(decoded.samples, decoded.sampleRate)
+            result
         } catch (e: Throwable) {
             null
         }

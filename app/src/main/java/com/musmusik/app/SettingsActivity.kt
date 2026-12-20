@@ -32,6 +32,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var keyField: EditText
     private lateinit var baseUrlField: EditText
     private lateinit var modelField: EditText
+    private lateinit var acoustIdField: EditText
     private lateinit var statusText: TextView
 
     private val scannerListener: (MetadataScanner.Progress) -> Unit = { p ->
@@ -50,6 +51,7 @@ class SettingsActivity : AppCompatActivity() {
         keyField = findViewById(R.id.aiApiKey)
         baseUrlField = findViewById(R.id.aiBaseUrl)
         modelField = findViewById(R.id.aiModel)
+        acoustIdField = findViewById(R.id.acoustIdKey)
         statusText = findViewById(R.id.settingsStatus)
 
         switchAuto.isChecked = prefs.getBoolean("auto_metadata", true)
@@ -63,6 +65,7 @@ class SettingsActivity : AppCompatActivity() {
         keyField.setText(prefs.getString(AiRouter.API_KEY, "").orEmpty().trim())
         baseUrlField.setText(prefs.getString(AiRouter.BASE_URL, "").orEmpty().trim())
         modelField.setText(prefs.getString(AiRouter.MODEL, "").orEmpty().trim())
+        acoustIdField.setText(prefs.getString(AcoustIdConfig.PREF_KEY, "").orEmpty().trim())
 
         keyField.addTextChangedListener(simpleWatcher { value ->
             prefs.edit().putString(AiRouter.API_KEY, value).apply()
@@ -72,6 +75,9 @@ class SettingsActivity : AppCompatActivity() {
         })
         modelField.addTextChangedListener(simpleWatcher { value ->
             prefs.edit().putString(AiRouter.MODEL, value).apply()
+        })
+        acoustIdField.addTextChangedListener(simpleWatcher { value ->
+            prefs.edit().putString(AcoustIdConfig.PREF_KEY, value).apply()
         })
 
         findViewById<Button>(R.id.btnRescan).setOnClickListener {

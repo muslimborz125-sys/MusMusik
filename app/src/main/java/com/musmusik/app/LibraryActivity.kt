@@ -1056,20 +1056,25 @@ class LibraryActivity : AppCompatActivity() {
             .sortedByDescending { lastPlay(it.uri) }
         val fav = tracks.filter { isFav(it.uri) }
             .sortedBy { it.title.lowercase() }
+        val energetic = tracks.mapNotNull { t ->
+            val m = MetadataStore.get(t.uri)
+            if (SmartPlaylists.isEnergetic(m)) t to (m?.energy ?: 0.0) else null
+        }.sortedByDescending { it.second }.map { it.first }
 
         val smart = listOf(
             Triple("Популярное", popular, 0),
             Triple("Последние добавленные", added, 1),
             Triple("Недавно прослушанные", played, 2),
-            Triple("Избранное", fav, 3)
+            Triple("Избранное", fav, 3),
+            Triple("Энергичные", energetic, 4)
         )
 
-        val coverIds = intArrayOf(R.id.smartCover1, R.id.smartCover2, R.id.smartCover3, R.id.smartCover4)
-        val titleIds = intArrayOf(R.id.smartTitle1, R.id.smartTitle2, R.id.smartTitle3, R.id.smartTitle4)
-        val countIds = intArrayOf(R.id.smartCount1, R.id.smartCount2, R.id.smartCount3, R.id.smartCount4)
-        val playIds = intArrayOf(R.id.smartPlay1, R.id.smartPlay2, R.id.smartPlay3, R.id.smartPlay4)
+        val coverIds = intArrayOf(R.id.smartCover1, R.id.smartCover2, R.id.smartCover3, R.id.smartCover4, R.id.smartCover5)
+        val titleIds = intArrayOf(R.id.smartTitle1, R.id.smartTitle2, R.id.smartTitle3, R.id.smartTitle4, R.id.smartTitle5)
+        val countIds = intArrayOf(R.id.smartCount1, R.id.smartCount2, R.id.smartCount3, R.id.smartCount4, R.id.smartCount5)
+        val playIds = intArrayOf(R.id.smartPlay1, R.id.smartPlay2, R.id.smartPlay3, R.id.smartPlay4, R.id.smartPlay5)
 
-        for (i in 0 until 4) {
+        for (i in smart.indices) {
             val root = playlistList.findViewById<View>(coverIds[i]).parent as View
             val (title, list, idx) = smart[i]
             val cover = list.firstOrNull()?.let { loadCover(it.albumId, it.uri) }

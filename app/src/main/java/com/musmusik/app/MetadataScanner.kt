@@ -368,7 +368,13 @@ object MetadataScanner {
                         // compilation albums, fill empty year/language and replace
                         // a false "Саундтреки" genre.
                         val draft = buildAiDraft(existing, local, track)
-                        MetadataStore.put(uri, draft, save = false)
+                        val analyzedDraft = try {
+                            AudioAnalysisService.ensureAnalyzed(ctx, track, draft)
+                        } catch (e: Exception) {
+                            Log.w("MetadataScanner", "Audio analysis failed during AI-first pass", e)
+                            draft
+                        }
+                        MetadataStore.put(uri, analyzedDraft, save = false)
                         pending.add(track)
                         report(track.displayName, false)
                         if (pending.size % 20 == 0) MetadataStore.flush()
@@ -399,10 +405,16 @@ object MetadataScanner {
             existing != null -> existing
             else -> TrackMeta(source = MetadataStore.SOURCE_NONE, needsRetry = true)
         }
+        val keepAnalysis = existing != null && !isSourceChanged(track, existing)
         var draft = base.copy(
             manualFields = locked,
             pipelineVersion = MetadataStore.PIPELINE_VERSION,
             updatedAt = System.currentTimeMillis(),
+            bpm = if (keepAnalysis) existing.bpm else base.bpm,
+            musicalKey = if (keepAnalysis) existing.musicalKey else base.musicalKey,
+            keyConfidence = if (keepAnalysis) existing.keyConfidence else base.keyConfidence,
+            energy = if (keepAnalysis) existing.energy else base.energy,
+            audioAnalyzedAt = if (keepAnalysis) existing.audioAnalyzedAt else base.audioAnalyzedAt,
             sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: base.sourceModifiedAt,
             sourceSize = track.sourceSize.takeIf { it > 0L } ?: base.sourceSize
         )
@@ -613,6 +625,13 @@ object MetadataScanner {
                             existing.pipelineVersion >= MetadataStore.PIPELINE_VERSION &&
                             !existing.needsRetry && !sourceChanged
                         ) {
+                            val analyzed = try {
+                                AudioAnalysisService.ensureAnalyzed(ctx, track, existing)
+                            } catch (e: Exception) {
+                                Log.w("MetadataScanner", "Audio analysis failed for cached track", e)
+                                existing
+                            }
+                            if (analyzed != existing) MetadataStore.put(uri, analyzed, save = false)
                             done.incrementAndGet()
                             report(track.displayName, false)
                             continue
@@ -621,13 +640,25 @@ object MetadataScanner {
                         if (local != null) track.localMeta = local
                         var needsNetwork = true
                         if (!ignoreCache && !force && local != null && LocalTags.isComplete(local, track.path)) {
-                            val verified = local.copy(
+                            val keepAnalysis = existing != null && !sourceChanged
+                            var verified = local.copy(
                                 verified = true,
                                 pipelineVersion = MetadataStore.PIPELINE_VERSION,
                                 needsRetry = false,
+                                bpm = if (keepAnalysis) existing.bpm else local.bpm,
+                                musicalKey = if (keepAnalysis) existing.musicalKey else local.musicalKey,
+                                keyConfidence = if (keepAnalysis) existing.keyConfidence else local.keyConfidence,
+                                energy = if (keepAnalysis) existing.energy else local.energy,
+                                audioAnalyzedAt = if (keepAnalysis) existing.audioAnalyzedAt else local.audioAnalyzedAt,
                                 sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: existing?.sourceModifiedAt ?: 0L,
                                 sourceSize = track.sourceSize.takeIf { it > 0L } ?: existing?.sourceSize ?: 0L
                             )
+                            verified = try {
+                                AudioAnalysisService.ensureAnalyzed(ctx, track, verified)
+                            } catch (e: Exception) {
+                                Log.w("MetadataScanner", "Audio analysis failed for complete local track", e)
+                                verified
+                            }
                             MetadataStore.put(uri, verified, save = false)
                             needsNetwork = false
                             TagWriter.write(ctx, uri, verified)
@@ -667,23 +698,47 @@ object MetadataScanner {
                                 val offline = MetadataRecognizer.recognizeOffline(track)
                                 val proposed = offline ?: TrackMeta(source = MetadataStore.SOURCE_NONE)
                                 val merged = MetadataFieldMerger.merge(existing, proposed, protectManual = true)
-                                MetadataStore.put(track.uri, merged.copy(
+                                val storedBase = merged.copy(
                                     verified = merged.verified || offline?.hasData == true,
                                     pipelineVersion = MetadataStore.PIPELINE_VERSION,
                                     needsRetry = true,
                                     updatedAt = System.currentTimeMillis(),
                                     sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: existing?.sourceModifiedAt ?: 0L,
                                     sourceSize = track.sourceSize.takeIf { it > 0L } ?: existing?.sourceSize ?: 0L
-                                ), save = false)
+                                )
+                                val stored = try {
+                                    AudioAnalysisService.ensureAnalyzed(ctx, track, storedBase)
+                                } catch (e: Exception) {
+                                    Log.w("MetadataScanner", "Audio analysis failed offline", e)
+                                    storedBase
+                                }
+                                MetadataStore.put(track.uri, stored, save = false)
                                 if (offline != null) TagWriter.write(ctx, track.uri, MetadataStore.get(track.uri) ?: merged)
                                 PlayerEngine.onMetadataUpdated(track.uri)
                             } else {
+                                val acoustIdKey = AcoustIdConfig.resolve(ctx)
                                 val existing = MetadataStore.get(track.uri)
                                 val manual = existing?.takeIf { it.manualFields.isNotEmpty() }
                                 if (manual != null) {
                                     val needsFill = manual.hasEmptyCoreFields || manual.coverPath.isBlank()
+                                    val lookupTrack = track.copy(
+                                        tagTitle = manual.title.ifBlank { track.tagTitle },
+                                        tagArtist = manual.artist.ifBlank { track.tagArtist },
+                                        tagAlbum = manual.album.ifBlank { track.tagAlbum },
+                                        tagYear = if (manual.year > 0) manual.year else track.tagYear,
+                                        tagGenre = manual.genre.ifBlank { track.tagGenre },
+                                        localMeta = manual
+                                    )
+                                    val fetched = if (needsFill) {
+                                        try { MetadataPipeline.recognize(ctx, lookupTrack, acoustIdKey) } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Log.w("MetadataScanner", "Manual fill pipeline failed", e)
+                                            null
+                                        }
+                                    } else null
                                     val merged = if (needsFill) {
-                                        mergeManualFill(manual, MetadataRecognizer.recognizeForManualFill(ctx, track, "", manual))
+                                        mergeManualFill(manual, fetched)
                                     } else manual.copy(verified = true)
                                     val stored = merged.copy(
                                         pipelineVersion = MetadataStore.PIPELINE_VERSION,
@@ -695,7 +750,14 @@ object MetadataScanner {
                                     TagWriter.write(ctx, track.uri, stored)
                                     PlayerEngine.onMetadataUpdated(track.uri)
                                 } else {
-                                    val meta = MetadataRecognizer.recognize(ctx, track, "")
+                                    val meta = try {
+                                        MetadataPipeline.recognize(ctx, track, acoustIdKey)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.w("MetadataScanner", "Pipeline failed for ${track.displayName}", e)
+                                        null
+                                    }
                                     if (meta != null) {
                                         val old = MetadataStore.get(track.uri)
                                         val oldNameFits = old != null && old.title.equals(meta.title, true) && old.artist.equals(meta.artist, true)
@@ -781,6 +843,11 @@ object MetadataScanner {
             languages = if (useFetchedLang && fetched.languages.isNotEmpty()) fetched.languages else manual.languages,
             coverPath = if (useFetchedCover) fetched.coverPath else manual.coverPath,
             releaseType = if (useFetchedAlbum) fetched.releaseType else manual.releaseType,
+            bpm = if (fetched.audioAnalyzedAt > 0L) fetched.bpm else manual.bpm,
+            musicalKey = if (fetched.audioAnalyzedAt > 0L) fetched.musicalKey else manual.musicalKey,
+            keyConfidence = if (fetched.audioAnalyzedAt > 0L) fetched.keyConfidence else manual.keyConfidence,
+            energy = if (fetched.audioAnalyzedAt > 0L) fetched.energy else manual.energy,
+            audioAnalyzedAt = if (fetched.audioAnalyzedAt > 0L) fetched.audioAnalyzedAt else manual.audioAnalyzedAt,
             manualFields = manual.manualFields,
             verified = true,
             pipelineVersion = MetadataStore.PIPELINE_VERSION

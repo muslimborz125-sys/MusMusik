@@ -201,6 +201,11 @@ data class TrackMeta(
     val languageInfo: FieldInfo = FieldInfo(),
     /** Set when a network/AI/partial failure should be retried on the next scan. */
     val needsRetry: Boolean = false,
+    val bpm: Int = 0,
+    val musicalKey: String = "",
+    val keyConfidence: Double = 0.0,
+    val energy: Double = 0.0,
+    val audioAnalyzedAt: Long = 0L,
     /** MediaStore DATE_MODIFIED at the time this entry was produced. */
     val sourceModifiedAt: Long = 0L,
     /** MediaStore SIZE at the time this entry was produced. */
@@ -332,7 +337,7 @@ object MetadataFieldMerger {
         ) return oldValue to oldInfo
         if (oldInfo.isReliable && !newInfo.isReliable) return oldValue to oldInfo
         if (newInfo.isReliable && !oldInfo.isReliable) return newValue to newInfo
-        return if (newInfo.confidence >= oldInfo.confidence) newValue to newInfo else oldValue to oldInfo
+        return if (newInfo.confidence > oldInfo.confidence) newValue to newInfo else oldValue to oldInfo
     }
 
     /**
@@ -344,7 +349,6 @@ object MetadataFieldMerger {
      */
     fun merge(existing: TrackMeta?, proposed: TrackMeta, protectManual: Boolean = true): TrackMeta {
         if (existing == null) return proposed
-        if (proposed.isManuallyEdited) return proposed
         val locked = if (protectManual) existing.manualFields else emptySet()
 
         val mergedTitle = chooseString(
@@ -443,19 +447,25 @@ object MetadataFieldMerger {
             else -> 0
         }
         val genres = LinkedHashSet<String>()
-        if (GenreNormalizer.isReal(GenreNormalizer.normalize(genre))) genres.add(genre)
-        val genreSources = if (ManualFields.GENRE in locked) existing.genres
-            else proposed.genres + existing.genres
-        for (g in genreSources) {
-            val norm = GenreNormalizer.normalize(g)
-            if (GenreNormalizer.isReal(norm)) genres.add(norm)
+        if (ManualFields.GENRE in locked) {
+            genres.addAll(existing.genres)
+        } else {
+            if (GenreNormalizer.isReal(GenreNormalizer.normalize(genre))) genres.add(genre)
+            val genreSources = proposed.genres + existing.genres
+            for (g in genreSources) {
+                val norm = GenreNormalizer.normalize(g)
+                if (GenreNormalizer.isReal(norm)) genres.add(norm)
+            }
         }
         val languages = LinkedHashSet<String>()
-        if (language.isNotBlank() && language != LanguageDetector.UNKNOWN) languages.add(language)
-        val languageSources = if (ManualFields.LANGUAGE in locked) existing.languages
-            else existing.languages + proposed.languages
-        for (l in languageSources) {
-            if (l.isNotBlank() && l != LanguageDetector.UNKNOWN) languages.add(l)
+        if (ManualFields.LANGUAGE in locked) {
+            languages.addAll(existing.languages)
+        } else {
+            if (language.isNotBlank() && language != LanguageDetector.UNKNOWN) languages.add(language)
+            val languageSources = existing.languages + proposed.languages
+            for (l in languageSources) {
+                if (l.isNotBlank() && l != LanguageDetector.UNKNOWN) languages.add(l)
+            }
         }
 
         return proposed.copy(
@@ -493,6 +503,11 @@ object MetadataFieldMerger {
             yearInfo = yearInfo,
             languageInfo = languageInfo,
             needsRetry = proposed.needsRetry,
+            bpm = if (proposed.audioAnalyzedAt > 0L) proposed.bpm else existing.bpm,
+            musicalKey = if (proposed.audioAnalyzedAt > 0L) proposed.musicalKey else existing.musicalKey,
+            keyConfidence = if (proposed.audioAnalyzedAt > 0L) proposed.keyConfidence else existing.keyConfidence,
+            energy = if (proposed.audioAnalyzedAt > 0L) proposed.energy else existing.energy,
+            audioAnalyzedAt = if (proposed.audioAnalyzedAt > 0L) proposed.audioAnalyzedAt else existing.audioAnalyzedAt,
             sourceModifiedAt = proposed.sourceModifiedAt.takeIf { it > 0L } ?: existing.sourceModifiedAt,
             sourceSize = proposed.sourceSize.takeIf { it > 0L } ?: existing.sourceSize
         )
