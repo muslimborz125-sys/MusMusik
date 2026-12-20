@@ -22,7 +22,8 @@ object TrackMatcher {
         "(?i)(?:\\bhits\\b|\\bbest\\s+of\\b|\\bbest\\b|\\bgreatest\\b|" +
             "\\bcollection\\b|\\bcompilation\\b|\\bplaylist\\b|" +
             "\\bvarious\\s+artists\\b|\\bsoundtrack\\b|саундтрек|музыка\\s+из|" +
-            "сборник|\\btop\\s*\\d+\\b|\\bremaster(?:ed)?\\b|\\bost\\b|" +
+            "сборник|хиты|лучших\\s+песен|лучшие\\s+песни|любимые\\s+песни|" +
+            "\\btop\\s*\\d+\\b|\\bremaster(?:ed)?\\b|\\bost\\b|" +
             "\\bcovers?\\b|\\btribute\\b|" +
             "(?:^|\\s)(?:40|50|100)(?:$|\\s))"
     )

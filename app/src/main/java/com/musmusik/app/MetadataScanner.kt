@@ -167,7 +167,7 @@ object MetadataScanner {
 
     private const val LOCAL_WORKERS = 8
     private const val NETWORK_WORKERS = 8
-    private const val AI_WORKERS = 3
+    private const val AI_WORKERS = 2
 
     private val listeners = CopyOnWriteArrayList<(Progress) -> Unit>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -191,17 +191,27 @@ object MetadataScanner {
         val ctx = context.applicationContext
         val prefs = ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("auto_metadata", true)) return
-        start(ctx, false)
+        MetadataStore.init(ctx)
+        // Never re-scan the whole library on every app start. When a metadata
+        // cache is already present, only tracks that are not in the store yet
+        // are sent to the scanner; a full rescan is an explicit button action.
+        val cacheLoaded = MetadataStore.all().isNotEmpty()
+        start(ctx, force = false, onlyNew = cacheLoaded)
     }
 
-    fun start(context: Context, force: Boolean, ignoreCache: Boolean = false) {
+    fun start(
+        context: Context,
+        force: Boolean,
+        ignoreCache: Boolean = false,
+        onlyNew: Boolean = false
+    ) {
         val ctx = context.applicationContext
         synchronized(this) {
             if (running) return
             running = true
             cancelled = false
             publish(Progress(true, 0, 0, ""))
-            job = scope.launch { scan(ctx, force, ignoreCache) }
+            job = scope.launch { scan(ctx, force, ignoreCache, onlyNew) }
         }
     }
 
@@ -223,7 +233,7 @@ object MetadataScanner {
         )
     }
 
-    private suspend fun scan(ctx: Context, force: Boolean, ignoreCache: Boolean) {
+    private suspend fun scan(ctx: Context, force: Boolean, ignoreCache: Boolean, onlyNew: Boolean = false) {
         val done = AtomicInteger(0)
         var total = 0
         val lastPublish = AtomicLong(0L)
@@ -256,7 +266,13 @@ object MetadataScanner {
                 MetadataStore.all().also { MetadataStore.clearNonManual() }
             } else emptyMap()
 
-            val loaded = withContext(Dispatchers.IO) { ScanLibrary.load(ctx) }
+            val loadedFromMediaStore = withContext(Dispatchers.IO) { ScanLibrary.load(ctx) }
+            if (loadedFromMediaStore.isEmpty()) return
+            val loaded = if (onlyNew) {
+                loadedFromMediaStore.filter { MetadataStore.get(it.uri) == null }
+            } else {
+                loadedFromMediaStore
+            }
             if (loaded.isEmpty()) return
 
             val all = loaded.map { t ->
@@ -319,9 +335,8 @@ object MetadataScanner {
 
     /**
      * AI-first local pass: read embedded tags only (no network). Every track is
-     * queued for the AI unless it is already fully complete & current and has no
-     * manual-empty fields to fill. Manual tracks are NOT skipped — they are sent
-     * with manualFields as hard anchors so AI can fill the remaining gaps.
+     * queued for the AI, including tracks with complete local ID3 tags and
+     * manual tracks. Local tags are only a draft; manualFields stay hard anchors.
      */
     private suspend fun localPassAiFirst(
         ctx: Context,
@@ -346,60 +361,17 @@ object MetadataScanner {
                         val local = LocalTags.read(ctx, uri, track.path)
                         if (local != null) track.localMeta = local
 
-                        val manual = existing?.takeIf { it.manualFields.isNotEmpty() }
-                        if (manual != null) {
-                            // Manual track: keep as anchor, but still let AI fill empty fields.
-                            val needsFill = manual.hasEmptyCoreFields || manual.coverPath.isBlank()
-                            val sourceChanged = isSourceChanged(track, manual)
-                            if (!force && !ignoreCache && !needsFill && !manual.needsRetry && !sourceChanged &&
-                                manual.pipelineVersion >= MetadataStore.PIPELINE_VERSION) {
-                                done.incrementAndGet()
-                                report(track.displayName, false)
-                                continue
-                            }
-                            // Seed store with local/manual merged base so AI sees anchors.
-                            val base = mergeManualAnchor(manual, local, track)
-                            MetadataStore.put(uri, base, save = false)
-                            pending.add(track)
-                            report(track.displayName, false)
-                            if (done.get() % 20 == 0) MetadataStore.flush()
-                            continue
-                        }
-
-                        val sourceChanged = existing != null && isSourceChanged(track, existing)
-                        if (!force && !ignoreCache && existing != null &&
-                            existing.pipelineVersion >= MetadataStore.PIPELINE_VERSION &&
-                            !existing.needsRetry && !sourceChanged &&
-                            MetadataCompleteness.isComplete(existing, track.path)
-                        ) {
-                            done.incrementAndGet()
-                            report(track.displayName, false)
-                            continue
-                        }
-
-                        // Store local tags as baseline (no network). AI will enrich.
-                        if (local != null) {
-                            val merged = MetadataFieldMerger.merge(existing, local, protectManual = true)
-                            MetadataStore.put(uri, merged.copy(
-                                pipelineVersion = MetadataStore.PIPELINE_VERSION,
-                                updatedAt = System.currentTimeMillis(),
-                                sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: merged.sourceModifiedAt,
-                                sourceSize = track.sourceSize.takeIf { it > 0L } ?: merged.sourceSize
-                            ), save = false)
-                        } else if (existing == null) {
-                            // Keep a stub so we have something to enrich.
-                            MetadataStore.put(uri, TrackMeta(
-                                source = MetadataStore.SOURCE_NONE,
-                                updatedAt = System.currentTimeMillis(),
-                                pipelineVersion = MetadataStore.PIPELINE_VERSION,
-                                needsRetry = true,
-                                sourceModifiedAt = track.sourceModifiedAt,
-                                sourceSize = track.sourceSize
-                            ), save = false)
-                        }
+                        // AI-first never skips a track just because it already has
+                        // local ID3 tags or a complete cached entry: every track is
+                        // sent to AI. Local tags are the draft; manualFields stay
+                        // locked so the model can still fix typos, replace
+                        // compilation albums, fill empty year/language and replace
+                        // a false "Саундтреки" genre.
+                        val draft = buildAiDraft(existing, local, track)
+                        MetadataStore.put(uri, draft, save = false)
                         pending.add(track)
                         report(track.displayName, false)
-                        if (done.get() % 20 == 0) MetadataStore.flush()
+                        if (pending.size % 20 == 0) MetadataStore.flush()
                     }
                 }
             }
@@ -415,22 +387,49 @@ object MetadataScanner {
             (track.sourceSize > 0L && oldSize > 0L && track.sourceSize != oldSize)
     }
 
-    /** Merge fresh local tags into a manual-anchored meta without touching locked fields. */
-    private fun mergeManualAnchor(manual: TrackMeta, local: TrackMeta?, track: ScanTrack): TrackMeta {
-        val base = if (local == null) manual else {
-            val merged = MetadataFieldMerger.merge(manual, local, protectManual = true)
-            merged.copy(manualFields = manual.manualFields) // ensure anchors survive
+    /**
+     * Builds the AI-first draft sent to the model. Fresh local tags are the
+     * source of truth for unlocked fields; fields locked by the user in
+     * manualFields are copied from the existing entry and never touched.
+     */
+    private fun buildAiDraft(existing: TrackMeta?, local: TrackMeta?, track: ScanTrack): TrackMeta {
+        val locked = existing?.manualFields ?: emptySet()
+        val base = when {
+            local != null -> local
+            existing != null -> existing
+            else -> TrackMeta(source = MetadataStore.SOURCE_NONE, needsRetry = true)
         }
-        return base.copy(
+        var draft = base.copy(
+            manualFields = locked,
             pipelineVersion = MetadataStore.PIPELINE_VERSION,
             updatedAt = System.currentTimeMillis(),
             sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: base.sourceModifiedAt,
             sourceSize = track.sourceSize.takeIf { it > 0L } ?: base.sourceSize
         )
+        if (existing != null && locked.isNotEmpty()) {
+            draft = draft.copy(
+                title = if (ManualFields.TITLE in locked) existing.title else draft.title,
+                titleInfo = if (ManualFields.TITLE in locked) existing.titleInfo else draft.titleInfo,
+                artist = if (ManualFields.ARTIST in locked) existing.artist else draft.artist,
+                artistInfo = if (ManualFields.ARTIST in locked) existing.artistInfo else draft.artistInfo,
+                album = if (ManualFields.ALBUM in locked) existing.album else draft.album,
+                albumInfo = if (ManualFields.ALBUM in locked) existing.albumInfo else draft.albumInfo,
+                year = if (ManualFields.YEAR in locked) existing.year else draft.year,
+                yearInfo = if (ManualFields.YEAR in locked) existing.yearInfo else draft.yearInfo,
+                genre = if (ManualFields.GENRE in locked) existing.genre else draft.genre,
+                genreInfo = if (ManualFields.GENRE in locked) existing.genreInfo else draft.genreInfo,
+                language = if (ManualFields.LANGUAGE in locked) existing.language else draft.language,
+                languageInfo = if (ManualFields.LANGUAGE in locked) existing.languageInfo else draft.languageInfo,
+                coverPath = if (ManualFields.COVER in locked) existing.coverPath else draft.coverPath
+            )
+        } else if (draft.coverPath.isBlank() && existing != null) {
+            draft = draft.copy(coverPath = existing.coverPath)
+        }
+        return draft
     }
 
     /**
-     * AI-first verification: chunks of 25, 3 parallel workers. No catalog search.
+     * AI-first verification: chunks of 15, 2 parallel workers. No catalog search.
      * After each result, pulls cover via CoverFinder when artist+title are known.
      */
     private suspend fun verifyWithAiFirst(
