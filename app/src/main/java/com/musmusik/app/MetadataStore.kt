@@ -512,6 +512,8 @@ object MetadataStore {
                     if (prefs.getString(AiRouter.API_KEY, "").isNullOrBlank()) {
                         prefs.edit().putString(AiRouter.API_KEY, key).apply()
                     }
+                } else {
+                    Log.d(TAG, "Backup has no AI key")
                 }
                 if (restored > 0) {
                     Log.i(TAG, "Restored $restored tracks from public backup")
