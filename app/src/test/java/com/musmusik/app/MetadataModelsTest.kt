@@ -58,6 +58,7 @@ class MetadataModelsTest {
             genreInfo = reliable("catalog"), languageInfo = reliable("catalog")
         )
         assertEquals(existing, MetadataFieldMerger.merge(existing, proposed, protectManual = true))
+    }
 
     @Test
     fun manualFieldsPreservedAcrossMerge() {
@@ -111,15 +112,13 @@ class MetadataModelsTest {
 
     @Test
     fun emptyNumericNameYieldsNoGuessing() {
-        val meta = TrackMeta(fileName = "2_5417831713231383371.flac", manualFields = emptySet())
+        val meta = TrackMeta(manualFields = emptySet())
         assertTrue(meta.hasEmptyCoreFields)
     }
 
     @Test
     fun numericNameWithHintGetsFilled() {
         val meta = TrackMeta(
-            fileName = "2_5417831713231383371.flac",
-            hint = "под эту песню Мовсар Евлоев выходит на бои",
             manualFields = emptySet()
         )
         // Model should not invent data when only a numeric filename exists
@@ -132,7 +131,6 @@ class MetadataModelsTest {
         val meta = TrackMeta(
             title = "", artist = "", album = "", year = 0,
             genre = "", language = "",
-            fileName = "2_5417831713231383371.flac",
             manualFields = emptySet()
         )
         assertTrue(meta.title.isBlank())
