@@ -518,6 +518,8 @@ object MetadataStore {
                 if (restored > 0) {
                     Log.i(TAG, "Restored $restored tracks from public backup")
                     saveLocked()
+                } else {
+                    Log.d(TAG, "Backup contained no tracks to restore")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to restore metadata backup", e)
