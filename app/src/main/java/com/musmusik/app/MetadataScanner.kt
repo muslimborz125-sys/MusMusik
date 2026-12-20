@@ -405,16 +405,16 @@ object MetadataScanner {
             existing != null -> existing
             else -> TrackMeta(source = MetadataStore.SOURCE_NONE, needsRetry = true)
         }
-        val keepAnalysis = existing != null && !isSourceChanged(track, existing)
+        val analysisSource = if (existing != null && !isSourceChanged(track, existing)) existing else base
         var draft = base.copy(
             manualFields = locked,
             pipelineVersion = MetadataStore.PIPELINE_VERSION,
             updatedAt = System.currentTimeMillis(),
-            bpm = if (keepAnalysis) existing.bpm else base.bpm,
-            musicalKey = if (keepAnalysis) existing.musicalKey else base.musicalKey,
-            keyConfidence = if (keepAnalysis) existing.keyConfidence else base.keyConfidence,
-            energy = if (keepAnalysis) existing.energy else base.energy,
-            audioAnalyzedAt = if (keepAnalysis) existing.audioAnalyzedAt else base.audioAnalyzedAt,
+            bpm = analysisSource.bpm,
+            musicalKey = analysisSource.musicalKey,
+            keyConfidence = analysisSource.keyConfidence,
+            energy = analysisSource.energy,
+            audioAnalyzedAt = analysisSource.audioAnalyzedAt,
             sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: base.sourceModifiedAt,
             sourceSize = track.sourceSize.takeIf { it > 0L } ?: base.sourceSize
         )
@@ -640,16 +640,16 @@ object MetadataScanner {
                         if (local != null) track.localMeta = local
                         var needsNetwork = true
                         if (!ignoreCache && !force && local != null && LocalTags.isComplete(local, track.path)) {
-                            val keepAnalysis = existing != null && !sourceChanged
+                            val analysisSource = if (existing != null && !sourceChanged) existing else local
                             var verified = local.copy(
                                 verified = true,
                                 pipelineVersion = MetadataStore.PIPELINE_VERSION,
                                 needsRetry = false,
-                                bpm = if (keepAnalysis) existing.bpm else local.bpm,
-                                musicalKey = if (keepAnalysis) existing.musicalKey else local.musicalKey,
-                                keyConfidence = if (keepAnalysis) existing.keyConfidence else local.keyConfidence,
-                                energy = if (keepAnalysis) existing.energy else local.energy,
-                                audioAnalyzedAt = if (keepAnalysis) existing.audioAnalyzedAt else local.audioAnalyzedAt,
+                                bpm = analysisSource.bpm,
+                                musicalKey = analysisSource.musicalKey,
+                                keyConfidence = analysisSource.keyConfidence,
+                                energy = analysisSource.energy,
+                                audioAnalyzedAt = analysisSource.audioAnalyzedAt,
                                 sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: existing?.sourceModifiedAt ?: 0L,
                                 sourceSize = track.sourceSize.takeIf { it > 0L } ?: existing?.sourceSize ?: 0L
                             )
