@@ -22,7 +22,8 @@ object AcoustIdConfig {
         }
         if (fromPrefs.isNotBlank()) return fromPrefs
         return try {
-            BuildConfig.ACOUSTID_KEY.trim()
+            val cls = Class.forName("com.musmusik.app.BuildConfig")
+            (cls.getField("ACOUSTID_KEY").get(null) as? String).orEmpty().trim()
         } catch (_: Throwable) {
             ""
         }
