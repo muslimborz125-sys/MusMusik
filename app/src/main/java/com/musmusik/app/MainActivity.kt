@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.view.Gravity
+import android.widget.LinearLayout
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -217,8 +220,79 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
+        applyTheme()
         refreshTrackInfo()
     }
+
+    private fun applyTheme() {
+        val theme = ThemeManager.current(this)
+        val root = findViewById<View>(R.id.playerRoot)
+        root.background = ThemeUi.playerBackground(theme)
+        findViewById<TextView>(R.id.headerText)?.setTextColor(theme.accent)
+        trackName.setTextColor(theme.textPrimary)
+        artistText.setTextColor(theme.textSecondary)
+        timeText.setTextColor(theme.textSecondary)
+        durationText.setTextColor(theme.textSecondary)
+        counterText.setTextColor(theme.textSecondary)
+
+        val cover = coverImage
+        val desired = dp(if (theme.bigCover) 300 else 220)
+        val lp = cover.layoutParams
+        if (lp.width != desired || lp.height != desired) {
+            lp.width = desired
+            lp.height = desired
+            cover.layoutParams = lp
+        }
+        ThemeUi.applyCoverShape(cover, theme, 24f)
+        if (theme.glow) {
+            cover.elevation = dp(10).toFloat()
+        } else {
+            cover.elevation = 0f
+        }
+
+        val controls = findViewById<LinearLayout>(R.id.playerControls)
+        val parent = controls.parent as? LinearLayout
+        if (parent != null && parent.tag != theme.controlsPosition) {
+            parent.removeView(controls)
+            if (theme.controlsPosition == AppTheme.POSITION_TOP) {
+                parent.addView(controls, 1.coerceAtMost(parent.childCount))
+            } else {
+                parent.addView(controls)
+            }
+            parent.tag = theme.controlsPosition
+        }
+        controls.gravity = when (theme.controlsAlign) {
+            AppTheme.ALIGN_START -> Gravity.START or Gravity.CENTER_VERTICAL
+            AppTheme.ALIGN_END -> Gravity.END or Gravity.CENTER_VERTICAL
+            else -> Gravity.CENTER
+        }
+        val controlButtons = listOf(btnShuffle, btnPrev, btnPlay, btnNext, btnRepeat)
+        for (b in controlButtons) {
+            ThemeUi.styleIconButton(b, theme, accentFill = b === btnPlay)
+        }
+        ThemeUi.styleIconButton(btnStop, theme, false)
+        val favorite = btnHeart
+        ThemeUi.styleIconButton(favorite, theme, accentFill = false)
+        val queue = findViewById<ImageButton>(R.id.btnQueue)
+        ThemeUi.styleIconButton(queue, theme, false)
+        val lastPlay = findViewById<ImageButton>(R.id.btnLastPlay)
+        val lastClose = findViewById<ImageButton>(R.id.btnLastClose)
+        ThemeUi.styleIconButton(lastPlay, theme, true)
+        ThemeUi.styleIconButton(lastClose, theme, false)
+        lastTrackBar.background = ThemeUi.rounded(theme.surface, 14f, theme.accent, 1f)
+        lastTrackName.setTextColor(theme.textPrimary)
+
+        seekBar.progressTintList = ColorStateList.valueOf(theme.accent)
+        seekBar.thumbTintList = ColorStateList.valueOf(theme.playing)
+        seekBar.progressBackgroundTintList = ColorStateList.valueOf(ThemeUi.withAlpha(theme.textSecondary, 70))
+
+        // Keep button state alphas after the theme reset.
+        btnShuffle.alpha = if (PlayerEngine.isShuffled()) 1f else 0.4f
+        btnRepeat.alpha = if (PlayerEngine.repeatMode() == PlayerEngine.REPEAT_OFF) 0.4f else 1f
+        updateHeart()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun onPause() {
         super.onPause()

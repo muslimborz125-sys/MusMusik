@@ -6,13 +6,27 @@
     android:gravity="center_vertical"
     android:padding="10dp">
 
-    <ImageView
-        android:id="@+id/playlistCover"
+    <FrameLayout
+        android:id="@+id/playlistCoverBox"
         android:layout_width="52dp"
         android:layout_height="52dp"
-        android:scaleType="centerCrop"
-        android:background="#FF2C2C2E"
-        android:contentDescription="Обложка плейлиста" />
+        android:background="#FF2C2C2E">
+
+        <ImageView
+            android:id="@+id/playlistCover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:contentDescription="Обложка плейлиста" />
+
+        <TextView
+            android:id="@+id/playlistMood"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:textSize="26sp"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="0dp"

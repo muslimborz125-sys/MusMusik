@@ -1,7 +1,9 @@
 package com.musmusik.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Color
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -13,9 +15,11 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ProgressBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 
@@ -24,6 +28,9 @@ class SettingsActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "SettingsActivity"
         private const val REQUEST_EXPORT_REPORT = 4201
+        private const val REQUEST_WRITE_ALL_TAGS = 4203
+        @Volatile private var pendingConsentUris: List<String> = emptyList()
+        @Volatile private var pendingConsentMeta: Map<String, TrackMeta> = emptyMap()
     }
 
     private lateinit var prefs: SharedPreferences
@@ -34,6 +41,12 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var modelField: EditText
     private lateinit var acoustIdField: EditText
     private lateinit var statusText: TextView
+    private lateinit var writeAllButton: Button
+    private lateinit var themeButton: Button
+    private lateinit var rescanButton: Button
+    private lateinit var fullRebuildButton: Button
+    private lateinit var exportButton: Button
+    private lateinit var backButton: Button
 
     private val scannerListener: (MetadataScanner.Progress) -> Unit = { p ->
         runOnUiThread { updateStatus(p) }
@@ -53,6 +66,13 @@ class SettingsActivity : AppCompatActivity() {
         modelField = findViewById(R.id.aiModel)
         acoustIdField = findViewById(R.id.acoustIdKey)
         statusText = findViewById(R.id.settingsStatus)
+        writeAllButton = findViewById(R.id.btnWriteAllTags)
+        themeButton = findViewById(R.id.btnThemes)
+        rescanButton = findViewById(R.id.btnRescan)
+        fullRebuildButton = findViewById(R.id.btnFullRebuild)
+        exportButton = findViewById(R.id.btnExportReport)
+        backButton = findViewById(R.id.btnBack)
+        applyTheme()
 
         switchAuto.isChecked = prefs.getBoolean("auto_metadata", true)
         switchAuto.setOnCheckedChangeListener { _, checked ->
@@ -110,7 +130,14 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
 
-        val exportButton = findViewById<Button>(R.id.btnExportReport)
+        themeButton.setOnClickListener {
+            startActivity(Intent(this, ThemeSettingsActivity::class.java))
+        }
+
+        writeAllButton.setOnClickListener {
+            writeAllTags(writeAllButton, filterUris = null)
+        }
+
         exportButton.setOnClickListener {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                 checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
@@ -121,7 +148,145 @@ class SettingsActivity : AppCompatActivity() {
             exportScanReport(exportButton)
         }
 
-        findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
+        backButton.setOnClickListener { finish() }
+    }
+
+    private fun applyTheme() {
+        val theme = ThemeManager.current(this)
+        window.decorView.background = ThemeUi.screenBackground(theme)
+        for (id in listOf(R.id.btnRescan, R.id.btnFullRebuild, R.id.btnExportReport,
+            R.id.btnBack, R.id.btnThemes, R.id.btnWriteAllTags)) {
+            findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, id == R.id.btnWriteAllTags) }
+        }
+        for (id in listOf(R.id.aiApiKey, R.id.aiBaseUrl, R.id.aiModel, R.id.acoustIdKey)) {
+            findViewById<EditText>(id)?.let { ThemeUi.styleInput(it, theme) }
+        }
+        ThemeUi.styleSpinner(providerSpinner, theme)
+        switchAuto.setTextColor(theme.textPrimary)
+        statusText.setTextColor(theme.playing)
+        // Update labels / contrast quickly for every text child.
+        val root = window.decorView
+        fun walk(view: View) {
+            if (view is TextView && view !== statusText && view !== switchAuto &&
+                view !is Button && view !is EditText && view !is SwitchCompat) {
+                val sp = view.textSize / resources.displayMetrics.scaledDensity
+                view.setTextColor(if (sp >= 16f) theme.textPrimary else theme.textSecondary)
+            }
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+        }
+        walk(root)
+    }
+
+    private fun writeAllTags(button: Button, filterUris: Collection<String>?) {
+        button.isEnabled = false
+        button.text = "Запись тегов…"
+        val ctx = applicationContext
+        val all = MetadataStore.all()
+        val targets: Map<String, TrackMeta> = if (filterUris == null) {
+            all.filterValues { meta ->
+                meta.title.isNotBlank() || meta.artist.isNotBlank() ||
+                    meta.album.isNotBlank() || meta.genre.isNotBlank()
+            }
+        } else {
+            filterUris.mapNotNull { uri -> all[uri]?.let { uri to it } }.toMap()
+        }
+        if (targets.isEmpty()) {
+            button.isEnabled = true
+            button.text = "ЗАПИСАТЬ ОПРЕДЕЛЁННЫЕ ДАННЫЕ В ТЕГИ ФАЙЛОВ"
+            Toast.makeText(this, "Нет данных для записи", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val total = targets.size
+        statusText.visibility = View.VISIBLE
+        statusText.text = "Запись тегов: 0 из $total…"
+        val activity = this
+        Thread {
+            var embedded = 0
+            var updated = 0
+            var failed = 0
+            var processed = 0
+            val consentNeeded = ArrayList<String>()
+            val consentMeta = HashMap<String, TrackMeta>()
+            for ((uri, meta) in targets) {
+                val outcome = try {
+                    TagWriter.writeToFile(ctx, uri, meta)
+                } catch (e: Exception) {
+                    TagWriter.WriteOutcome(reason = e.message ?: "error")
+                }
+                if (outcome.embedded) embedded++
+                else if (outcome.updated) updated++
+                else failed++
+                if (outcome.needsConsent) {
+                    consentNeeded.add(uri)
+                    consentMeta[uri] = meta
+                }
+                processed++
+                if (processed % 5 == 0 || processed == total) {
+                    val done = processed
+                    val em = embedded
+                    val up = updated
+                    runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            statusText.text = "Запись тегов: $done из $total (в файл: $em, медиатека: $up)…"
+                        }
+                    }
+                }
+            }
+            val finalEmbedded = embedded
+            val finalUpdated = updated
+            val finalFailed = failed
+            val summary = "Готово: записано в теги файлов — $finalEmbedded, обновлено в медиатеке — $finalUpdated" +
+                (if (finalFailed > 0) ", не удалось — $finalFailed" else "")
+            runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    button.isEnabled = true
+                    button.text = "ЗАПИСАТЬ ОПРЕДЕЛЁННЫЕ ДАННЫЕ В ТЕГИ ФАЙЛОВ"
+                    statusText.text = summary
+                    Toast.makeText(activity, summary, Toast.LENGTH_LONG).show()
+                }
+            }
+            if (consentNeeded.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    // Android allows at most 2000 URIs per write request.
+                    val chunk = consentNeeded.take(2000)
+                    val sender = TagWriter.writeRequestIntentSender(ctx, chunk)
+                    if (sender != null) {
+                        pendingConsentUris = chunk
+                        pendingConsentMeta = consentMeta
+                        try {
+                            @Suppress("DEPRECATION")
+                            activity.startIntentSenderForResult(sender, REQUEST_WRITE_ALL_TAGS, null, 0, 0, 0)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Write-all consent request failed", e)
+                            Toast.makeText(activity, "Не удалось запросить разрешение на запись", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }.start()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_WRITE_ALL_TAGS) {
+            val uris = pendingConsentUris
+            pendingConsentUris = emptyList()
+            pendingConsentMeta = emptyMap()
+            if (resultCode == RESULT_OK && uris.isNotEmpty()) {
+                writeAllTags(writeAllButton, filterUris = uris)
+            } else if (resultCode != RESULT_OK) {
+                Toast.makeText(this, "Без разрешения Android нельзя изменить теги файлов", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        MetadataScanner.addListener(scannerListener)
+        applyTheme()
     }
 
     private fun setupProviderSpinner() {
@@ -183,11 +348,6 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "Для сохранения в Download нужно разрешение на запись", Toast.LENGTH_LONG).show()
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        MetadataScanner.addListener(scannerListener)
     }
 
     override fun onPause() {

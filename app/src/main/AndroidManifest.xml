@@ -33,12 +33,57 @@
         <activity android:name=".QueueActivity" android:exported="false" />
         <activity android:name=".SectionActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity
+            android:name=".ThemeSettingsActivity"
+            android:exported="false"
+            android:label="Темы и оформление" />
 
         <service
             android:name=".PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+
+        <service
+            android:name=".NextTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_next"
+            android:label="Вперёд"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".PrevTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_prev"
+            android:label="Назад"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".StopTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_close"
+            android:label="Остановить"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".FavoriteTileService"
+            android:exported="true"
+            android:icon="@drawable/heart_empty"
+            android:label="В избранное"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

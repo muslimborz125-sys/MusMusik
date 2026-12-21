@@ -1,12 +1,15 @@
 package com.musmusik.app
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.ContentUris
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -135,6 +138,8 @@ class LibraryActivity : AppCompatActivity() {
     private val folders = mutableListOf<FolderCard>()
     private val shown = mutableListOf<Row>()
     private val coverCache = HashMap<Long, Bitmap?>()
+    private val playlistCoverCache = HashMap<String, Bitmap?>()
+    private var pendingPlaylistCoverName: String? = null
     private var query = ""
     private var sortMode = 0
     private var sortReverse = false
@@ -198,7 +203,20 @@ class LibraryActivity : AppCompatActivity() {
         ActivityResultContracts.GetContent()
     ) { uri -> activeEditor?.onImagePicked(uri) }
 
-    private val engineListener: () -> Unit = { runOnUiThread { updateNowPlayingBar() } }
+    private val pickPlaylistCover = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        val name = pendingPlaylistCoverName
+        pendingPlaylistCoverName = null
+        if (uri != null && !name.isNullOrBlank()) savePlaylistCoverFromGallery(name, uri)
+    }
+
+    private val engineListener: () -> Unit = {
+        runOnUiThread {
+            updateNowPlayingBar()
+            trackList.invalidateViews()
+        }
+    }
 
     private val metadataListener: (MetadataScanner.Progress) -> Unit = { p ->
         runOnUiThread { onMetadataProgress(p) }
@@ -410,25 +428,7 @@ class LibraryActivity : AppCompatActivity() {
             val pos = position - playlistList.headerViewsCount
             if (pos <= 0) return@setOnItemLongClickListener false
             val name = sortedPlaylists().getOrNull(pos - 1) ?: return@setOnItemLongClickListener false
-            AlertDialog.Builder(this)
-                .setTitle(name)
-                .setItems(arrayOf("Переименовать", "Удалить", "Отмена")) { _, which ->
-                    when (which) {
-                        0 -> askName("Новое название", name) { newName ->
-                            PlaylistStore.rename(this, name, newName)
-                            refreshPlaylists()
-                        }
-                        1 -> AlertDialog.Builder(this)
-                            .setTitle("Удалить «$name»?")
-                            .setPositiveButton("Удалить") { _, _ ->
-                                PlaylistStore.delete(this, name)
-                                refreshPlaylists()
-                            }
-                            .setNegativeButton("Отмена", null)
-                            .show()
-                    }
-                }
-                .show()
+            showPlaylistVisualDialog(name)
             true
         }
 
@@ -494,6 +494,7 @@ class LibraryActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java))
         }
 
+        applyTheme()
         selectTab(0)
         ensurePermission()
     }
@@ -502,11 +503,94 @@ class LibraryActivity : AppCompatActivity() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
         MetadataScanner.addListener(metadataListener)
+        applyTheme()
         updateNowPlayingBar()
+        trackList.invalidateViews()
         if (audioPermissionGranted && MetadataStore.revision != seenMetadataRevision) {
             refreshLibraryFromStore()
         }
         if (currentTab == 6) refreshPlaylists()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4202) {
+            val uri = MetadataEditor.pendingWriteUri
+            val meta = MetadataEditor.pendingWriteMeta
+            MetadataEditor.pendingWriteUri = null
+            MetadataEditor.pendingWriteMeta = null
+            if (resultCode == RESULT_OK && uri != null && meta != null) {
+                Thread {
+                    val outcome = TagWriter.writeToFile(applicationContext, uri, meta)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            val msg = when {
+                                outcome.embedded -> "Метаданные записаны в теги файла"
+                                outcome.updated -> "Метаданные записаны"
+                                else -> "Не удалось записать теги"
+                            }
+                            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                            refreshLibraryFromStore(force = true)
+                        }
+                    }
+                }.start()
+            }
+        }
+    }
+
+    private fun applyTheme() {
+        val theme = ThemeManager.current(this)
+        findViewById<View>(R.id.libraryRoot)?.background = ThemeUi.screenBackground(theme)
+        if (::searchField.isInitialized) {
+            searchField.setTextColor(theme.textPrimary)
+            searchField.setHintTextColor(theme.textSecondary)
+            searchField.background = ThemeUi.rounded(theme.surface, 12f)
+        }
+        if (::emptyText.isInitialized) emptyText.setTextColor(theme.textSecondary)
+        if (::metadataProgress.isInitialized) metadataProgress.setTextColor(theme.accent)
+        if (::btnSort.isInitialized) ThemeUi.styleTextButton(btnSort, theme, false)
+        findViewById<Button>(R.id.btnSettings)?.let { ThemeUi.styleTextButton(it, theme, false) }
+        if (::selBar.isInitialized) {
+            selBar.background = ThemeUi.rounded(theme.surface, 14f, theme.accent, 1f)
+            selCount.setTextColor(theme.playing)
+        }
+        val smallButtons = listOf(
+            R.id.btnSelClose, R.id.btnSelAll, R.id.btnSelFav, R.id.btnSelPl,
+            R.id.btnSelHide, R.id.btnSelDel
+        )
+        for (id in smallButtons) {
+            findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
+        }
+        if (::nowPlayingBar.isInitialized) {
+            nowPlayingBar.background = ThemeUi.rounded(
+                theme.surface, 16f, theme.accent, if (theme.glow) 1.5f else 0.5f
+            )
+            nowPlayingBar.elevation = if (theme.glow) dp(3).toFloat() else 0f
+            nowPlayingText.setTextColor(theme.textPrimary)
+        }
+        if (::barPlay.isInitialized) {
+            ThemeUi.styleIconButton(barPlay, theme, true)
+            findViewById<ImageButton>(R.id.barPrev)?.let { ThemeUi.styleIconButton(it, theme, false) }
+            findViewById<ImageButton>(R.id.barNext)?.let { ThemeUi.styleIconButton(it, theme, false) }
+            ThemeUi.applyCoverShape(nowPlayingCover, theme, 10f)
+        }
+    }
+
+    private fun pulseIndicator(bar: View, animate: Boolean) {
+        (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
+        bar.alpha = 1f
+        if (animate) {
+            val anim = ValueAnimator.ofFloat(1f, 0.32f).apply {
+                duration = 520
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { bar.alpha = it.animatedValue as Float }
+                start()
+            }
+            bar.setTag(R.id.playingBar, anim)
+        } else {
+            bar.setTag(R.id.playingBar, null)
+        }
     }
 
     override fun onPause() {
@@ -783,13 +867,16 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun selectTab(index: Int) {
         currentTab = index
+        val theme = ThemeManager.current(this)
         for (i in tabIds.indices) {
             val tv = findViewById<TextView>(tabIds[i])
             if (i == index) {
-                tv.setTextColor(0xFFFFFFFF.toInt())
-                tv.setBackgroundResource(R.drawable.tab_underline)
+                tv.setTextColor(theme.playing)
+                val underline = getDrawable(R.drawable.tab_underline)?.mutate()
+                underline?.setTint(theme.accent)
+                tv.background = underline
             } else {
-                tv.setTextColor(0xFF8E8E93.toInt())
+                tv.setTextColor(theme.textSecondary)
                 tv.background = null
             }
         }
@@ -997,10 +1084,11 @@ class LibraryActivity : AppCompatActivity() {
                 if (position == 0) null else names[position - 1]
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val theme = ThemeManager.current(this@LibraryActivity)
                 if (position == 0) {
                     val tv = TextView(this@LibraryActivity)
                     tv.text = "＋ Новый плейлист"
-                    tv.setTextColor(0xFFB388FF.toInt())
+                    tv.setTextColor(theme.accent)
                     tv.textSize = 16f
                     tv.setPadding(dp(16), dp(14), dp(16), dp(14))
                     return tv
@@ -1009,37 +1097,44 @@ class LibraryActivity : AppCompatActivity() {
                     ?: inflater.inflate(R.layout.item_playlist, parent, false)
                 v.tag = "playlist"
                 val name = names[position - 1]
-                v.findViewById<TextView>(R.id.playlistName).text = name
+                val nameView = v.findViewById<TextView>(R.id.playlistName)
+                nameView.text = name
+                nameView.setTextColor(theme.textPrimary)
                 val c = PlaylistStore.count(this@LibraryActivity, name)
-                v.findViewById<TextView>(R.id.playlistCount).text =
-                    if (c == 0) "пусто" else "$c Песни"
+                val countView = v.findViewById<TextView>(R.id.playlistCount)
+                val moodId = PlaylistStore.mood(this@LibraryActivity, name)
+                val mood = PlaylistMoods.byId(moodId)
+                val moodLabel = if (mood != null) " · ${mood.emoji} ${mood.label}" else ""
+                countView.text = (if (c == 0) "пусто" else "$c Песни") + moodLabel
+                countView.setTextColor(theme.textSecondary)
+                val box = v.findViewById<View>(R.id.playlistCoverBox)
                 val art = v.findViewById<ImageView>(R.id.playlistCover)
-                val firstUri = PlaylistStore.tracks(this@LibraryActivity, name).firstOrNull()
-                val cover = firstUri?.let { u -> tracks.firstOrNull { it.uri == u }?.albumId }
-                    ?.let { loadCover(it, firstUri) }
-                if (cover != null) art.setImageBitmap(cover)
-                else art.setImageResource(R.drawable.ic_music_note)
-                v.findViewById<TextView>(R.id.playlistMore).setOnClickListener {
-                    AlertDialog.Builder(this@LibraryActivity)
-                        .setTitle(name)
-                        .setItems(arrayOf("Переименовать", "Удалить", "Отмена")) { _, which ->
-                            when (which) {
-                                0 -> askName("Новое название", name) { newName ->
-                                    PlaylistStore.rename(this@LibraryActivity, name, newName)
-                                    refreshPlaylists()
-                                }
-                                1 -> AlertDialog.Builder(this@LibraryActivity)
-                                    .setTitle("Удалить «$name»?")
-                                    .setPositiveButton("Удалить") { _, _ ->
-                                        PlaylistStore.delete(this@LibraryActivity, name)
-                                        refreshPlaylists()
-                                    }
-                                    .setNegativeButton("Отмена", null)
-                                    .show()
-                            }
-                        }
-                        .show()
+                val moodOverlay = v.findViewById<TextView>(R.id.playlistMood)
+                val customPath = PlaylistStore.coverPath(this@LibraryActivity, name)
+                val customCover = if (customPath.isNotBlank()) loadPlaylistCover(customPath) else null
+                if (customCover != null) {
+                    art.setImageBitmap(customCover)
+                    moodOverlay.visibility = View.GONE
+                    box.background = ThemeUi.rounded(theme.surface, 14f, theme.accent, 1f)
+                } else if (mood != null) {
+                    art.setImageDrawable(null)
+                    moodOverlay.visibility = View.VISIBLE
+                    moodOverlay.text = mood.emoji
+                    moodOverlay.setTextColor(0xFFFFFFFF.toInt())
+                    box.background = ThemeUi.playlistMoodBackground(mood.color, theme, this@LibraryActivity)
+                } else {
+                    moodOverlay.visibility = View.GONE
+                    box.background = ThemeUi.rounded(theme.surface, 14f)
+                    val firstUri = PlaylistStore.tracks(this@LibraryActivity, name).firstOrNull()
+                    val cover = firstUri?.let { u -> tracks.firstOrNull { it.uri == u }?.albumId }
+                        ?.let { loadCover(it, firstUri) }
+                    if (cover != null) art.setImageBitmap(cover)
+                    else art.setImageResource(R.drawable.ic_music_note)
                 }
+                ThemeUi.applyCoverShape(art, theme, 12f)
+                val moreView = v.findViewById<TextView>(R.id.playlistMore)
+                moreView.setTextColor(theme.textSecondary)
+                moreView.setOnClickListener { showPlaylistVisualDialog(name) }
                 return v
             }
         }
@@ -1054,8 +1149,7 @@ class LibraryActivity : AppCompatActivity() {
             .sortedByDescending { it.dateAdded }
         val played = tracks.filter { lastPlay(it.uri) > 0 }
             .sortedByDescending { lastPlay(it.uri) }
-        val fav = tracks.filter { isFav(it.uri) }
-            .sortedBy { it.title.lowercase() }
+        val fav = TrackSorting.favorites(tracks.filter { isFav(it.uri) }, { it.title }, { it.artist })
         val energetic = tracks.mapNotNull { t ->
             val m = MetadataStore.get(t.uri)
             if (SmartPlaylists.isEnergetic(m)) t to (m?.energy ?: 0.0) else null
@@ -1860,14 +1954,34 @@ class LibraryActivity : AppCompatActivity() {
                 val v = (convertView?.takeIf { it.tag == "track" }
                     ?: inflater.inflate(R.layout.item_track, parent, false))
                 v.tag = "track"
+                val theme = ThemeManager.current(this@LibraryActivity)
+                val rowRoot = v.findViewById<View>(R.id.trackRow)
+                val bar = v.findViewById<View>(R.id.playingBar)
                 val t1 = v.findViewById<TextView>(R.id.text1)
+                val t2 = v.findViewById<TextView>(R.id.text2)
                 t1.text = t.title
                 val count = playCount(t.uri)
                 val plays = if (count > 0) " · слушали: $count" else ""
-                v.findViewById<TextView>(R.id.text2).text =
-                    "${t.artist} · ${formatDuration(t.duration)}$plays"
+                t2.text = "${t.artist} · ${formatDuration(t.duration)}$plays"
                 val playing = PlayerEngine.isPrepared && PlayerEngine.currentUri() == t.uri
-                t1.setTextColor(if (playing) 0xFFB388FF.toInt() else 0xFFE0E0E0.toInt())
+                t1.setTextColor(if (playing) theme.playing else theme.textPrimary)
+                t2.setTextColor(
+                    if (playing) ThemeUi.withAlpha(theme.playing, 225) else theme.textSecondary
+                )
+                t1.setTypeface(null, if (playing) Typeface.BOLD else Typeface.NORMAL)
+                rowRoot.background = if (playing) ThemeUi.playingRowBackground(theme, v.context)
+                else ThemeUi.normalRowBackground(theme, v.context)
+                rowRoot.elevation = if (playing && theme.glow) dp(4).toFloat() else 0f
+                if (playing) {
+                    bar.visibility = View.VISIBLE
+                    bar.setBackgroundColor(theme.playing)
+                    pulseIndicator(bar, theme.animate)
+                } else {
+                    bar.visibility = View.GONE
+                    (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
+                    bar.setTag(R.id.playingBar, null)
+                    bar.alpha = 1f
+                }
                 val art = v.findViewById<ImageView>(R.id.albumArt)
                 val cover = loadCover(t.albumId, t.uri)
                 if (cover != null) {
@@ -1875,7 +1989,9 @@ class LibraryActivity : AppCompatActivity() {
                 } else {
                     art.setImageResource(R.drawable.ic_music_note)
                 }
+                ThemeUi.applyCoverShape(art, theme, 10f)
                 val check = v.findViewById<ImageView>(R.id.selCheck)
+                check.imageTintList = ColorStateList.valueOf(theme.accent)
                 if (selectionMode) {
                     check.visibility = View.VISIBLE
                     if (selectedUris.contains(t.uri)) {
@@ -1886,7 +2002,9 @@ class LibraryActivity : AppCompatActivity() {
                 } else {
                     check.visibility = View.GONE
                 }
-                v.findViewById<ImageView>(R.id.menuMore).setOnClickListener {
+                val more = v.findViewById<ImageView>(R.id.menuMore)
+                more.imageTintList = ColorStateList.valueOf(theme.textSecondary)
+                more.setOnClickListener {
                     showTrackMenu(t)
                 }
                 return v
@@ -1899,6 +2017,151 @@ class LibraryActivity : AppCompatActivity() {
         if (preservePosition && !isUserScrolling()) {
             trackList.setSelectionFromTop(first, top)
         }
+    }
+
+    private fun loadPlaylistCover(path: String): Bitmap? {
+        if (path.isBlank()) return null
+        if (playlistCoverCache.containsKey(path)) return playlistCoverCache[path]
+        val bmp = try {
+            val file = java.io.File(path)
+            if (!file.isFile) null else BitmapFactory.decodeFile(path)?.let {
+                if (maxOf(it.width, it.height) > 160) {
+                    val ratio = 160f / maxOf(it.width, it.height)
+                    Bitmap.createScaledBitmap(
+                        it,
+                        (it.width * ratio).toInt().coerceAtLeast(1),
+                        (it.height * ratio).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else it
+            }
+        } catch (_: Exception) { null }
+        playlistCoverCache[path] = bmp
+        return bmp
+    }
+
+    private fun showPlaylistVisualDialog(name: String) {
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+        fun add(label: String, action: () -> Unit) {
+            labels.add(label); actions.add(action)
+        }
+        add("🖼 Выбрать фото из галереи") {
+            pendingPlaylistCoverName = name
+            pickPlaylistCover.launch("image/*")
+        }
+        if (PlaylistStore.coverPath(this, name).isNotBlank()) {
+            add("✖ Убрать фото") {
+                PlaylistStore.clearCover(this, name)
+                refreshPlaylists()
+            }
+        }
+        add("🎭 Настроение / иконка") { showMoodPicker(name) }
+        add("✏ Переименовать") {
+            askName("Новое название", name) { newName ->
+                PlaylistStore.rename(this, name, newName)
+                refreshPlaylists()
+            }
+        }
+        add("🗑 Удалить") {
+            AlertDialog.Builder(this)
+                .setTitle("Удалить «$name»?")
+                .setPositiveButton("Удалить") { _, _ ->
+                    PlaylistStore.delete(this, name)
+                    refreshPlaylists()
+                }
+                .setNegativeButton("Отмена", null)
+                .show()
+        }
+        add("Отмена") {}
+        AlertDialog.Builder(this)
+            .setTitle("Настройки плейлиста «$name»")
+            .setItems(labels.toTypedArray()) { _, which -> actions.getOrNull(which)?.invoke() }
+            .show()
+    }
+
+    private fun showMoodPicker(name: String) {
+        val current = PlaylistStore.mood(this, name)
+        val labels = ArrayList<String>()
+        labels.add("Без настроения")
+        for (m in PlaylistMoods.all) labels.add("${m.emoji} ${m.label}")
+        val selected = if (current == PlaylistMoods.NONE) 0 else {
+            PlaylistMoods.all.indexOfFirst { it.id == current }.takeIf { it >= 0 }?.plus(1) ?: 0
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Настроение / иконка плейлиста")
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, which ->
+                val id = if (which == 0) PlaylistMoods.NONE else PlaylistMoods.all[which - 1].id
+                PlaylistStore.setMood(this, name, id)
+                dialog.dismiss()
+                refreshPlaylists()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun savePlaylistCoverFromGallery(name: String, uri: Uri) {
+        val app = applicationContext
+        Thread {
+            var encoded: ByteArray? = null
+            try {
+                val raw = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > 20 * 1024 * 1024) break
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                if (raw != null && raw.isNotEmpty()) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+                    val maxOriginal = maxOf(bounds.outWidth, bounds.outHeight)
+                    var sample = 1
+                    while (maxOriginal / sample > 1024) sample *= 2
+                    val decoded = BitmapFactory.decodeByteArray(
+                        raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample }
+                    )
+                    if (decoded != null) {
+                        val ratio = if (maxOf(decoded.width, decoded.height) > 512) {
+                            512f / maxOf(decoded.width, decoded.height)
+                        } else 1f
+                        val scaled = if (ratio < 1f) {
+                            Bitmap.createScaledBitmap(
+                                decoded,
+                                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else decoded
+                        val baos = java.io.ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 88, baos)
+                        encoded = baos.toByteArray()
+                    }
+                }
+            } catch (_: Exception) {
+                encoded = null
+            }
+            val bytes = encoded
+            val saved = if (bytes != null && bytes.isNotEmpty()) {
+                PlaylistStore.saveCustomCover(app, name, bytes)
+            } else ""
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(
+                        this,
+                        if (saved.isNotBlank()) "Обложка плейлиста обновлена" else "Не удалось открыть изображение",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    refreshPlaylists()
+                }
+            }
+        }.start()
     }
 
     private fun loadCover(albumId: Long, uri: String? = null): Bitmap? {

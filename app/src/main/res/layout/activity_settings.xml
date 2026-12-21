@@ -166,6 +166,32 @@
             android:textSize="12sp" />
 
         <Button
+            android:id="@+id/btnThemes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="ТЕМЫ И ОФОРМЛЕНИЕ (50 тем + свои)"
+            android:textAllCaps="false"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnWriteAllTags"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="ЗАПИСАТЬ ОПРЕДЕЛЁННЫЕ ДАННЫЕ В ТЕГИ ФАЙЛОВ"
+            android:textAllCaps="false"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Записывает названия, исполнителей, альбомы, годы, жанры и обложки в реальные теги MP3/FLAC и в медиатеку. На Android 11+ система один раз спросит разрешение на изменение файлов."
+            android:textColor="#FF8E8E93"
+            android:textSize="12sp" />
+
+        <Button
             android:id="@+id/btnRescan"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

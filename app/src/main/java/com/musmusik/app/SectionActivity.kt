@@ -1,7 +1,10 @@
 package com.musmusik.app
 
+import android.animation.ValueAnimator
 import android.content.ContentUris
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -64,7 +67,12 @@ class SectionActivity : AppCompatActivity() {
     private lateinit var nowPlayingCover: ImageView
     private lateinit var barPlay: ImageButton
 
-    private val engineListener: () -> Unit = { runOnUiThread { updateNowPlayingBar() } }
+    private val engineListener: () -> Unit = {
+        runOnUiThread {
+            updateNowPlayingBar()
+            trackList.invalidateViews()
+        }
+    }
 
     private val refreshHandler = Handler(Looper.getMainLooper())
     private var refreshScheduled = false
@@ -255,17 +263,85 @@ class SectionActivity : AppCompatActivity() {
         }
 
         buildList()
+        applyTheme()
     }
 
     override fun onResume() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
         MetadataScanner.addListener(metadataListener)
+        applyTheme()
         updateNowPlayingBar()
+        trackList.invalidateViews()
         if (type == "playlist") {
             refreshSection()
         }
     }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4202) {
+            val uri = MetadataEditor.pendingWriteUri
+            val meta = MetadataEditor.pendingWriteMeta
+            MetadataEditor.pendingWriteUri = null
+            MetadataEditor.pendingWriteMeta = null
+            if (resultCode == RESULT_OK && uri != null && meta != null) {
+                Thread {
+                    val outcome = TagWriter.writeToFile(applicationContext, uri, meta)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            val msg = when {
+                                outcome.embedded -> "Метаданные записаны в теги файла"
+                                outcome.updated -> "Метаданные записаны"
+                                else -> "Не удалось записать теги"
+                            }
+                            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                            refreshSection(force = true)
+                        }
+                    }
+                }.start()
+            }
+        }
+    }
+
+    private fun applyTheme() {
+        val theme = ThemeManager.current(this)
+        findViewById<View>(R.id.sectionRoot)?.background = ThemeUi.screenBackground(theme)
+        findViewById<TextView>(R.id.sectionTitle)?.setTextColor(theme.textPrimary)
+        findViewById<TextView>(R.id.sectionSub1)?.setTextColor(theme.textSecondary)
+        findViewById<TextView>(R.id.sectionSub2)?.setTextColor(theme.textSecondary)
+        emptyText.setTextColor(theme.textSecondary)
+        ThemeUi.styleTextButton(findViewById(R.id.btnPlayAll), theme, true)
+        ThemeUi.styleTextButton(findViewById(R.id.btnShuffle), theme, false)
+        ThemeUi.styleTextButton(findViewById(R.id.btnAddTracks), theme, false)
+        selBar.background = ThemeUi.rounded(theme.surface, 14f, theme.accent, 1f)
+        selCount.setTextColor(theme.playing)
+        val smallButtons = listOf(
+            R.id.btnSelClose, R.id.btnSelAll, R.id.btnSelFav, R.id.btnSelPl,
+            R.id.btnSelHide, R.id.btnSelDel
+        )
+        for (id in smallButtons) {
+            findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
+        }
+        nowPlayingBar.background = ThemeUi.rounded(
+            theme.surface, 16f, theme.accent, if (theme.glow) 1.5f else 0.5f
+        )
+        nowPlayingBar.elevation = if (theme.glow) dp(3).toFloat() else 0f
+        nowPlayingText.setTextColor(theme.textPrimary)
+        ThemeUi.styleIconButton(barPlay, theme, true)
+        ThemeUi.styleIconButton(findViewById(R.id.barPrev), theme, false)
+        ThemeUi.styleIconButton(findViewById(R.id.barNext), theme, false)
+        ThemeUi.applyCoverShape(nowPlayingCover, theme, 10f)
+        val seek = nowPlayingBar
+        seek.setBackground(ThemeUi.rounded(
+            theme.surface, 16f, withAlphaSafe(theme.accent, if (theme.glow) 220 else 110), 1f
+        ))
+    }
+
+    private fun withAlphaSafe(color: Int, alpha: Int): Int =
+        ThemeUi.withAlpha(color, alpha)
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun onPause() {
         super.onPause()
@@ -407,103 +483,126 @@ class SectionActivity : AppCompatActivity() {
         buildList()
     }
 
+    private fun toggleFavorite(uri: String, currentlyFav: Boolean) {
+        if (!currentlyFav) {
+            prefs.edit().putBoolean("fav_$uri", true)
+                .putLong("favtime_$uri", System.currentTimeMillis()).apply()
+        } else {
+            prefs.edit().putBoolean("fav_$uri", false)
+                .remove("favtime_$uri").apply()
+        }
+    }
+
+    private fun movePlaylistTrack(uri: String, delta: Int) {
+        if (PlaylistStore.moveTrack(this, playlistName, uri, delta)) {
+            loadContent()
+            fillHeader()
+            buildList(preservePosition = false)
+            Toast.makeText(
+                this,
+                if (delta < 0) "Трек перемещён выше" else "Трек перемещён ниже",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(this, "Дальше двигать некуда", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showTrackMenu(e: Entry) {
         val fav = isFav(e.uri)
-        val list = mutableListOf<String>()
-        if (type == "playlist") list.add("Убрать из плейлиста")
-        list.add(if (fav) "Убрать из избранного" else "Добавить в избранное")
-        list.add("Воспроизвести далее")
-        list.add("В конец очереди")
-        list.add("Добавить в плейлист…")
-        list.add("Поделиться")
-        list.add("Поиск на YouTube")
-        list.add("Подробнее")
-        list.add("Редактировать")
-        list.add("Выбрать…")
-        list.add("Отмена")
-        val options = list.toTypedArray()
-        val offset = if (type == "playlist") 1 else 0
+        val options = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+
+        fun add(text: String, action: () -> Unit) {
+            options.add(text)
+            actions.add(action)
+        }
+
+        if (type == "playlist") {
+            add("Убрать из плейлиста") {
+                PlaylistStore.removeTrack(this, playlistName, e.uri)
+                loadContent()
+                fillHeader()
+                buildList()
+                Toast.makeText(this, "Убрано из «$playlistName»", Toast.LENGTH_SHORT).show()
+            }
+            val playlistUris = PlaylistStore.tracks(this, playlistName)
+            val currentIndex = playlistUris.indexOf(e.uri)
+            if (currentIndex > 0) {
+                add("⬆ Переместить вверх") { movePlaylistTrack(e.uri, -1) }
+            }
+            if (currentIndex >= 0 && currentIndex < playlistUris.lastIndex) {
+                add("⬇ Переместить вниз") { movePlaylistTrack(e.uri, 1) }
+            }
+        }
+        add(if (fav) "Убрать из избранного" else "Добавить в избранное") {
+            toggleFavorite(e.uri, fav)
+            trackList.invalidateViews()
+        }
+        add("Воспроизвести далее") {
+            if (PlayerEngine.queueSize() == 0) {
+                PlayerEngine.setQueue(listOf(e.uri), 0)
+                PlayerEngine.playAt(0)
+            } else {
+                PlayerEngine.insertAfterCurrent(e.uri, e.title)
+                Toast.makeText(this, "Играет следующим", Toast.LENGTH_SHORT).show()
+            }
+        }
+        add("В конец очереди") {
+            if (PlayerEngine.queueSize() == 0) {
+                PlayerEngine.setQueue(listOf(e.uri), 0)
+                PlayerEngine.playAt(0)
+            } else {
+                PlayerEngine.addToQueueEnd(e.uri, e.title)
+                Toast.makeText(this, "Добавлено в конец очереди", Toast.LENGTH_SHORT).show()
+            }
+        }
+        add("Добавить в плейлист…") { showAddToPlaylistDialogFor(listOf(e.uri)) }
+        add("Поделиться") {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "${e.artist} — ${e.title}")
+            }
+            startActivity(Intent.createChooser(send, "Поделиться"))
+        }
+        add("Поиск на YouTube") {
+            val q = URLEncoder.encode("${e.artist} ${e.title}", "UTF-8")
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")))
+            } catch (ex: Exception) {
+                Toast.makeText(this, "Нет браузера", Toast.LENGTH_SHORT).show()
+            }
+        }
+        add("Подробнее") {
+            val sizeMb = e.size / (1024 * 1024)
+            val meta = MetadataStore.get(e.uri)
+            AlertDialog.Builder(this)
+                .setTitle(e.title)
+                .setMessage(
+                    "Исполнитель: ${e.artist}\n" +
+                    "Альбом: ${e.album.ifEmpty { "Без альбома" }}\n" +
+                    "Жанр: ${meta?.genre?.takeIf { it.isNotEmpty() } ?: e.genre.ifEmpty { "неизвестен" }}\n" +
+                    "Год: ${if (e.year > 0) e.year.toString() else "неизвестен"}\n" +
+                    "Язык: ${e.language.ifEmpty { meta?.language ?: "неизвестен" }}\n" +
+                    "Длительность: ${formatDuration(e.duration)}\n" +
+                    "Размер: ~$sizeMb МБ\n" +
+                    "Слушали: ${prefs.getInt("play_${e.uri}", 0)} раз"
+                )
+                .setPositiveButton("Ок", null)
+                .setNeutralButton("Редактировать") { d, _ ->
+                    d.dismiss()
+                    openEditor(e)
+                }
+                .show()
+        }
+        add("Редактировать") { openEditor(e) }
+        add("Выбрать…") { enterSelection(e) }
+        add("Отмена") {}
 
         AlertDialog.Builder(this)
             .setTitle(e.title)
-            .setItems(options) { _, which ->
-                when (which - offset) {
-                    -1 -> {
-                        PlaylistStore.removeTrack(this, playlistName, e.uri)
-                        loadContent()
-                        fillHeader()
-                        buildList()
-                        Toast.makeText(this, "Убрано из «$playlistName»", Toast.LENGTH_SHORT).show()
-                    }
-                    0 -> {
-                        if (!fav) {
-                            prefs.edit().putBoolean("fav_${e.uri}", true)
-                                .putLong("favtime_${e.uri}", System.currentTimeMillis()).apply()
-                        } else {
-                            prefs.edit().putBoolean("fav_${e.uri}", false)
-                                .remove("favtime_${e.uri}").apply()
-                        }
-                        trackList.invalidateViews()
-                    }
-                    1 -> {
-                        if (PlayerEngine.queueSize() == 0) {
-                            PlayerEngine.setQueue(listOf(e.uri), 0)
-                            PlayerEngine.playAt(0)
-                        } else {
-                            PlayerEngine.insertAfterCurrent(e.uri, e.title)
-                            Toast.makeText(this, "Играет следующим", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    2 -> {
-                        if (PlayerEngine.queueSize() == 0) {
-                            PlayerEngine.setQueue(listOf(e.uri), 0)
-                            PlayerEngine.playAt(0)
-                        } else {
-                            PlayerEngine.addToQueueEnd(e.uri, e.title)
-                            Toast.makeText(this, "Добавлено в конец очереди", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    3 -> showAddToPlaylistDialogFor(listOf(e.uri))
-                    4 -> {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "${e.artist} — ${e.title}")
-                        }
-                        startActivity(Intent.createChooser(send, "Поделиться"))
-                    }
-                    5 -> {
-                        val q = URLEncoder.encode("${e.artist} ${e.title}", "UTF-8")
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")))
-                        } catch (ex: Exception) {
-                            Toast.makeText(this, "Нет браузера", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    6 -> {
-                        val sizeMb = e.size / (1024 * 1024)
-                        val meta = MetadataStore.get(e.uri)
-                        AlertDialog.Builder(this)
-                            .setTitle(e.title)
-                            .setMessage(
-                                "Исполнитель: ${e.artist}\n" +
-                                "Альбом: ${e.album.ifEmpty { "Без альбома" }}\n" +
-                                "Жанр: ${meta?.genre?.takeIf { it.isNotEmpty() } ?: e.genre.ifEmpty { "неизвестен" }}\n" +
-                                "Год: ${if (e.year > 0) e.year.toString() else "неизвестен"}\n" +
-                                "Язык: ${e.language.ifEmpty { meta?.language ?: "неизвестен" }}\n" +
-                                "Длительность: ${formatDuration(e.duration)}\n" +
-                                "Размер: ~$sizeMb МБ\n" +
-                                "Слушали: ${prefs.getInt("play_${e.uri}", 0)} раз"
-                            )
-                            .setPositiveButton("Ок", null)
-                            .setNeutralButton("Редактировать") { d, _ ->
-                                d.dismiss()
-                                openEditor(e)
-                            }
-                            .show()
-                    }
-                    7 -> openEditor(e)
-                    8 -> enterSelection(e)
-                }
+            .setItems(options.toTypedArray()) { _, which ->
+                actions.getOrNull(which)?.invoke()
             }
             .show()
     }
@@ -696,6 +795,33 @@ class SectionActivity : AppCompatActivity() {
             findViewById<ImageView>(R.id.art3),
             findViewById<ImageView>(R.id.art4)
         )
+        if (type == "playlist") {
+            val customPath = PlaylistStore.coverPath(this, playlistName)
+            if (customPath.isNotBlank() && java.io.File(customPath).isFile) {
+                val bmp = try {
+                    BitmapFactory.decodeFile(customPath)?.let {
+                        if (maxOf(it.width, it.height) > 360) {
+                            val ratio = 360f / maxOf(it.width, it.height)
+                            Bitmap.createScaledBitmap(it, (it.width * ratio).toInt().coerceAtLeast(1),
+                                (it.height * ratio).toInt().coerceAtLeast(1), true)
+                        } else it
+                    }
+                } catch (_: Exception) { null }
+                if (bmp != null) {
+                    for (a in arts) a.setImageBitmap(bmp)
+                    return
+                }
+            }
+            val mood = PlaylistMoods.byId(PlaylistStore.mood(this, playlistName))
+            if (mood != null) {
+                val empty = 0
+                // Show mood colour on header tiles when no custom photo exists.
+                for (a in arts) {
+                    a.setImageDrawable(ThemeUi.rounded(mood.color, 4f))
+                }
+                return
+            }
+        }
         if (list.isEmpty()) {
             for (a in arts) a.setImageResource(R.drawable.ic_music_note)
             return
@@ -725,7 +851,10 @@ class SectionActivity : AppCompatActivity() {
             "album" -> entries.sortedWith(
                 compareBy<Entry> { it.trackNo }.thenBy { it.title.lowercase() }
             )
-            "playlist", "smart" -> entries.toList()
+            "playlist" -> entries.toList()
+            "smart" -> if (intent.getStringExtra("title") == "Избранное") {
+                TrackSorting.favorites(entries, { it.title }, { it.artist })
+            } else entries.toList()
             else -> entries.sortedWith(
                 compareBy<Entry> { if (isRu(it.title)) 1 else 0 }
                     .thenBy { if (startsWithDigit(it.title)) 0 else 1 }
@@ -752,21 +881,47 @@ class SectionActivity : AppCompatActivity() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView ?: inflater.inflate(R.layout.item_track, parent, false)
                 val e = entries[position]
+                val theme = ThemeManager.current(this@SectionActivity)
+                val row = v.findViewById<View>(R.id.trackRow)
+                val bar = v.findViewById<View>(R.id.playingBar)
                 val t1 = v.findViewById<TextView>(R.id.text1)
+                val t2 = v.findViewById<TextView>(R.id.text2)
                 t1.text = e.title
+                val playing = e.available && PlayerEngine.isPrepared &&
+                    PlayerEngine.currentUri() == e.uri
                 if (e.available) {
                     val count = prefs.getInt("play_${e.uri}", 0)
                     val plays = if (count > 0) " · слушали: $count" else ""
-                    v.findViewById<TextView>(R.id.text2).text =
-                        "${e.artist} · ${formatDuration(e.duration)}$plays"
-                    t1.setTextColor(0xFFE0E0E0.toInt())
+                    t2.text = "${e.artist} · ${formatDuration(e.duration)}$plays"
+                    t1.setTextColor(if (playing) theme.playing else theme.textPrimary)
+                    t2.setTextColor(
+                        if (playing) ThemeUi.withAlpha(theme.playing, 225) else theme.textSecondary
+                    )
+                    row.background = if (playing) ThemeUi.playingRowBackground(theme, v.context)
+                    else ThemeUi.normalRowBackground(theme, v.context)
+                    row.elevation = if (playing && theme.glow) dp(4).toFloat() else 0f
+                    t1.setTypeface(null, if (playing) Typeface.BOLD else Typeface.NORMAL)
+                    if (playing) {
+                        bar.visibility = View.VISIBLE
+                        bar.setBackgroundColor(theme.playing)
+                        pulseIndicator(bar, theme.animate)
+                    } else {
+                        bar.visibility = View.GONE
+                        (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
+                        bar.setTag(R.id.playingBar, null)
+                        bar.alpha = 1f
+                    }
                 } else {
-                    v.findViewById<TextView>(R.id.text2).text = "файл не найден"
+                    t2.text = "файл не найден"
                     t1.setTextColor(0xFF6B6B6B.toInt())
+                    t2.setTextColor(0xFF6B6B6B.toInt())
+                    row.background = ThemeUi.normalRowBackground(theme, v.context)
+                    row.elevation = 0f
+                    bar.visibility = View.GONE
+                    (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
+                    bar.setTag(R.id.playingBar, null)
+                    bar.alpha = 1f
                 }
-                val playing = e.available && PlayerEngine.isPrepared &&
-                    PlayerEngine.currentUri() == e.uri
-                if (playing) t1.setTextColor(0xFFB388FF.toInt())
                 val art = v.findViewById<ImageView>(R.id.albumArt)
                 if (e.available) {
                     val cover = loadCover(e.albumId, e.uri)
@@ -775,7 +930,9 @@ class SectionActivity : AppCompatActivity() {
                 } else {
                     art.setImageResource(R.drawable.ic_music_note)
                 }
+                ThemeUi.applyCoverShape(art, theme, 10f)
                 val check = v.findViewById<ImageView>(R.id.selCheck)
+                check.imageTintList = ColorStateList.valueOf(theme.accent)
                 if (selectionMode) {
                     check.visibility = View.VISIBLE
                     if (selectedUris.contains(e.uri)) {
@@ -786,7 +943,9 @@ class SectionActivity : AppCompatActivity() {
                 } else {
                     check.visibility = View.GONE
                 }
-                v.findViewById<ImageView>(R.id.menuMore).setOnClickListener {
+                val more = v.findViewById<ImageView>(R.id.menuMore)
+                more.imageTintList = ColorStateList.valueOf(theme.textSecondary)
+                more.setOnClickListener {
                     if (e.available) showTrackMenu(e)
                 }
                 return v
@@ -798,6 +957,23 @@ class SectionActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         if (preservePosition && scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
             trackList.setSelectionFromTop(first, top)
+        }
+    }
+
+    private fun pulseIndicator(bar: View, animate: Boolean) {
+        (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
+        bar.alpha = 1f
+        if (animate) {
+            val anim = ValueAnimator.ofFloat(1f, 0.32f).apply {
+                duration = 520
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { bar.alpha = it.animatedValue as Float }
+                start()
+            }
+            bar.setTag(R.id.playingBar, anim)
+        } else {
+            bar.setTag(R.id.playingBar, null)
         }
     }
 

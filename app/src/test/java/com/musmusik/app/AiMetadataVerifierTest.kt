@@ -78,7 +78,7 @@ class AiMetadataVerifierTest {
     }
 
     @Test
-    fun ungroundedModelMemoryIsRejected() {
+    fun aiFirstWithoutCandidatesAcceptsConfidentCorrectionButNotLowConfidence() {
         val meta = TrackMeta(title = "Midnight Rain", artist = "", album = "", manualFields = emptySet())
         val result = AiMetadataVerifier.AiTrackResult(
             artist = "Invented Artist",
@@ -91,7 +91,23 @@ class AiMetadataVerifierTest {
             confidence = "high",
             candidateIndex = -1
         )
-        assertEquals(meta, AiMetadataVerifier.applyResult(meta, result, "Midnight Rain.mp3", emptyList()))
+        // Empty candidates means AI-first mode: a high-confidence model draft
+        // may correct unlocked non-empty tags (e.g. manual tag editor help).
+        val applied = AiMetadataVerifier.applyResult(meta, result, "Midnight Rain.mp3", emptyList())
+        assertEquals("Invented Title", applied.title)
+        assertEquals("Invented Artist", applied.artist)
+        assertEquals("Invented Album", applied.album)
+        assertEquals(1999, applied.year)
+
+        // Low-confidence replacements of already-valid real tags stay rejected.
+        val low = AiMetadataVerifier.applyResult(
+            meta.copy(title = "Another Song", artist = "Existing Band"),
+            result.copy(confidence = "low"),
+            "Another Song.mp3",
+            emptyList()
+        )
+        assertEquals("Another Song", low.title)
+        assertEquals("Existing Band", low.artist)
     }
 
     @Test
@@ -146,7 +162,13 @@ class AiMetadataVerifierTest {
             artist = "Nova", title = "Midnight Rain", album = "Real Album",
             year = 2005, confidence = "high", candidateIndex = 0
         )
-        assertEquals(manual, AiMetadataVerifier.applyResult(manual, result, "Nova - Midnight Rain.mp3", listOf(candidate())))
+        val manualApplied = AiMetadataVerifier.applyResult(manual, result, "Nova - Midnight Rain.mp3", listOf(candidate()))
+        // Hard manual locks are never overwritten.
+        assertEquals("My Midnight Rain", manualApplied.title)
+        assertEquals("My Artist", manualApplied.artist)
+        // A candidate that does not match the manually corrected title/artist
+        // cannot replace the locked metadata.
+        assertEquals("", manualApplied.album)
 
         val meta = TrackMeta(
             title = "Midnight Rain", artist = "Nova", year = 1995,

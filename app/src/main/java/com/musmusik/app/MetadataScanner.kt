@@ -260,7 +260,6 @@ object MetadataScanner {
                 prefs.getString(AiRouter.BASE_URL, "").orEmpty(),
                 prefs.getString(AiRouter.MODEL, "").orEmpty()
             )
-            val aiFirst = aiKey.isNotBlank()
             MetadataStore.init(ctx)
             val oldSnapshot: Map<String, TrackMeta> = if (ignoreCache) {
                 MetadataStore.all().also { MetadataStore.clearNonManual() }
@@ -292,28 +291,15 @@ object MetadataScanner {
             publish(Progress(true, 0, total, ""))
             MetadataNotification.showProgress(ctx, 0, total)
 
-            if (aiFirst && !cancelled) {
-                val pending = localPassAiFirst(ctx, all, force, ignoreCache, done, ::report)
-                if (pending.isEmpty()) { report(lastLabel, forceReport = true); return }
-                if (!NetworkUtils.isOnline(ctx)) {
-                    for (t in pending) {
-                        val cur = MetadataStore.get(t.uri) ?: trackMetaFromLocal(t)
-                        MetadataStore.put(t.uri, cur.copy(needsRetry = true, updatedAt = System.currentTimeMillis(),
-                            pipelineVersion = MetadataStore.PIPELINE_VERSION), save = false)
-                    }
-                    MetadataStore.flush()
+            val pending = localPassLegacy(ctx, all, force, ignoreCache, done, ::report)
+            if (pending.isNotEmpty() && !cancelled) {
+                publish(Progress(true, done.get(), total, ""))
+                MetadataNotification.showProgress(ctx, done.get(), total)
+                val acoustIdKey = AcoustIdConfig.resolve(ctx)
+                if (NetworkUtils.isOnline(ctx)) {
+                    runNetworkPass(ctx, pending, acoustIdKey, aiKey, aiEndpoint, done, ::report)
                 } else {
-                    publish(Progress(true, done.get(), total, "AI-First…"))
-                    MetadataNotification.showProgress(ctx, done.get(), total)
-                    verifyWithAiFirst(ctx, pending, aiKey, aiEndpoint, done, total, ::report)
-                    MetadataStore.flush()
-                }
-            } else {
-                val pending = localPassLegacy(ctx, all, force, ignoreCache, done, ::report)
-                if (pending.isNotEmpty()) {
-                    publish(Progress(true, done.get(), total, ""))
-                    MetadataNotification.showProgress(ctx, done.get(), total)
-                    runLegacyNetworkPass(ctx, pending, force, done, ::report)
+                    runOfflinePass(ctx, pending, done, ::report)
                 }
             }
         } catch (e: CancellationException) {
@@ -638,32 +624,29 @@ object MetadataScanner {
                         }
                         val local = LocalTags.read(ctx, uri, track.path)
                         if (local != null) track.localMeta = local
-                        var needsNetwork = true
-                        if (!ignoreCache && !force && local != null && LocalTags.isComplete(local, track.path)) {
-                            val analysisSource = if (existing != null && !sourceChanged) existing else local
-                            var verified = local.copy(
-                                verified = true,
+                        // Always queue newly discovered/forced tracks for the complete
+                        // multi-source pass (tags + local analysis + catalog + AcoustID + AI).
+                        val analysisSource = if (existing != null && !sourceChanged) existing else local
+                        if (local != null) {
+                            val draft = local.copy(
                                 pipelineVersion = MetadataStore.PIPELINE_VERSION,
-                                needsRetry = false,
-                                bpm = analysisSource.bpm,
-                                musicalKey = analysisSource.musicalKey,
-                                keyConfidence = analysisSource.keyConfidence,
-                                energy = analysisSource.energy,
-                                audioAnalyzedAt = analysisSource.audioAnalyzedAt,
+                                bpm = analysisSource?.bpm ?: local.bpm,
+                                musicalKey = analysisSource?.musicalKey ?: local.musicalKey,
+                                keyConfidence = analysisSource?.keyConfidence ?: local.keyConfidence,
+                                energy = analysisSource?.energy ?: local.energy,
+                                audioAnalyzedAt = analysisSource?.audioAnalyzedAt ?: local.audioAnalyzedAt,
                                 sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: existing?.sourceModifiedAt ?: 0L,
                                 sourceSize = track.sourceSize.takeIf { it > 0L } ?: existing?.sourceSize ?: 0L
                             )
-                            verified = try {
-                                AudioAnalysisService.ensureAnalyzed(ctx, track, verified)
+                            val analyzed = try {
+                                AudioAnalysisService.ensureAnalyzed(ctx, track, draft)
                             } catch (e: Exception) {
-                                Log.w("MetadataScanner", "Audio analysis failed for complete local track", e)
-                                verified
+                                Log.w("MetadataScanner", "Audio analysis failed for local draft", e)
+                                draft
                             }
-                            MetadataStore.put(uri, verified, save = false)
-                            needsNetwork = false
-                            TagWriter.write(ctx, uri, verified)
+                            MetadataStore.put(uri, analyzed, save = false)
                         }
-                        if (needsNetwork) pending.add(track) else done.incrementAndGet()
+                        pending.add(track)
                         report(track.displayName, false)
                         if (done.get() % 20 == 0) MetadataStore.flush()
                     }
@@ -674,10 +657,12 @@ object MetadataScanner {
         return pending
     }
 
-    private suspend fun runLegacyNetworkPass(
+    private suspend fun runNetworkPass(
         ctx: Context,
         pending: List<ScanTrack>,
-        force: Boolean,
+        acoustIdKey: String,
+        aiKey: String,
+        aiEndpoint: AiEndpoint,
         done: AtomicInteger,
         report: (String, Boolean) -> Unit
     ) {
@@ -693,102 +678,131 @@ object MetadataScanner {
                         val label = track.localMeta?.title?.ifBlank { track.tagTitle }
                             ?: track.tagTitle.ifBlank { track.displayName }
                         try {
-                            if (!NetworkUtils.isOnline(ctx)) {
-                                val existing = MetadataStore.get(track.uri)
-                                val offline = MetadataRecognizer.recognizeOffline(track)
-                                val proposed = offline ?: TrackMeta(source = MetadataStore.SOURCE_NONE)
-                                val merged = MetadataFieldMerger.merge(existing, proposed, protectManual = true)
-                                val storedBase = merged.copy(
-                                    verified = merged.verified || offline?.hasData == true,
-                                    pipelineVersion = MetadataStore.PIPELINE_VERSION,
-                                    needsRetry = true,
-                                    updatedAt = System.currentTimeMillis(),
-                                    sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: existing?.sourceModifiedAt ?: 0L,
-                                    sourceSize = track.sourceSize.takeIf { it > 0L } ?: existing?.sourceSize ?: 0L
-                                )
-                                val stored = try {
-                                    AudioAnalysisService.ensureAnalyzed(ctx, track, storedBase)
-                                } catch (e: Exception) {
-                                    Log.w("MetadataScanner", "Audio analysis failed offline", e)
-                                    storedBase
-                                }
-                                MetadataStore.put(track.uri, stored, save = false)
-                                if (offline != null) TagWriter.write(ctx, track.uri, MetadataStore.get(track.uri) ?: merged)
-                                PlayerEngine.onMetadataUpdated(track.uri)
-                            } else {
-                                val acoustIdKey = AcoustIdConfig.resolve(ctx)
-                                val existing = MetadataStore.get(track.uri)
-                                val manual = existing?.takeIf { it.manualFields.isNotEmpty() }
-                                if (manual != null) {
-                                    val needsFill = manual.hasEmptyCoreFields || manual.coverPath.isBlank()
-                                    val lookupTrack = track.copy(
-                                        tagTitle = manual.title.ifBlank { track.tagTitle },
-                                        tagArtist = manual.artist.ifBlank { track.tagArtist },
-                                        tagAlbum = manual.album.ifBlank { track.tagAlbum },
-                                        tagYear = if (manual.year > 0) manual.year else track.tagYear,
-                                        tagGenre = manual.genre.ifBlank { track.tagGenre },
-                                        localMeta = manual
-                                    )
-                                    val fetched = if (needsFill) {
-                                        try { MetadataPipeline.recognize(ctx, lookupTrack, acoustIdKey) } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (e: Exception) {
-                                            Log.w("MetadataScanner", "Manual fill pipeline failed", e)
-                                            null
-                                        }
-                                    } else null
-                                    val merged = if (needsFill) {
-                                        mergeManualFill(manual, fetched)
-                                    } else manual.copy(verified = true)
-                                    val stored = merged.copy(
-                                        pipelineVersion = MetadataStore.PIPELINE_VERSION,
-                                        needsRetry = false,
-                                        sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: manual.sourceModifiedAt,
-                                        sourceSize = track.sourceSize.takeIf { it > 0L } ?: manual.sourceSize
-                                    )
-                                    MetadataStore.put(track.uri, stored, save = false)
-                                    TagWriter.write(ctx, track.uri, stored)
-                                    PlayerEngine.onMetadataUpdated(track.uri)
-                                } else {
-                                    val meta = try {
-                                        MetadataPipeline.recognize(ctx, track, acoustIdKey)
+                            val existing = MetadataStore.get(track.uri)
+                            val manual = existing?.takeIf { it.manualFields.isNotEmpty() }
+                            var fetched: TrackMeta? = null
+                            val base: TrackMeta = if (manual != null) {
+                                val needsFill = manual.hasEmptyCoreFields || manual.coverPath.isBlank() || !manual.verified
+                                fetched = if (needsFill) {
+                                    try {
+                                        MetadataRecognizer.recognizeForManualFill(ctx, track, acoustIdKey, manual)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        Log.w("MetadataScanner", "Pipeline failed for ${track.displayName}", e)
+                                        Log.w("MetadataScanner", "Manual fill recognition failed", e)
                                         null
                                     }
-                                    if (meta != null) {
-                                        val old = MetadataStore.get(track.uri)
-                                        val oldNameFits = old != null && old.title.equals(meta.title, true) && old.artist.equals(meta.artist, true)
-                                        val fixed = if (meta.coverPath.isBlank() && old != null && old.coverPath.isNotBlank() &&
-                                            java.io.File(old.coverPath).exists() &&
-                                            (old.pipelineVersion >= MetadataStore.PIPELINE_VERSION || oldNameFits)
-                                        ) meta.copy(coverPath = old.coverPath) else meta
-                                        val merged = MetadataFieldMerger.merge(old, fixed, protectManual = true)
-                                        val stored = merged.copy(
-                                            verified = true,
-                                            pipelineVersion = MetadataStore.PIPELINE_VERSION,
-                                            needsRetry = false,
-                                            updatedAt = System.currentTimeMillis(),
-                                            sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: old?.sourceModifiedAt ?: 0L,
-                                            sourceSize = track.sourceSize.takeIf { it > 0L } ?: old?.sourceSize ?: 0L
-                                        )
-                                        MetadataStore.put(track.uri, stored, save = false)
-                                        TagWriter.write(ctx, track.uri, stored)
-                                        PlayerEngine.onMetadataUpdated(track.uri)
-                                    } else {
-                                        val old = MetadataStore.get(track.uri)
-                                        val base = old ?: TrackMeta(source = MetadataStore.SOURCE_NONE)
-                                        MetadataStore.put(track.uri, base.copy(
-                                            verified = true, pipelineVersion = MetadataStore.PIPELINE_VERSION, needsRetry = false,
-                                            updatedAt = System.currentTimeMillis(),
-                                            sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: base.sourceModifiedAt,
-                                            sourceSize = track.sourceSize.takeIf { it > 0L } ?: base.sourceSize
-                                        ), save = false)
-                                    }
+                                } else null
+                                if (needsFill) mergeManualFill(manual, fetched) else manual.copy(verified = true)
+                            } else {
+                                fetched = try {
+                                    MetadataRecognizer.recognize(ctx, track, acoustIdKey)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w("MetadataScanner", "Multi-source recognition failed for ${track.displayName}", e)
+                                    null
+                                }
+                                val proposed = fetched ?: MetadataRecognizer.recognizeOffline(track)
+                                if (proposed != null && existing != null &&
+                                    proposed.coverPath.isBlank() && existing.coverPath.isNotBlank() &&
+                                    java.io.File(existing.coverPath).exists() &&
+                                    existing.title.equals(proposed.title, true) &&
+                                    existing.artist.equals(proposed.artist, true)
+                                ) {
+                                    MetadataFieldMerger.merge(
+                                        existing, proposed.copy(coverPath = existing.coverPath),
+                                        protectManual = true
+                                    )
+                                } else if (proposed != null) {
+                                    MetadataFieldMerger.merge(existing, proposed, protectManual = true)
+                                } else {
+                                    existing ?: track.localMeta ?: TrackMeta(source = MetadataStore.SOURCE_NONE)
                                 }
                             }
+
+                            var merged = base.copy(
+                                verified = true,
+                                pipelineVersion = MetadataStore.PIPELINE_VERSION,
+                                needsRetry = false,
+                                updatedAt = System.currentTimeMillis(),
+                                sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: base.sourceModifiedAt,
+                                sourceSize = track.sourceSize.takeIf { it > 0L } ?: base.sourceSize
+                            )
+
+                            // AI verifies/grounds the combined multi-source result using
+                            // real catalog candidates (never an AI-only empty-candidate pass).
+                            if (aiKey.isNotBlank() && !cancelled) {
+                                val candidates = collectVerificationCandidates(ctx, track, merged)
+                                var result: AiMetadataVerifier.AiTrackResult? = null
+                                try {
+                                    result = AiMetadataVerifier.verifySingle(
+                                        AiMetadataVerifier.AiTrackInput(
+                                            fileName = track.displayName.ifBlank { track.path.substringAfterLast('/') },
+                                            artist = merged.artist,
+                                            title = merged.title,
+                                            album = merged.album,
+                                            year = merged.year,
+                                            genre = merged.genre,
+                                            language = merged.language,
+                                            durationMs = track.duration,
+                                            candidates = candidates,
+                                            hint = "",
+                                            manualFields = merged.manualFields
+                                        ),
+                                        aiKey,
+                                        aiEndpoint
+                                    )
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w("MetadataScanner", "AI verification failed for ${track.displayName}", e)
+                                    lastAiError = AiMetadataVerifier.lastError.ifBlank { e.message ?: "ИИ недоступен" }
+                                }
+                                if (result == null && AiMetadataVerifier.lastError.isNotBlank()) {
+                                    lastAiError = AiMetadataVerifier.lastError
+                                }
+                                if (result != null) {
+                                    val fileName = track.displayName.ifBlank { track.path.substringAfterLast('/') }
+                                    val before = merged
+                                    var applied = AiMetadataVerifier.applyResult(merged, result, fileName, candidates)
+                                    val nameChanged = applied.title != before.title || applied.artist != before.artist
+                                    val needCover = applied.coverPath.isBlank() ||
+                                        !java.io.File(applied.coverPath).exists() || nameChanged
+                                    if (needCover && (applied.title.isNotBlank() || applied.artist.isNotBlank())) {
+                                        try {
+                                            val cover = AiMetadataVerifier.downloadCorrectedCover(
+                                                ctx, track.uri, applied.artist, applied.title, track.duration
+                                            )
+                                            if (cover.isNotBlank()) applied = applied.copy(coverPath = cover)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Log.w("MetadataScanner", "Corrected cover download failed", e)
+                                        }
+                                    }
+                                    merged = applied
+                                }
+                            }
+
+                            val analyzed = try {
+                                AudioAnalysisService.ensureAnalyzed(ctx, track, merged)
+                            } catch (e: Exception) {
+                                Log.w("MetadataScanner", "Audio analysis failed", e)
+                                merged
+                            }
+                            val stored = analyzed.copy(
+                                pipelineVersion = MetadataStore.PIPELINE_VERSION,
+                                needsRetry = false,
+                                updatedAt = System.currentTimeMillis(),
+                                sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: analyzed.sourceModifiedAt,
+                                sourceSize = track.sourceSize.takeIf { it > 0L } ?: analyzed.sourceSize
+                            )
+                            MetadataStore.put(track.uri, stored, save = false)
+                            if (stored.title.isNotBlank() || stored.artist.isNotBlank()) {
+                                TagWriter.write(ctx, track.uri, stored)
+                            }
+                            PlayerEngine.onMetadataUpdated(track.uri)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -804,6 +818,90 @@ object MetadataScanner {
                         }
                         val d = done.incrementAndGet()
                         if (d % 10 == 0) MetadataStore.flush()
+                        report(label, false)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun collectVerificationCandidates(
+        ctx: Context,
+        track: ScanTrack,
+        meta: TrackMeta
+    ): List<AiMetadataVerifier.AiCandidate> {
+        val out = ArrayList<AiMetadataVerifier.AiCandidate>()
+        val catalog = try {
+            MetadataRecognizer.collectCandidatesForAi(ctx, track, meta)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("MetadataScanner", "Candidate collection failed", e)
+            emptyList()
+        }
+        out.addAll(catalog)
+        return out.distinctBy {
+            "${it.artist.lowercase()}|${it.title.lowercase()}|${it.album.lowercase()}"
+        }.take(4)
+    }
+
+    private suspend fun runOfflinePass(
+        ctx: Context,
+        pending: List<ScanTrack>,
+        done: AtomicInteger,
+        report: (String, Boolean) -> Unit
+    ) {
+        val index = AtomicInteger(0)
+        val workers = min(NETWORK_WORKERS, pending.size)
+        coroutineScope {
+            repeat(workers) {
+                launch(Dispatchers.IO) {
+                    while (isActive && !cancelled) {
+                        val i = index.getAndIncrement()
+                        if (i >= pending.size) break
+                        val track = pending[i]
+                        val label = track.localMeta?.title?.ifBlank { track.tagTitle }
+                            ?: track.tagTitle.ifBlank { track.displayName }
+                        try {
+                            val existing = MetadataStore.get(track.uri)
+                            val manual = existing?.takeIf { it.manualFields.isNotEmpty() }
+                            val offline = MetadataRecognizer.recognizeOffline(track)
+                            val base: TrackMeta = if (manual != null) {
+                                mergeManualFill(manual, offline)
+                            } else {
+                                val proposed = offline ?: TrackMeta(source = MetadataStore.SOURCE_NONE)
+                                MetadataFieldMerger.merge(existing, proposed, protectManual = true)
+                            }
+                            val storedBase = base.copy(
+                                verified = base.verified || offline?.hasData == true,
+                                pipelineVersion = MetadataStore.PIPELINE_VERSION,
+                                needsRetry = true,
+                                updatedAt = System.currentTimeMillis(),
+                                sourceModifiedAt = track.sourceModifiedAt.takeIf { it > 0L } ?: existing?.sourceModifiedAt ?: 0L,
+                                sourceSize = track.sourceSize.takeIf { it > 0L } ?: existing?.sourceSize ?: 0L
+                            )
+                            val stored = try {
+                                AudioAnalysisService.ensureAnalyzed(ctx, track, storedBase)
+                            } catch (e: Exception) {
+                                Log.w("MetadataScanner", "Audio analysis failed offline", e)
+                                storedBase
+                            }
+                            MetadataStore.put(track.uri, stored, save = false)
+                            if (offline != null) TagWriter.write(ctx, track.uri, stored)
+                            PlayerEngine.onMetadataUpdated(track.uri)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("MetadataScanner", "Offline pass failed for ${track.displayName}", e)
+                            val old = MetadataStore.get(track.uri)
+                            val base = old ?: track.localMeta ?: TrackMeta(source = MetadataStore.SOURCE_NONE)
+                            MetadataStore.put(track.uri, base.copy(
+                                needsRetry = true, updatedAt = System.currentTimeMillis(),
+                                pipelineVersion = MetadataStore.PIPELINE_VERSION
+                            ), save = false)
+                        }
+                        val d = done.incrementAndGet()
+                        if (d % 20 == 0) MetadataStore.flush()
                         report(label, false)
                     }
                 }

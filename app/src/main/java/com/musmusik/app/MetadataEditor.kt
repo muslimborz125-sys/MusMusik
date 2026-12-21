@@ -261,7 +261,7 @@ class MetadataEditor(
         root.addView(coverRow)
 
         val aiBtn = Button(activity)
-        aiBtn.text = "✨ Проверить через ИИ"
+        aiBtn.text = "✨ Определить / проверить данные через ИИ"
         aiBtn.isAllCaps = false
         aiBtn.setOnClickListener {
                 val t = titleField.text.toString().trim()
@@ -272,7 +272,7 @@ class MetadataEditor(
                 val l = languageField.text.toString().trim()
                 val hint = hintField.text.toString().trim()
                 aiBtn.isEnabled = false
-                aiBtn.text = "Проверка ИИ…"
+                aiBtn.text = "ИИ определяет данные…"
                 val fileName = AiMetadataVerifier.displayName(activity, uri)
                 val currentFields = TrackMeta(
                     title = t, artist = a, album = al, year = y, genre = g, language = l
@@ -321,9 +321,9 @@ class MetadataEditor(
                                     durationMs = durationMs,
                                     candidates = aiCandidates,
                                     hint = hint,
-                                    manualFields = ManualFields.nonEmpty(
-                                        title = t, artist = a, album = al, year = y, genre = g, language = l
-                                    )
+                                    // Allow AI to correct non-empty tag fields during manual
+                                    // editing; user-saved manual locks are applied only on save.
+                                    manualFields = emptySet()
                                 ),
                                 aiKey,
                                 endpoint
@@ -379,18 +379,18 @@ class MetadataEditor(
                             pendingCover = bytes
                             preview?.setImageBitmap(bitmap)
                             Toast.makeText(
-                                activity, "ИИ проверил данные и обновил обложку",
+                                activity, "ИИ определил данные и обновил обложку",
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else {
                             Toast.makeText(
-                                activity, "Данные проверены через ИИ",
+                                activity, "Данные определены через ИИ",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
                     }
                     aiBtn.isEnabled = true
-                    aiBtn.text = "✨ Проверить через ИИ"
+                    aiBtn.text = "✨ Определить / проверить данные через ИИ"
                 }
         }
         root.addView(aiBtn, LinearLayout.LayoutParams(
@@ -487,17 +487,19 @@ class MetadataEditor(
                 sourceSize = current.sourceSize
             )
             MetadataStore.put(uri, meta, save = true)
-            val written = TagWriter.write(activity, uri, meta)
-            if (!written && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val outcome = TagWriter.writeToFile(activity, uri, meta)
+            if (!outcome.updated && outcome.needsConsent &&
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+            ) {
                 // Ask Android 11+ for permission to modify this file, then write.
-                val sender = TagWriter.writeRequestIntentSender(activity, uri)
+                val sender = TagWriter.writeRequestIntentSender(activity, listOf(uri))
                 if (sender != null) {
                     try {
                         @Suppress("DEPRECATION")
                         activity.startIntentSenderForResult(
                             sender, 4202, null, 0, 0, 0
                         )
-                        // Store pending so caller can retry on result; also write cache now.
+                        pendingWriteUri = uri
                         pendingWriteMeta = meta
                     } catch (e: Exception) {
                         android.util.Log.w("MetadataEditor", "Write request failed", e)
@@ -506,7 +508,12 @@ class MetadataEditor(
             }
             try { MetadataStore.backupNow(activity) } catch (_: Exception) {}
             PlayerEngine.onMetadataUpdated(uri)
-            Toast.makeText(activity, "Метаданные сохранены", Toast.LENGTH_SHORT).show()
+            val msg = when {
+                outcome.embedded -> "Метаданные сохранены в теги файла"
+                outcome.updated -> "Метаданные сохранены (теги обновлены)"
+                else -> "Метаданные сохранены в кэш"
+            }
+            Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
             d.dismiss()
             onSaved()
         }
