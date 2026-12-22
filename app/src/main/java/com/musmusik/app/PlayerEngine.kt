@@ -101,6 +101,7 @@ object PlayerEngine {
     fun isPlaying() = try { player?.isPlaying == true } catch (e: Exception) { false }
     fun position(): Int = try { player?.currentPosition ?: 0 } catch (e: Exception) { 0 }
     fun duration(): Int = try { player?.duration ?: 0 } catch (e: Exception) { 0 }
+    fun audioSessionId(): Int = try { player?.audioSessionId ?: 0 } catch (e: Exception) { 0 }
 
     fun queueSnapshot(): List<String> = queue.toList()
     fun queueTitleAt(index: Int): String =

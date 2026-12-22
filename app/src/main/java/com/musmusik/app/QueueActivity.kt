@@ -75,9 +75,32 @@ class QueueActivity : AppCompatActivity() {
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
         ThemeUi.applyWindow(this, theme)
-        findViewById<View>(R.id.queueRoot)?.background = ThemeUi.screenBackground(theme)
-        findViewById<TextView>(R.id.queueTitle)?.setTextColor(theme.textPrimary)
-        findViewById<TextView>(R.id.queueSubtitle)?.setTextColor(theme.textSecondary)
+        val bg = findViewById<BackgroundView>(R.id.queueBackground)
+        if (bg != null) {
+            bg.setTheme(theme)
+            bg.setAnimateAllowed(Motion.enabled(this, theme) && !AppearanceSettings.effectsOff(this))
+            bg.setPlaying(PlayerEngine.isPlaying())
+            val useDynamic = theme.dynamicCover || AppearanceSettings.dynamicCover(this)
+            val extracted = if (useDynamic && PlayerEngine.isPrepared) CoverPalette.extract(PlayerEngine.cover) else null
+            if (extracted != null) {
+                bg.setDynamicColors(
+                    ThemeUi.blend(theme.accent, extracted, 0.65f),
+                    ThemeUi.blend(theme.background, extracted, 0.10f),
+                    ThemeUi.blend(theme.backgroundEnd, extracted, 0.14f)
+                )
+            } else {
+                bg.setDynamicColors(null, null, null)
+            }
+        }
+        findViewById<View>(R.id.queueRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        findViewById<TextView>(R.id.queueTitle)?.let {
+            it.setTextColor(theme.textPrimary)
+            it.typeface = ThemeUi.typeface(theme, true)
+        }
+        findViewById<TextView>(R.id.queueSubtitle)?.let {
+            it.setTextColor(theme.textSecondary)
+            it.typeface = ThemeUi.typeface(theme, false)
+        }
         emptyText.setTextColor(theme.textSecondary)
         listView.divider = null
         listView.dividerHeight = 0

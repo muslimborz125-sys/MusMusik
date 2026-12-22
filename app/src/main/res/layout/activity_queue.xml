@@ -1,57 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/queueRoot"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="#FF0B0C11"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp"
-    android:paddingTop="18dp"
-    android:paddingBottom="12dp">
+    android:layout_height="match_parent">
 
-    <TextView
-        android:id="@+id/queueTitle"
+    <com.musmusik.app.BackgroundView
+        android:id="@+id/queueBackground"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Очередь"
-        android:textColor="#FFF3F4F8"
-        android:textSize="26sp"
-        android:textStyle="bold" />
+        android:layout_height="match_parent" />
 
-    <TextView
-        android:id="@+id/queueSubtitle"
+    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:id="@+id/queueRoot"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:text="Тап — играть · долгое нажатие — убрать"
-        android:textColor="#FFB8BCC8"
-        android:textSize="12.5sp" />
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@android:color/transparent"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="18dp"
+        android:paddingBottom="12dp">
 
-    <ListView
-        android:id="@+id/queueList"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="14dp"
-        android:clipToPadding="false"
-        android:paddingStart="0dp"
-        android:paddingEnd="0dp"
-        android:paddingBottom="10dp"
-        android:divider="@null"
-        android:dividerHeight="0dp"
-        android:scrollbars="none" />
+        <TextView
+            android:id="@+id/queueTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Очередь"
+            android:textColor="#FFF3F4F8"
+            android:textSize="26sp"
+            android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/emptyText"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="center"
-        android:padding="24dp"
-        android:text="Очередь пуста"
-        android:textColor="#FFB8BCC8"
-        android:textSize="16sp"
-        android:visibility="gone" />
+        <TextView
+            android:id="@+id/queueSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="Тап — играть · долгое нажатие — убрать"
+            android:textColor="#FFB8BCC8"
+            android:textSize="12.5sp" />
 
-</LinearLayout>
+        <ListView
+            android:id="@+id/queueList"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="14dp"
+            android:clipToPadding="false"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:paddingBottom="10dp"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/emptyText"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="Очередь пуста"
+            android:textColor="#FFB8BCC8"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+    </LinearLayout>
+</FrameLayout>

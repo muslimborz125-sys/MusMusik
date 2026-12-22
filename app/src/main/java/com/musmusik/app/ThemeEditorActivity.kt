@@ -1,862 +1,843 @@
 package com.musmusik.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
-import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 
 /**
- * Visual custom theme editor.
- *
- * The main flow is point-and-tap: pick a background mood, an accent palette and
- * a few shape options, with live preview and sensible defaults. Exact hex
- * colors and button alignment stay available in a collapsed "advanced" block
- * for users who want full control.
+ * Full custom theme editor with instant live preview. Every visual aspect of
+ * the theme can be edited here: palette, background art/texture/image,
+ * player composition, cover treatment, progress bar, visualizer, animation,
+ * cards, typography, corner geometry and density.
  */
 class ThemeEditorActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_THEME_JSON = "theme_json"
-        const val EXTRA_EXISTING = "existing"
+        const val EXTRA_EXISTING = "theme_existing"
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }
 
-    private lateinit var state: AppTheme
-    private var existing = false
-
-    private lateinit var scroll: ScrollView
-    private lateinit var root: LinearLayout
-    private lateinit var titleView: TextView
-    private lateinit var subtitleView: TextView
+    private lateinit var backgroundView: BackgroundView
+    private lateinit var headerTitle: TextView
+    private lateinit var headerSubtitle: TextView
     private lateinit var backButton: ImageButton
-    private lateinit var saveTopButton: Button
-    private lateinit var saveBottomButton: Button
+    private lateinit var saveButton: Button
     private lateinit var previewCard: LinearLayout
-    private lateinit var previewLabel: TextView
-    private lateinit var previewMode: TextView
-    private lateinit var previewPlayer: LinearLayout
-    private lateinit var previewCover: ImageView
-    private lateinit var previewTitle: TextView
-    private lateinit var previewSubtitle: TextView
-    private lateinit var previewProgressFill: View
-    private lateinit var previewProgressRest: View
-    private lateinit var previewControlsRow: LinearLayout
-    private lateinit var previewShuffle: ImageButton
-    private lateinit var previewPlay: ImageButton
-    private lateinit var previewNext: ImageButton
-    private lateinit var nameField: EditText
-    private lateinit var advancedToggle: TextView
-    private lateinit var advancedContainer: LinearLayout
+    private lateinit var previewView: ThemePreviewView
+    private lateinit var previewMeta: TextView
+    private lateinit var scroll: ScrollView
+    private lateinit var content: LinearLayout
+    private lateinit var nameInput: EditText
+    private lateinit var imageUriInput: EditText
 
-    private val accentLabels = mutableListOf<TextView>()
-    private val secondaryLabels = mutableListOf<TextView>()
-    private val stylers = mutableListOf<(AppTheme) -> Unit>()
-    private val hexFields = LinkedHashMap<String, EditText>()
-    private val backgroundTiles = mutableListOf<Pair<BackgroundSwatch, TextView>>()
-    private val accentTiles = mutableListOf<Pair<AccentSwatch, TextView>>()
-    private val toggleChips = mutableListOf<Pair<() -> Boolean, () -> Unit>>()
-    private var toggleViews = mutableListOf<TextView>()
-    private var advancedVisible = false
-    private var selectedBackgroundId: String? = null
-    private var selectedAccentId: String? = null
-    private var syncingHex = false
+    private var theme: AppTheme = defaultTheme()
+    private var original: AppTheme = defaultTheme()
+    private var existing = false
+    private var suppress = false
+    private val refreshers = ArrayList<() -> Unit>()
+    private val seekUpdaters = ArrayList<() -> Unit>()
+    private val colorRows = ArrayList<Triple<String, View, TextView>>()
+
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+            }
+            updateTheme(theme.copy(imageUri = uri.toString(), imageBlur = maxOf(theme.imageBlur, 6f)))
+            imageUriInput.setText(uri.toString())
+            Toast.makeText(this, "Фон из изображения применён", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val fallback = ThemeManager.current(this)
-        val raw = intent.getStringExtra(EXTRA_THEME_JSON)
-        state = raw?.let { ThemeJson.fromJson(org.json.JSONObject(it)) } ?: fallback
-        existing = intent.getBooleanExtra(EXTRA_EXISTING, false)
-        if (state.category != ThemeCatalog.CUSTOM_CATEGORY) {
-            state = state.copy(category = ThemeCatalog.CUSTOM_CATEGORY, custom = true)
-        }
-        selectedBackgroundId = bestBackgroundId(state)
-        selectedAccentId = bestAccentId(state)
+        val json = intent.getStringExtra(EXTRA_THEME_JSON)
+        val parsed = if (json != null) ThemeJson.fromJson(org.json.JSONObject(json)) else null
+        theme = parsed ?: defaultTheme().copy(
+            id = ThemeManager.nextCustomId(this),
+            name = "Моя тема",
+            category = ThemeCatalog.CUSTOM_CATEGORY,
+            custom = true
+        )
+        original = theme
+        existing = intent.getBooleanExtra(EXTRA_EXISTING, false) ||
+            ThemeManager.customThemes(this).any { it.id == theme.id }
 
-        buildLayout()
-        applyStateTheme()
+        buildRoot()
+        buildContent()
+        refreshControls()
+        applyChrome(theme)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = confirmExit()
+        })
     }
 
-    private fun bestBackgroundId(theme: AppTheme): String? =
-        ThemeCustomization.backgrounds.minByOrNull { sw ->
-            Math.abs(sw.background - theme.background) + Math.abs(sw.backgroundEnd - theme.backgroundEnd)
-        }?.id
+    private fun buildRoot() {
+        val frame = FrameLayout(this)
+        backgroundView = BackgroundView(this)
+        frame.addView(backgroundView, FrameLayout.LayoutParams(MATCH, MATCH))
 
-    private fun bestAccentId(theme: AppTheme): String? =
-        ThemeCustomization.accents.minByOrNull { sw ->
-            Math.abs(sw.accent - theme.accent) + Math.abs(sw.accentSecondary - theme.accentSecondary)
-        }?.id
-
-    private fun buildLayout() {
-        scroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-        root = LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(30))
+            setPadding(dp(14), dp(10), dp(14), 0)
+            setBackgroundColor(Color.TRANSPARENT)
         }
-        scroll.addView(root)
-        setContentView(scroll)
-
-        val topRow = LinearLayout(this).apply {
+        val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         backButton = ImageButton(this).apply {
             setImageResource(R.drawable.ic_arrow_back)
             contentDescription = "Назад"
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-            setOnClickListener { finish() }
+            setOnClickListener { confirmExit() }
         }
-        topRow.addView(backButton, LinearLayout.LayoutParams(dp(46), dp(46)))
+        topBar.addView(backButton, LinearLayout.LayoutParams(dp(42), dp(42)))
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(8), 0)
+            setPadding(dp(8), 0, 0, 0)
         }
-        titleView = TextView(this).apply {
-            text = if (existing) "Изменить тему" else "Своя тема"
-            textSize = 22f
+        headerTitle = TextView(this).apply {
+            text = "Редактор темы"
+            textSize = 18f
             setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        subtitleView = TextView(this).apply {
-            text = "Настрой внешний вид в пару касаний"
-            textSize = 11.5f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        titleCol.addView(titleView)
-        titleCol.addView(subtitleView)
-        topRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        saveTopButton = Button(this).apply {
-            text = "СОХРАНИТЬ"
+        headerSubtitle = TextView(this).apply {
+            text = "Живое превью · сохраните свою тему"
             textSize = 10.5f
-            isAllCaps = false
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(dp(14), 0, dp(14), 0)
-            setOnClickListener { saveTheme() }
         }
-        topRow.addView(saveTopButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)
-        ))
-        root.addView(topRow)
+        titleCol.addView(headerTitle)
+        titleCol.addView(headerSubtitle)
+        topBar.addView(titleCol, LinearLayout.LayoutParams(0, WRAP, 1f))
+        saveButton = Button(this).apply {
+            text = "Сохранить"
+            isAllCaps = false
+            textSize = 12f
+            setOnClickListener { saveTheme(finishAfter = false) }
+        }
+        topBar.addView(saveButton, LinearLayout.LayoutParams(dp(104), dp(40)))
+        column.addView(topBar)
 
-        // Live preview card.
         previewCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
         }
-        val previewHead = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        previewView = ThemePreviewView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(196))
+            setSeedText("Midnight Drive")
         }
-        previewLabel = TextView(this).apply {
-            text = "ПРЕДПРОСМОТР"
-            textSize = 10.5f
-            setTypeface(typeface, Typeface.BOLD)
-            letterSpacing = 0.14f
-        }
-        previewMode = TextView(this).apply {
-            textSize = 10.5f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.END
-        }
-        previewHead.addView(previewLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        previewHead.addView(previewMode, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        previewCard.addView(previewHead)
-
-        previewPlayer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
-        previewCard.addView(previewPlayer)
-
-        val infoRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        previewCover = ImageView(this).apply {
-            setImageResource(R.drawable.ic_music_note)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-        infoRow.addView(previewCover, LinearLayout.LayoutParams(dp(66), dp(66)))
-        val infoCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { marginStart = dp(12) }
-        }
-        previewTitle = TextView(this).apply {
-            text = "Ночной плейлист"
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        previewSubtitle = TextView(this).apply {
-            text = state.name
-            textSize = 12f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        infoCol.addView(previewTitle)
-        infoCol.addView(previewSubtitle)
-        infoRow.addView(infoCol)
-        previewPlayer.addView(infoRow)
-
-        val progress = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(5)
-            ).apply { topMargin = dp(12) }
-        }
-        previewProgressFill = View(this)
-        previewProgressRest = View(this)
-        progress.addView(previewProgressFill, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 3f))
-        progress.addView(previewProgressRest, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 2f))
-        previewPlayer.addView(progress)
-
-        previewControlsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
-        }
-        previewShuffle = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_shuffle)
-            contentDescription = "Перемешивание"
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-        }
-        previewControlsRow.addView(previewShuffle, LinearLayout.LayoutParams(dp(40), dp(40)))
-        previewPlay = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_play)
-            contentDescription = "Играть"
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-        }
-        previewControlsRow.addView(previewPlay, LinearLayout.LayoutParams(dp(50), dp(50)).apply {
-            marginStart = dp(8); marginEnd = dp(8)
-        })
-        previewNext = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_next)
-            contentDescription = "Вперёд"
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-        }
-        previewControlsRow.addView(previewNext, LinearLayout.LayoutParams(dp(40), dp(40)))
-        previewPlayer.addView(previewControlsRow)
-        root.addView(previewCard)
-
-        addSectionLabel("НАЗВАНИЕ ТЕМЫ", topMargin = 18)
-        nameField = EditText(this).apply {
-            setText(state.name)
-            hint = "Например, «Мой неон»"
-            inputType = InputType.TYPE_CLASS_TEXT
-            maxLines = 1
-            setSingleLine(true)
-            textSize = 14.5f
-        }
-        root.addView(nameField, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-        ).apply { topMargin = dp(6) })
-
-        addSectionLabel("ФОН И НАСТРОЕНИЕ", topMargin = 20)
-        val backgroundGrid = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
-        }
-        root.addView(backgroundGrid)
-        buildBackgroundTiles(backgroundGrid)
-
-        addSectionLabel("АКЦЕНТ И НАСТРОЕНИЕ", topMargin = 20)
-        val accentGrid = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
-        }
-        root.addView(accentGrid)
-        buildAccentTiles(accentGrid)
-
-        addSectionLabel("ФОРМА И СТИЛЬ", topMargin = 20)
-        addChoiceSection(
-            root, "Форма кнопок",
-            listOf(
-                AppTheme.SHAPE_ROUNDED to "Скруглённые",
-                AppTheme.SHAPE_CIRCLE to "Круглые",
-                AppTheme.SHAPE_SQUARE to "Квадратные"
-            ),
-            { state.buttonShape },
-            { value -> state = state.copy(buttonShape = value) }
-        )
-        addChoiceSection(
-            root, "Форма обложки",
-            listOf(
-                AppTheme.COVER_ROUNDED to "Скруглённая",
-                AppTheme.COVER_CIRCLE to "Круглая",
-                AppTheme.COVER_SQUARE to "Квадратная"
-            ),
-            { state.coverShape },
-            { value -> state = state.copy(coverShape = value) }
-        )
-        addChoiceSection(
-            root, "Стиль плеера",
-            listOf(
-                AppTheme.STYLE_GRADIENT to "Градиент",
-                AppTheme.STYLE_GLASS to "Стекло",
-                AppTheme.STYLE_SOLID to "Однотонный"
-            ),
-            { state.playerStyle },
-            { value -> state = state.copy(playerStyle = value) }
-        )
-        addChoiceSection(
-            root, "Кнопки управления",
-            listOf(
-                AppTheme.POSITION_BOTTOM to "Снизу",
-                AppTheme.POSITION_TOP to "Сверху"
-            ),
-            { state.controlsPosition },
-            { value -> state = state.copy(controlsPosition = value) }
-        )
-
-        addSectionLabel("ЭФФЕКТЫ", topMargin = 20)
-        val togglesRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
-            ).apply { topMargin = dp(8) }
-        }
-        root.addView(togglesRow)
-        buildToggles(togglesRow)
-
-        advancedToggle = TextView(this).apply {
-            text = "ТОЧНЫЕ НАСТРОЙКИ  ▾"
-            textSize = 11.5f
-            setTypeface(typeface, Typeface.BOLD)
-            letterSpacing = 0.06f
-            gravity = Gravity.CENTER
-            setOnClickListener {
-                advancedVisible = !advancedVisible
-                advancedContainer.visibility = if (advancedVisible) View.VISIBLE else View.GONE
-                applyStateTheme()
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
-            ).apply { topMargin = dp(18) }
-        }
-        root.addView(advancedToggle)
-
-        advancedContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        root.addView(advancedContainer)
-        val advancedNote = TextView(this).apply {
-            text = "Для продвинутых: точные цвета в формате #RRGGBB и выравнивание кнопок."
-            textSize = 11.5f
-            setPadding(0, dp(2), 0, dp(6))
-        }
-        secondaryLabels.add(advancedNote)
-        advancedContainer.addView(advancedNote)
-        addChoiceSection(
-            advancedContainer, "Выравнивание кнопок",
-            listOf(
-                AppTheme.ALIGN_START to "Слева",
-                AppTheme.ALIGN_CENTER to "По центру",
-                AppTheme.ALIGN_END to "Справа"
-            ),
-            { state.controlsAlign },
-            { value -> state = state.copy(controlsAlign = value) }
-        )
-        buildAdvancedFields(advancedContainer)
-
-        saveBottomButton = Button(this).apply {
-            text = "СОХРАНИТЬ И ПРИМЕНИТЬ"
-            isAllCaps = false
-            textSize = 13f
-            setOnClickListener { saveTheme() }
-        }
-        root.addView(saveBottomButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
-        ).apply { topMargin = dp(18) })
-
-        stylers.add { t ->
-            previewSubtitle.text = nameField.text.toString().trim().ifBlank { t.name }
-        }
-        nameField.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                previewSubtitle.text = nameField.text.toString().trim().ifBlank { state.name }
-            }
-        })
-    }
-
-    private fun addSectionLabel(text: String, topMargin: Int = 16): TextView {
-        val label = TextView(this).apply {
-            this.text = text
+        previewCard.addView(previewView)
+        previewMeta = TextView(this).apply {
             textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-            letterSpacing = 0.14f
-            setPadding(0, dp(topMargin), 0, 0)
+            setPadding(dp(4), dp(6), dp(4), 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        accentLabels.add(label)
-        root.addView(label)
-        return label
+        previewCard.addView(previewMeta)
+        column.addView(previewCard)
+
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(8) }
+        }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(0), dp(2), dp(0), dp(30))
+        }
+        scroll.addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
+        column.addView(scroll)
+        frame.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
+        setContentView(frame)
     }
 
-    private fun addSecondaryLabel(text: String, parent: LinearLayout, topMargin: Int = 8): TextView {
-        val label = TextView(this).apply {
+    // ───────────────────────── section builders ─────────────────────────
+
+    private fun sectionTitle(text: String, top: Int = 16): TextView {
+        val tv = TextView(this).apply {
             this.text = text
-            textSize = 11.5f
-            setPadding(0, dp(topMargin), 0, dp(3))
-        }
-        secondaryLabels.add(label)
-        parent.addView(label)
-        return label
-    }
-
-    private fun buildBackgroundTiles(parent: LinearLayout) {
-        val swatches = ThemeCustomization.backgrounds
-        var i = 0
-        while (i < swatches.size) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(58)
-                ).apply { if (i > 0) topMargin = dp(8) }
-            }
-            for (j in 0..1) {
-                val sw = swatches.getOrNull(i + j)
-                if (sw != null) {
-                    val tile = TextView(this).apply {
-                        textSize = 12f
-                        setTypeface(typeface, Typeface.BOLD)
-                        gravity = Gravity.BOTTOM or Gravity.START
-                        setPadding(dp(12), dp(8), dp(10), dp(8))
-                        layoutParams = LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
-                        ).apply { if (j > 0) marginStart = dp(8) }
-                        setOnClickListener {
-                            selectedBackgroundId = sw.id
-                            state = ThemeCustomization.withBackground(state, sw)
-                            applyStateTheme()
-                        }
-                    }
-                    backgroundTiles.add(sw to tile)
-                    row.addView(tile)
-                } else {
-                    row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(8) })
-                }
-            }
-            parent.addView(row)
-            i += 2
-        }
-        stylers.add { restyleBackgroundTiles(it) }
-    }
-
-    private fun restyleBackgroundTiles(display: AppTheme) {
-        for ((sw, tile) in backgroundTiles) {
-            val selected = sw.id == selectedBackgroundId
-            tile.background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    ThemeUi.blend(sw.background, state.accent, 0.16f),
-                    sw.backgroundEnd,
-                    sw.surface
-                )
-            ).apply {
-                cornerRadius = dp(16).toFloat()
-                setStroke(
-                    dp(if (selected) 2 else 1).coerceAtLeast(1),
-                    if (selected) display.playing else ThemeUi.withAlpha(Color.WHITE, 38)
-                )
-            }
-            tile.setTextColor(sw.textPrimary)
-            tile.text = if (selected) "✓  ${sw.name}" else sw.name
-        }
-    }
-
-    private fun buildAccentTiles(parent: LinearLayout) {
-        val swatches = ThemeCustomization.accents
-        var i = 0
-        while (i < swatches.size) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
-                ).apply { if (i > 0) topMargin = dp(8) }
-            }
-            for (j in 0..2) {
-                val sw = swatches.getOrNull(i + j)
-                if (sw != null) {
-                    val tile = TextView(this).apply {
-                        textSize = 11f
-                        setTypeface(typeface, Typeface.BOLD)
-                        gravity = Gravity.CENTER
-                        maxLines = 1
-                        setPadding(dp(5), 0, dp(5), 0)
-                        layoutParams = LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
-                        ).apply { if (j > 0) marginStart = dp(8) }
-                        setOnClickListener {
-                            selectedAccentId = sw.id
-                            state = ThemeCustomization.withAccent(state, sw)
-                            applyStateTheme()
-                        }
-                    }
-                    accentTiles.add(sw to tile)
-                    row.addView(tile)
-                } else {
-                    row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(8) })
-                }
-            }
-            parent.addView(row)
-            i += 3
-        }
-        stylers.add { restyleAccentTiles(it) }
-    }
-
-    private fun restyleAccentTiles(display: AppTheme) {
-        for ((sw, tile) in accentTiles) {
-            val selected = sw.id == selectedAccentId
-            tile.background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(sw.accent, sw.accentSecondary)
-            ).apply {
-                cornerRadius = dp(15).toFloat()
-                setStroke(
-                    dp(if (selected) 2 else 1).coerceAtLeast(1),
-                    if (selected) Color.WHITE else ThemeUi.withAlpha(Color.WHITE, 45)
-                )
-            }
-            tile.setTextColor(ThemeCustomization.contrastText(sw.accent))
-            tile.text = if (selected) "✓ ${sw.name}" else sw.name
-        }
-    }
-
-    private fun addChoiceSection(
-        parent: LinearLayout,
-        title: String,
-        options: List<Pair<String, String>>,
-        selectedProvider: () -> String,
-        onSelect: (String) -> Unit
-    ) {
-        val label = TextView(this).apply {
-            text = title
-            textSize = 12.5f
+            textSize = 10.5f
+            letterSpacing = 0.14f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(14), 0, 0)
+            setPadding(dp(4), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(top) }
+            tag = "sectionTitle"
         }
-        accentLabels.add(label)
-        parent.addView(label)
+        content.addView(tv)
+        return tv
+    }
+
+    private fun sectionCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
+            tag = "sectionCard"
+        }
+        content.addView(card)
+        return card
+    }
+
+    private fun labelText(t: String, size: Float = 13f): TextView = TextView(this).apply {
+        text = t
+        textSize = size
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+
+    private fun addChoiceRow(parent: LinearLayout, title: String, options: List<Pair<String, String>>,
+                             getter: (AppTheme) -> String, setter: (AppTheme, String) -> AppTheme) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
-            ).apply { topMargin = dp(8) }
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(10), dp(2), dp(10))
+            setOnClickListener {
+                val labels = options.map { it.second }.toTypedArray()
+                val checked = ThemeChoices.indexOf(options, getter(theme))
+                AlertDialog.Builder(this@ThemeEditorActivity)
+                    .setTitle(title)
+                    .setSingleChoiceItems(labels, checked) { dialog, which ->
+                        updateTheme(setter(theme, options[which].first))
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }
         }
+        val titleView = labelText(title)
+        val valueView = TextView(this).apply {
+            textSize = 12f
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        row.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        row.addView(valueView, LinearLayout.LayoutParams(0, WRAP, 1f))
         parent.addView(row)
-        val views = LinkedHashMap<String, TextView>()
-        options.forEachIndexed { index, (value, text) ->
-            val chip = TextView(this).apply {
-                textSize = 11f
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(dp(4), 0, dp(4), 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
-                ).apply { if (index > 0) marginStart = dp(8) }
-                setOnClickListener {
-                    onSelect(value)
-                    applyStateTheme()
-                }
-            }
-            views[value] = chip
-            row.addView(chip)
-        }
-        stylers.add { t ->
-            val selected = selectedProvider()
-            for ((value, text) in options) {
-                val chip = views[value] ?: continue
-                ThemeUi.styleChip(chip, t, value == selected)
-                chip.text = if (value == selected) "✓ $text" else text
-            }
+        refreshers.add {
+            titleView.setTextColor(theme.textPrimary)
+            valueView.setTextColor(theme.accent)
+            valueView.text = ThemeChoices.label(options, getter(theme)) + "  ›"
         }
     }
 
-    private fun buildToggles(row: LinearLayout) {
-        data class ToggleDef(
-            val label: String,
-            val getter: () -> Boolean,
-            val setter: (Boolean) -> Unit
-        )
-        val defs = listOf(
-            ToggleDef("Свечение", { state.glow }, { state = state.copy(glow = it) }),
-            ToggleDef("Анимация", { state.animate }, { state = state.copy(animate = it) }),
-            ToggleDef("Большая обложка", { state.bigCover }, { state = state.copy(bigCover = it) })
-        )
-        defs.forEachIndexed { index, def ->
-            val chip = TextView(this).apply {
-                textSize = 11f
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(dp(4), 0, dp(4), 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
-                ).apply { if (index > 0) marginStart = dp(8) }
-                setOnClickListener {
-                    def.setter(!def.getter())
-                    applyStateTheme()
-                }
-            }
-            toggleChips.add(def.getter to { def.setter(!def.getter()) })
-            toggleViews.add(chip)
-            row.addView(chip)
+    private fun addSliderRow(parent: LinearLayout, title: String, max: Int, getter: (AppTheme) -> Int,
+                             setter: (AppTheme, Int) -> AppTheme, format: (Int) -> String) {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(8), dp(2), dp(4))
         }
-        stylers.add { t ->
-            defs.forEachIndexed { index, def ->
-                val chip = toggleViews.getOrNull(index) ?: return@forEachIndexed
-                val on = def.getter()
-                ThemeUi.styleChip(chip, t, on)
-                chip.text = if (on) "✓ ${def.label}" else def.label
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleView = labelText(title)
+        val valueView = TextView(this).apply { textSize = 12f }
+        head.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        head.addView(valueView)
+        col.addView(head)
+        val seek = SeekBar(this).apply { this.max = max }
+        col.addView(seek, LinearLayout.LayoutParams(MATCH, dp(34)))
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser && !suppress) updateTheme(setter(theme, progress))
             }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        parent.addView(col)
+        refreshers.add {
+            titleView.setTextColor(theme.textPrimary)
+            valueView.setTextColor(theme.textSecondary)
+            val v = getter(theme)
+            valueView.text = format(v)
+            if (seek.progress != v) seek.progress = v
+            ThemeUi.styleSeekBar(seek, theme)
         }
     }
 
-    private fun buildAdvancedFields(parent: LinearLayout) {
-        val specs = listOf(
-            "background" to "Фон (верх)",
-            "backgroundEnd" to "Фон (низ)",
-            "surface" to "Поверхность карточек",
-            "textPrimary" to "Основной текст",
-            "textSecondary" to "Второстепенный текст",
-            "accent" to "Акцент",
-            "accentSecondary" to "Дополнительный акцент",
-            "playing" to "Цвет активного трека",
-            "buttonBg" to "Фон кнопок",
-            "buttonIcon" to "Цвет иконок кнопок",
-            "playerBackground" to "Фон плеера (верх)",
-            "playerBackgroundEnd" to "Фон плеера (низ)"
-        )
-        for ((key, label) in specs) {
-            addSecondaryLabel(label, parent, topMargin = 9)
-            val field = EditText(this).apply {
-                textSize = 13f
-                typeface = android.graphics.Typeface.MONOSPACE
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                maxLines = 1
-                setSingleLine(true)
-                hint = "#RRGGBB"
-                setText(toHex(colorByKey(state, key)))
-            }
-            hexFields[key] = field
-            field.addTextChangedListener(object : android.text.TextWatcher {
+    private fun addToggleRow(parent: LinearLayout, title: String, getter: (AppTheme) -> Boolean,
+                             setter: (AppTheme, Boolean) -> AppTheme) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(6), dp(2), dp(6))
+        }
+        val titleView = labelText(title)
+        row.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val sw = SwitchCompat(this)
+        sw.setOnCheckedChangeListener { _, checked ->
+            if (!suppress && getter(theme) != checked) updateTheme(setter(theme, checked))
+        }
+        row.addView(sw, LinearLayout.LayoutParams(WRAP, WRAP))
+        parent.addView(row)
+        refreshers.add {
+            titleView.setTextColor(theme.textPrimary)
+            sw.isChecked = getter(theme)
+            sw.buttonTintList = ColorStateList(arrayOf(
+                intArrayOf(android.R.attr.state_checked), intArrayOf()
+            ), intArrayOf(theme.accent, ThemeUi.withAlpha(theme.textSecondary, 160)))
+        }
+    }
+
+    private fun divider(parent: LinearLayout) {
+        val v = View(this)
+        parent.addView(v, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(2); bottomMargin = dp(2) })
+        refreshers.add { v.setBackgroundColor(ThemeUi.withAlpha(theme.textSecondary, 30)) }
+    }
+
+    // ───────────────────────── content ─────────────────────────
+
+    private fun buildContent() {
+        // Name
+        sectionTitle("НАЗВАНИЕ", 8)
+        val nameCard = sectionCard()
+        nameInput = EditText(this).apply {
+            hint = "Название темы"
+            textSize = 14f
+            setSingleLine()
+            setPadding(dp(12), 0, dp(12), 0)
+            setText(theme.name)
+            addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) {
-                    if (syncingHex) return
-                    val raw = s?.toString()?.trim().orEmpty()
-                    if (raw.matches(Regex("#[0-9a-fA-F]{6}"))) {
-                        state = withColor(state, key, parseColorHex(raw, colorByKey(state, key)))
+                override fun afterTextChanged(s: Editable?) {
+                    if (!suppress) {
+                        theme = theme.copy(name = s?.toString().orEmpty())
+                        refreshChromeOnly()
                     }
                 }
             })
-            stylers.add { t ->
-                ThemeUi.styleInput(field, t)
-                field.setPadding(dp(14), 0, dp(14), 0)
-                field.gravity = Gravity.CENTER_VERTICAL
+        }
+        nameCard.addView(nameInput, LinearLayout.LayoutParams(MATCH, dp(44)))
+        refreshers.add {
+            ThemeUi.styleInput(nameInput, theme)
+            if (!nameInput.hasFocus() && nameInput.text.toString() != theme.name) nameInput.setText(theme.name)
+        }
+
+        // Colors
+        sectionTitle("ЦВЕТА")
+        val colorCard = sectionCard()
+        addPaletteRow(colorCard, ThemeCustomization.accents.map { Triple(it.id, it.name, it.accent) }) { id ->
+            val a = ThemeCustomization.accents.firstOrNull { it.id == id } ?: return@addPaletteRow
+            updateTheme(ThemeCustomization.withAccent(theme, a))
+        }
+        addPaletteRow(colorCard, ThemeCustomization.backgrounds.map { Triple(it.id, it.name, it.background) }) { id ->
+            val b = ThemeCustomization.backgrounds.firstOrNull { it.id == id } ?: return@addPaletteRow
+            updateTheme(ThemeCustomization.withBackground(theme, b))
+        }
+        divider(colorCard)
+        data class ColorDef(
+            val key: String,
+            val title: String,
+            val getter: (AppTheme) -> Int,
+            val setter: (AppTheme, Int) -> AppTheme
+        )
+        val colorDefs = listOf(
+            ColorDef("accent", "Акцент", { t: AppTheme -> t.accent }, { t: AppTheme, c: Int -> t.copy(accent = c, buttonBg = c, buttonIcon = ThemeCustomization.contrastText(c)) }),
+            ColorDef("accentSecondary", "Вторичный акцент", { t: AppTheme -> t.accentSecondary }, { t: AppTheme, c: Int -> t.copy(accentSecondary = c) }),
+            ColorDef("playing", "Активный / прогресс", { t: AppTheme -> t.playing }, { t: AppTheme, c: Int -> t.copy(playing = c) }),
+            ColorDef("textPrimary", "Основной текст", { t: AppTheme -> t.textPrimary }, { t: AppTheme, c: Int -> t.copy(textPrimary = c) }),
+            ColorDef("textSecondary", "Неактивный текст", { t: AppTheme -> t.textSecondary }, { t: AppTheme, c: Int -> t.copy(textSecondary = c) }),
+            ColorDef("background", "Фон (верх)", { t: AppTheme -> t.background }, { t: AppTheme, c: Int -> t.copy(background = c, playerBackground = c) }),
+            ColorDef("backgroundEnd", "Фон (низ)", { t: AppTheme -> t.backgroundEnd }, { t: AppTheme, c: Int -> t.copy(backgroundEnd = c, playerBackgroundEnd = c) }),
+            ColorDef("surface", "Поверхность карточек", { t: AppTheme -> t.surface }, { t: AppTheme, c: Int -> t.copy(surface = c) }),
+            ColorDef("buttonBg", "Кнопка", { t: AppTheme -> t.buttonBg }, { t: AppTheme, c: Int -> t.copy(buttonBg = c) }),
+            ColorDef("buttonIcon", "Иконка кнопки", { t: AppTheme -> t.buttonIcon }, { t: AppTheme, c: Int -> t.copy(buttonIcon = c) })
+        )
+        for ((key, title, getter, setter) in colorDefs) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(7), dp(2), dp(7))
+                setOnClickListener { showColorPicker(title, getter(theme)) { color -> updateTheme(setter(theme, color)) } }
             }
-            parent.addView(field, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
-            ).apply { topMargin = dp(4) })
+            val titleView = labelText(title)
+            val hex = TextView(this).apply { textSize = 11.5f; setPadding(0, 0, dp(8), 0) }
+            val swatch = View(this)
+            row.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
+            row.addView(hex, LinearLayout.LayoutParams(WRAP, WRAP))
+            row.addView(swatch, LinearLayout.LayoutParams(dp(28), dp(28)))
+            colorCard.addView(row)
+            colorRows.add(Triple(key, swatch, hex))
+            refreshers.add {
+                titleView.setTextColor(theme.textPrimary)
+                hex.setTextColor(theme.textSecondary)
+                val c = getter(theme)
+                hex.text = toHex(c)
+                swatch.background = ThemeUi.rounded(c, 8f)
+            }
+        }
+
+        // Background
+        sectionTitle("ФОН И АТМОСФЕРА")
+        val bgCard = sectionCard()
+        addChoiceRow(bgCard, "Фоновый рисунок", ThemeChoices.backgrounds, { it.backgroundStyle }) { t, v -> t.copy(backgroundStyle = v) }
+        addChoiceRow(bgCard, "Текстура", ThemeChoices.textures, { it.texture }) { t, v -> t.copy(texture = v) }
+        addChoiceRow(bgCard, "Декор", ThemeChoices.decorations, { it.decoration }) { t, v -> t.copy(decoration = v) }
+        addSliderRow(bgCard, "Затемнение фона", 100, { (it.darken * 100).toInt().coerceIn(0, 100) },
+            { t, v -> t.copy(darken = v / 100f) }, { "$it%" })
+        addSliderRow(bgCard, "Размытие фото", 40, { it.imageBlur.toInt().coerceIn(0, 40) },
+            { t, v -> t.copy(imageBlur = v.toFloat()) }, { "$it px" })
+
+        val uriCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(6), dp(2), dp(4))
+        }
+        val uriLabel = labelText("Своё изображение / фото", 12f)
+        uriCol.addView(uriLabel)
+        imageUriInput = EditText(this).apply {
+            hint = "Путь или content:// URI"
+            textSize = 12f
+            setSingleLine()
+            setText(theme.imageUri)
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        uriCol.addView(imageUriInput, LinearLayout.LayoutParams(MATCH, dp(40)).apply { topMargin = dp(6) })
+        val uriButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
+        }
+        val pickBtn = Button(this).apply {
+            text = "Выбрать фото"
+            isAllCaps = false
+            textSize = 11.5f
+            setOnClickListener { imagePicker.launch(arrayOf("image/*")) }
+        }
+        val applyUriBtn = Button(this).apply {
+            text = "Применить URI"
+            isAllCaps = false
+            textSize = 11.5f
+            setOnClickListener {
+                val raw = imageUriInput.text.toString().trim()
+                updateTheme(theme.copy(imageUri = raw, imageBlur = if (raw.isBlank()) 0f else maxOf(theme.imageBlur, 4f)))
+                Toast.makeText(this@ThemeEditorActivity,
+                    if (raw.isBlank()) "Фото убрано" else "Фото фона применено", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val clearBtn = Button(this).apply {
+            text = "Убрать"
+            isAllCaps = false
+            textSize = 11.5f
+            setOnClickListener {
+                imageUriInput.setText("")
+                updateTheme(theme.copy(imageUri = "", imageBlur = 0f))
+            }
+        }
+        uriButtons.addView(pickBtn, LinearLayout.LayoutParams(0, dp(38), 1f))
+        uriButtons.addView(applyUriBtn, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(6) })
+        uriButtons.addView(clearBtn, LinearLayout.LayoutParams(dp(78), dp(38)).apply { marginStart = dp(6) })
+        uriCol.addView(uriButtons)
+        bgCard.addView(uriCol)
+        refreshers.add {
+            uriLabel.setTextColor(theme.textPrimary)
+            ThemeUi.styleInput(imageUriInput, theme)
+            ThemeUi.styleTextButton(pickBtn, theme, false)
+            ThemeUi.styleTextButton(applyUriBtn, theme, false)
+            ThemeUi.styleTextButton(clearBtn, theme, false)
+        }
+        divider(bgCard)
+        addToggleRow(bgCard, "Показывать декор", { it.showDecorations }) { t, v -> t.copy(showDecorations = v) }
+        addToggleRow(bgCard, "Частицы и атмосфера", { it.showParticles }) { t, v -> t.copy(showParticles = v) }
+
+        // Player & components
+        sectionTitle("ПЛЕЕР И КОМПОНЕНТЫ")
+        val playerCard = sectionCard()
+        addChoiceRow(playerCard, "Макет плеера", ThemeChoices.playerLayouts, { it.playerLayout }) { t, v -> t.copy(playerLayout = v) }
+        addChoiceRow(playerCard, "Размер обложки", ThemeChoices.coverSizes, { it.coverSize }) { t, v -> t.copy(coverSize = v) }
+        addChoiceRow(playerCard, "Стиль прогресс-бара", ThemeChoices.progressStyles, { it.progressStyle }) { t, v -> t.copy(progressStyle = v) }
+        addChoiceRow(playerCard, "Визуализатор", ThemeChoices.visualizers, { it.visualizer }) { t, v -> t.copy(visualizer = v) }
+        addChoiceRow(playerCard, "Стиль обложки", ThemeChoices.coverStyles, { it.coverStyle }) { t, v -> t.copy(coverStyle = v) }
+        addChoiceRow(playerCard, "Анимация", ThemeChoices.animations, { it.animationStyle }) { t, v -> t.copy(animationStyle = v) }
+        addChoiceRow(playerCard, "Стиль карточек", ThemeChoices.cards, { it.cardStyle }) { t, v -> t.copy(cardStyle = v) }
+        addChoiceRow(playerCard, "Типографика", ThemeChoices.typography, { it.typography }) { t, v -> t.copy(typography = v) }
+        addChoiceRow(playerCard, "Форма кнопок", ThemeChoices.buttonShapes, { it.buttonShape }) { t, v -> t.copy(buttonShape = v) }
+        addChoiceRow(playerCard, "Выравнивание управления", ThemeChoices.aligns, { it.controlsAlign }) { t, v -> t.copy(controlsAlign = v) }
+        addChoiceRow(playerCard, "Плотность", ThemeChoices.densities, { it.density }) { t, v -> t.copy(density = v) }
+        addChoiceRow(playerCard, "Макет библиотеки", ThemeChoices.libraryLayouts, { it.libraryLayout }) { t, v -> t.copy(libraryLayout = v) }
+        addSliderRow(playerCard, "Скругление углов", 140, { ((it.cornerScale - 0.2f) * 100).toInt().coerceIn(0, 140) },
+            { t, v -> t.copy(cornerScale = 0.2f + v / 100f) }, { String.format(java.util.Locale.US, "%.2f×", 0.2f + it / 100f) })
+        divider(playerCard)
+        addToggleRow(playerCard, "Свечение и тени", { it.glow }) { t, v -> t.copy(glow = v) }
+        addToggleRow(playerCard, "Анимации включены", { it.animate }) { t, v -> t.copy(animate = v) }
+        addToggleRow(playerCard, "Динамические цвета из обложки", { it.dynamicCover }) { t, v -> t.copy(dynamicCover = v) }
+
+        // Actions
+        sectionTitle("ДЕЙСТВИЯ")
+        val actionsCard = sectionCard()
+        fun actionButton(text: String, primary: Boolean, click: () -> Unit): Button {
+            val b = Button(this).apply {
+                this.text = text
+                isAllCaps = false
+                textSize = 12f
+                setOnClickListener { click() }
+            }
+            refreshers.add { ThemeUi.styleTextButton(b, theme, primary) }
+            return b
+        }
+        fun actionRow(vararg views: Button) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
+            }
+            for ((i, v) in views.withIndex()) {
+                row.addView(v, LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (i > 0) marginStart = dp(6) })
+            }
+            actionsCard.addView(row)
+        }
+        actionRow(
+            actionButton("Сохранить и применить", true) { saveTheme(finishAfter = false) },
+            actionButton("Дублировать", false) { duplicateCurrent() }
+        )
+        actionRow(
+            actionButton("Сбросить изменения", false) { resetChanges() },
+            actionButton("К стандартной", false) { confirmResetDefault() }
+        )
+        actionRow(
+            actionButton("Экспорт JSON", false) { showExportDialog() },
+            actionButton("Импорт JSON", false) { showImportDialog() }
+        )
+        actionRow(actionButton("Удалить тему", false) { confirmDelete() })
+    }
+
+    private fun addPaletteRow(
+        parent: LinearLayout,
+        swatches: List<Triple<String, String, Int>>,
+        onPick: (String) -> Unit
+    ) {
+        val scrollH = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(4); bottomMargin = dp(4) }
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val swatchViews = ArrayList<Pair<View, Int>>()
+        for ((id, name, color) in swatches) {
+            val sw = View(this).apply {
+                background = ThemeUi.circle(color, ThemeUi.withAlpha(0xFFFFFFFF.toInt(), 120), 1.2f)
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) }
+                contentDescription = name
+                setOnClickListener { onPick(id) }
+            }
+            row.addView(sw)
+            swatchViews.add(sw to color)
+        }
+        scrollH.addView(row)
+        parent.addView(scrollH)
+        refreshers.add {
+            for ((v, color) in swatchViews) {
+                val selected = color == theme.accent || color == theme.background
+                v.background = ThemeUi.circle(
+                    color,
+                    ThemeUi.withAlpha(
+                        if (selected) theme.textPrimary else 0xFFFFFFFF.toInt(),
+                        if (selected) 235 else 120
+                    ),
+                    if (selected) 2.2f else 1.2f
+                )
+            }
         }
     }
 
-    private fun colorByKey(theme: AppTheme, key: String): Int = when (key) {
-        "background" -> theme.background
-        "backgroundEnd" -> theme.backgroundEnd
-        "surface" -> theme.surface
-        "textPrimary" -> theme.textPrimary
-        "textSecondary" -> theme.textSecondary
-        "accent" -> theme.accent
-        "accentSecondary" -> theme.accentSecondary
-        "playing" -> theme.playing
-        "buttonBg" -> theme.buttonBg
-        "buttonIcon" -> theme.buttonIcon
-        "playerBackground" -> theme.playerBackground
-        "playerBackgroundEnd" -> theme.playerBackgroundEnd
-        else -> theme.accent
+    // ───────────────────────── state ─────────────────────────
+
+    private fun updateTheme(newTheme: AppTheme) {
+        theme = newTheme
+        previewView.setTheme(theme)
+        applyChrome(theme)
+        refreshControls()
     }
 
-    private fun withColor(theme: AppTheme, key: String, color: Int): AppTheme = when (key) {
-        "background" -> theme.copy(background = color)
-        "backgroundEnd" -> theme.copy(backgroundEnd = color)
-        "surface" -> theme.copy(surface = color)
-        "textPrimary" -> theme.copy(textPrimary = color)
-        "textSecondary" -> theme.copy(textSecondary = color)
-        "accent" -> theme.copy(accent = color)
-        "accentSecondary" -> theme.copy(accentSecondary = color)
-        "playing" -> theme.copy(playing = color)
-        "buttonBg" -> theme.copy(buttonBg = color)
-        "buttonIcon" -> theme.copy(buttonIcon = color)
-        "playerBackground" -> theme.copy(playerBackground = color)
-        "playerBackgroundEnd" -> theme.copy(playerBackgroundEnd = color)
-        else -> theme
+    private fun refreshControls() {
+        suppress = true
+        previewView.setTheme(theme)
+        previewMeta.text = "${theme.name} · ${ThemeCatalog.CUSTOM_CATEGORY} · ${theme.label()} · ${ThemeChoices.label(ThemeChoices.progressStyles, theme.progressStyle)}"
+        for (r in refreshers) r()
+        suppress = false
     }
 
-    private fun syncHexFields() {
-        if (hexFields.isEmpty()) return
-        syncingHex = true
-        for ((key, field) in hexFields) {
-            field.setText(toHex(colorByKey(state, key)))
-        }
-        syncingHex = false
+    private fun refreshChromeOnly() {
+        previewMeta.text = "${theme.name} · ${ThemeCatalog.CUSTOM_CATEGORY} · ${theme.label()}"
+        applyChrome(theme)
     }
 
-    private fun applyStateTheme() {
-        val theme = state
-        ThemeUi.applyWindow(this, theme)
-        root.background = ThemeUi.screenBackground(theme)
-        scroll.background = ThemeUi.screenBackground(theme)
-        titleView.setTextColor(theme.textPrimary)
-        subtitleView.setTextColor(theme.textSecondary)
-        ThemeUi.styleIconButton(backButton, theme, false)
-        ThemeUi.styleTextButton(saveTopButton, theme, true)
-        ThemeUi.styleTextButton(saveBottomButton, theme, true)
-        ThemeUi.styleInput(nameField, theme)
-        nameField.setTextColor(theme.textPrimary)
-        nameField.setHintTextColor(ThemeUi.withAlpha(theme.textSecondary, 180))
-        nameField.setPadding(dp(14), 0, dp(14), 0)
-        nameField.gravity = Gravity.CENTER_VERTICAL
-        for (label in accentLabels) label.setTextColor(theme.accent)
-        for (label in secondaryLabels) label.setTextColor(theme.textSecondary)
-        ThemeUi.styleChip(advancedToggle, theme, advancedVisible)
-        advancedToggle.text = if (advancedVisible) "ТОЧНЫЕ НАСТРОЙКИ  ▴" else "ТОЧНЫЕ НАСТРОЙКИ  ▾"
-        for (styler in stylers) styler(theme)
-        syncHexFields()
-        updatePreview(theme)
-    }
-
-    private fun updatePreview(theme: AppTheme) {
-        val bg = ThemeUi.playerBackground(theme).apply {
-            cornerRadius = dp(26).toFloat()
-            setStroke(dp(1).coerceAtLeast(1), ThemeUi.withAlpha(theme.accent, 125))
-        }
-        previewCard.background = bg
+    private fun applyChrome(t: AppTheme) {
+        ThemeUi.applyWindow(this, t)
+        backgroundView.setTheme(t)
+        backgroundView.setAnimateAllowed(Motion.enabled(this, t) && !AppearanceSettings.effectsOff(this))
+        headerTitle.setTextColor(t.textPrimary)
+        headerTitle.typeface = ThemeUi.typeface(t, true)
+        headerSubtitle.setTextColor(t.textSecondary)
+        ThemeUi.styleIconButton(backButton, t, false)
+        ThemeUi.styleTextButton(saveButton, t, true)
+        previewCard.background = ThemeUi.glassCard(t, 22f, 50, strong = true)
         previewCard.clipToOutline = true
-        previewCard.elevation = if (theme.glow) dp(6).toFloat() else 0f
-        previewLabel.setTextColor(theme.accent)
-        previewMode.setTextColor(theme.textSecondary)
-        previewMode.text = "${playerStyleName(theme.playerStyle)} · ${coverShapeName(theme.coverShape)}"
-        previewTitle.setTextColor(theme.textPrimary)
-        previewSubtitle.setTextColor(theme.textSecondary)
-        val liveName = if (::nameField.isInitialized) {
-            nameField.text?.toString()?.trim().orEmpty()
-        } else ""
-        previewSubtitle.text = liveName.ifBlank { state.name }
-
-        previewCover.background = ThemeUi.primaryGradient(theme, 20f)
-        previewCover.imageTintList = android.content.res.ColorStateList.valueOf(
-            ThemeCustomization.contrastText(theme.accent)
-        )
-        previewCover.setPadding(dp(16), dp(16), dp(16), dp(16))
-        previewCover.clipToOutline = true
-        ThemeUi.applyCoverShape(previewCover, theme, 20f)
-
-        previewProgressFill.background = ThemeUi.primaryGradient(theme, 100f)
-        previewProgressRest.background = ThemeUi.rounded(
-            ThemeUi.withAlpha(theme.textSecondary, 65), 100f
-        )
-
-        ThemeUi.styleIconButton(previewShuffle, theme, accentFill = false)
-        ThemeUi.styleIconButton(previewPlay, theme, accentFill = true)
-        ThemeUi.styleIconButton(previewNext, theme, accentFill = false)
-
-        // Mirror the chosen controls position inside the mini player.
-        if (previewControlsRow.parent != null) {
-            previewPlayer.removeView(previewControlsRow)
+        previewMeta.setTextColor(t.textSecondary)
+        for (i in 0 until content.childCount) {
+            val v = content.getChildAt(i)
+            when (v.tag) {
+                "sectionTitle" -> (v as? TextView)?.setTextColor(t.accent)
+                "sectionCard" -> {
+                    v.background = ThemeUi.glassCard(t, 20f, 40)
+                    v.clipToOutline = true
+                }
+            }
         }
-        if (theme.controlsPosition == AppTheme.POSITION_TOP) {
-            previewPlayer.addView(previewControlsRow, 0.coerceAtMost(previewPlayer.childCount))
-        } else {
-            previewPlayer.addView(previewControlsRow)
-        }
-        previewControlsRow.gravity = when (theme.controlsAlign) {
-            AppTheme.ALIGN_START -> Gravity.START or Gravity.CENTER_VERTICAL
-            AppTheme.ALIGN_END -> Gravity.END or Gravity.CENTER_VERTICAL
-            else -> Gravity.CENTER
-        }
+        previewMeta.text = "${theme.name} · ${theme.label()} · ${ThemeChoices.label(ThemeChoices.progressStyles, theme.progressStyle)}"
     }
 
-    private fun playerStyleName(style: String): String = when (style) {
-        AppTheme.STYLE_GLASS -> "Стекло"
-        AppTheme.STYLE_SOLID -> "Однотонный"
-        else -> "Градиент"
+    // ───────────────────────── dialogs & actions ─────────────────────────
+
+    private fun showColorPicker(title: String, current: Int, onPicked: (Int) -> Unit) {
+        val t = theme
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), 0)
+        }
+        val input = EditText(this).apply {
+            hint = "#RRGGBB"
+            textSize = 14f
+            setSingleLine()
+            setText(toHex(current))
+            setPadding(dp(10), 0, dp(10), 0)
+            ThemeUi.styleInput(this, t)
+        }
+        box.addView(input, LinearLayout.LayoutParams(MATCH, dp(42)))
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
+        }
+        val palette = listOf(
+            0xFFFFFFFF, 0xFF000000, 0xFFF5F5F5, 0xFF9E9E9E, 0xFF616161, 0xFF212121,
+            0xFFFF4D5E, 0xFFFF7A45, 0xFFFFC247, 0xFF7CFF6B, 0xFF2EE6A6, 0xFF2ECBFF,
+            0xFF4F8CFF, 0xFF9B6CFF, 0xFFFF2ED1, 0xFFE89B5A, 0xFFB8872F, 0xFF8FD3FF
+        ).map { it.toInt() }
+        for (rowIdx in 0 until 3) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (colIdx in 0 until 6) {
+                val c = palette[rowIdx * 6 + colIdx]
+                val sw = View(this).apply {
+                    background = ThemeUi.circle(c, ThemeUi.withAlpha(0xFFFFFFFF.toInt(), 140), 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                        marginEnd = dp(6); bottomMargin = dp(6)
+                    }
+                    setOnClickListener { input.setText(toHex(c)) }
+                }
+                row.addView(sw)
+            }
+            grid.addView(row)
+        }
+        box.addView(grid)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("Применить", null)
+            .setNegativeButton("Отмена", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val raw = input.text.toString().trim()
+                val valid = Regex("^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$").matches(raw)
+                if (!valid) {
+                    Toast.makeText(this, "Введите цвет в формате #RRGGBB", Toast.LENGTH_SHORT).show()
+                } else {
+                    onPicked(parseColorHex(raw, current))
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
-    private fun coverShapeName(shape: String): String = when (shape) {
-        AppTheme.COVER_CIRCLE -> "круглая обложка"
-        AppTheme.COVER_SQUARE -> "квадратная обложка"
-        else -> "скруглённая обложка"
+    private fun isDirty(): Boolean = theme != original
+
+    private fun confirmExit() {
+        if (!isDirty()) {
+            finish()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Сохранить изменения темы?")
+            .setMessage("Изменения ещё не сохранены.")
+            .setPositiveButton("Сохранить") { _, _ -> saveTheme(finishAfter = true) }
+            .setNegativeButton("Выйти без сохранения") { _, _ -> finish() }
+            .setNeutralButton("Отмена", null)
+            .show()
     }
 
-    private fun saveTheme() {
-        if (syncingHex) return
-        val name = nameField.text.toString().trim().ifBlank { "Моя тема" }
-        fun color(key: String): Int = parseColorHex(
-            hexFields[key]?.text?.toString().orEmpty(),
-            colorByKey(state, key)
-        )
-        val saved = state.copy(
-            name = name,
+    private fun saveTheme(finishAfter: Boolean) {
+        val cleanName = theme.name.trim().ifBlank { "Моя тема" }
+        var prepared = theme.copy(
+            name = cleanName,
             category = ThemeCatalog.CUSTOM_CATEGORY,
-            background = color("background"),
-            backgroundEnd = color("backgroundEnd"),
-            surface = color("surface"),
-            textPrimary = color("textPrimary"),
-            textSecondary = color("textSecondary"),
-            accent = color("accent"),
-            accentSecondary = color("accentSecondary"),
-            playing = color("playing"),
-            buttonBg = color("buttonBg"),
-            buttonIcon = color("buttonIcon"),
-            playerBackground = color("playerBackground"),
-            playerBackgroundEnd = color("playerBackgroundEnd"),
+            custom = true,
+            id = theme.id.ifBlank { ThemeManager.nextCustomId(this) }
+        )
+        if (ThemeManager.customThemes(this).any { it.id == prepared.id && !existing }) {
+            prepared = prepared.copy(id = ThemeManager.nextCustomId(this))
+        }
+        val saved = ThemeManager.saveCustom(this, prepared)
+        ThemeManager.setActive(this, saved.id)
+        ThemeManager.clearOverrides(this)
+        theme = saved
+        original = saved
+        existing = true
+        previewView.setTheme(saved)
+        applyChrome(saved)
+        refreshControls()
+        Toast.makeText(this, "Тема «${saved.name}» сохранена и применена", Toast.LENGTH_SHORT).show()
+        if (finishAfter) finish()
+    }
+
+    private fun duplicateCurrent() {
+        val baseName = theme.name.trim().ifBlank { "Моя тема" }
+        val copy = theme.copy(
+            id = ThemeManager.nextCustomId(this),
+            name = "$baseName копия",
+            category = ThemeCatalog.CUSTOM_CATEGORY,
             custom = true
         )
-        val stored = ThemeManager.saveCustom(this, saved)
-        ThemeManager.setActive(this, stored.id)
-        Toast.makeText(this, "Тема «${stored.name}» сохранена и применена", Toast.LENGTH_SHORT).show()
-        finish()
+        val saved = ThemeManager.saveCustom(this, copy)
+        ThemeManager.setActive(this, saved.id)
+        ThemeManager.clearOverrides(this)
+        theme = saved
+        original = saved
+        existing = true
+        refreshControls()
+        applyChrome(saved)
+        Toast.makeText(this, "Создана копия «${saved.name}»", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun resetChanges() {
+        updateTheme(original)
+        Toast.makeText(this, "Изменения сброшены к исходной теме", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmResetDefault() {
+        AlertDialog.Builder(this)
+            .setTitle("Сбросить к стандартной теме?")
+            .setMessage("Палитра и оформление вернутся к базовой теме «${defaultTheme().name}». Название сохранится.")
+            .setPositiveButton("Сбросить") { _, _ ->
+                val base = defaultTheme().copy(
+                    id = theme.id,
+                    name = theme.name,
+                    category = ThemeCatalog.CUSTOM_CATEGORY,
+                    custom = true
+                )
+                updateTheme(base)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun confirmDelete() {
+        val stored = ThemeManager.customThemes(this).any { it.id == original.id }
+        if (!stored) {
+            AlertDialog.Builder(this)
+                .setTitle("Закрыть без сохранения?")
+                .setMessage("Эта тема ещё не сохранена, поэтому удалять нечего.")
+                .setPositiveButton("Закрыть") { _, _ -> finish() }
+                .setNegativeButton("Отмена", null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Удалить тему «${theme.name}»?")
+            .setMessage("Тема будет удалена из сохранённых. Это действие нельзя отменить.")
+            .setPositiveButton("Удалить") { _, _ ->
+                ThemeManager.deleteCustom(this, original.id)
+                if (ThemeManager.overrides(this).isNotEmpty()) ThemeManager.clearOverrides(this)
+                Toast.makeText(this, "Тема удалена", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showExportDialog() {
+        val json = ThemeManager.exportTheme(theme)
+        val box = EditText(this).apply {
+            setText(json)
+            textSize = 11f
+            isFocusable = false
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            ThemeUi.styleInput(this, theme)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Экспорт «${theme.name}»")
+            .setView(box)
+            .setPositiveButton("Копировать") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("MusMusik theme", json))
+                Toast.makeText(this, "JSON темы скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun showImportDialog() {
+        val input = EditText(this).apply {
+            hint = "Вставьте JSON темы"
+            textSize = 12f
+            minLines = 5
+            maxLines = 10
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            ThemeUi.styleInput(this, theme)
+        }
+        val wrap = FrameLayout(this).apply { setPadding(dp(18), dp(8), dp(18), 0) }
+        wrap.addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+        AlertDialog.Builder(this)
+            .setTitle("Импорт темы в редактор")
+            .setView(wrap)
+            .setPositiveButton("Загрузить") { _, _ ->
+                val parsed = ThemeManager.importTheme(input.text.toString())
+                if (parsed == null) {
+                    Toast.makeText(this, "Не удалось разобрать JSON темы", Toast.LENGTH_LONG).show()
+                } else {
+                    val next = parsed.copy(
+                        id = ThemeManager.nextCustomId(this),
+                        name = parsed.name.ifBlank { "Импорт" },
+                        category = ThemeCatalog.CUSTOM_CATEGORY,
+                        custom = true
+                    )
+                    updateTheme(next)
+                    Toast.makeText(this, "Тема загружена в редактор — сохраните её", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 }

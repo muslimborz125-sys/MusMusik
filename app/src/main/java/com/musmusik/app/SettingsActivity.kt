@@ -154,8 +154,14 @@ class SettingsActivity : AppCompatActivity() {
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
         ThemeUi.applyWindow(this, theme)
-        window.decorView.background = ThemeUi.screenBackground(theme)
-        findViewById<View>(R.id.settingsRoot)?.background = ThemeUi.screenBackground(theme)
+        val bg = findViewById<BackgroundView>(R.id.settingsBackground)
+        if (bg != null) {
+            bg.setTheme(theme)
+            bg.setAnimateAllowed(Motion.enabled(this, theme) && !AppearanceSettings.effectsOff(this))
+            bg.setPlaying(PlayerEngine.isPlaying())
+        }
+        window.decorView.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        findViewById<View>(R.id.settingsRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
         for (id in listOf(R.id.btnRescan, R.id.btnFullRebuild, R.id.btnExportReport,
             R.id.btnBack, R.id.btnWriteAllTags)) {
             findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }

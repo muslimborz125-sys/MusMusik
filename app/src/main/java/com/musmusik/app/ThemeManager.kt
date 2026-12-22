@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -12,22 +13,24 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ListView
-import android.widget.SeekBar
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.ListView
+import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
+import org.json.JSONObject
 
 object ThemeManager {
     private const val PREFS = "musmusik"
     private const val KEY_ID = "theme_id"
     private const val KEY_CUSTOM = "custom_themes_json"
+    private const val KEY_OVERRIDES = "theme_overrides_json"
+    private const val KEY_FAVORITES = "theme_favorites"
 
-    private fun prefs(context: Context) =
+    fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun customThemes(context: Context): List<AppTheme> =
@@ -37,13 +40,19 @@ object ThemeManager {
         ThemeCatalog.presets + customThemes(context)
 
     fun themesInCategory(context: Context, category: String): List<AppTheme> =
-        if (category == ThemeCatalog.CUSTOM_CATEGORY) customThemes(context)
-        else ThemeCatalog.inCategory(category)
+        when (category) {
+            ThemeCatalog.CUSTOM_CATEGORY -> customThemes(context)
+            ThemeCatalog.FAVORITES_CATEGORY -> {
+                val fav = favoriteThemes(context)
+                allThemes(context).filter { it.id in fav }
+            }
+            else -> ThemeCatalog.inCategory(category)
+        }
 
     fun activeId(context: Context): String =
         prefs(context).getString(KEY_ID, "").orEmpty()
 
-    fun current(context: Context): AppTheme {
+    fun baseTheme(context: Context): AppTheme {
         val id = activeId(context)
         if (id.isNotBlank()) {
             customThemes(context).firstOrNull { it.id == id }?.let { return it }
@@ -52,10 +61,71 @@ object ThemeManager {
         return ThemeCatalog.presets.first()
     }
 
+    fun current(context: Context): AppTheme = applyOverrides(baseTheme(context), overrides(context))
+
     fun setActive(context: Context, id: String) {
         prefs(context).edit().putString(KEY_ID, id).apply()
     }
 
+    // ---- Independent component overrides ("visual mix & match") ----
+    fun overrides(context: Context): Map<String, String> {
+        val raw = prefs(context).getString(KEY_OVERRIDES, null) ?: return emptyMap()
+        return try {
+            val o = JSONObject(raw)
+            val out = LinkedHashMap<String, String>()
+            val it = o.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                val v = o.optString(k, "")
+                if (v.isNotBlank()) out[k] = v
+            }
+            out
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun setOverride(context: Context, key: String, value: String?) {
+        val map = overrides(context).toMutableMap()
+        if (value.isNullOrBlank()) map.remove(key) else map[key] = value
+        val o = JSONObject()
+        for ((k, v) in map) o.put(k, v)
+        prefs(context).edit().putString(KEY_OVERRIDES, o.toString()).apply()
+    }
+
+    fun clearOverrides(context: Context) {
+        prefs(context).edit().remove(KEY_OVERRIDES).apply()
+    }
+
+    fun applyOverrides(theme: AppTheme, map: Map<String, String>): AppTheme {
+        if (map.isEmpty()) return theme
+        var t = theme
+        map["playerLayout"]?.let { t = t.copy(playerLayout = it) }
+        map["progressStyle"]?.let { t = t.copy(progressStyle = it) }
+        map["visualizer"]?.let { t = t.copy(visualizer = it) }
+        map["coverStyle"]?.let { t = t.copy(coverStyle = it) }
+        map["animationStyle"]?.let { t = t.copy(animationStyle = it) }
+        map["backgroundStyle"]?.let { t = t.copy(backgroundStyle = it) }
+        map["cardStyle"]?.let { t = t.copy(cardStyle = it) }
+        map["libraryLayout"]?.let { t = t.copy(libraryLayout = it) }
+        map["typography"]?.let { t = t.copy(typography = it) }
+        map["decoration"]?.let { t = t.copy(decoration = it) }
+        map["texture"]?.let { t = t.copy(texture = it) }
+        return t
+    }
+
+    // ---- Favourite presets ----
+    fun favoriteThemes(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
+
+    fun toggleFavorite(context: Context, id: String): Boolean {
+        val set = favoriteThemes(context).toMutableSet()
+        val nowFav = if (id in set) { set.remove(id); false } else { set.add(id); true }
+        prefs(context).edit().putStringSet(KEY_FAVORITES, set).apply()
+        return nowFav
+    }
+
+    // ---- Custom themes ----
     fun nextCustomId(context: Context): String {
         val existing = customThemes(context).map { it.id }.toSet()
         var n = existing.size + 1
@@ -80,15 +150,76 @@ object ThemeManager {
         prefs(context).edit().putString(KEY_CUSTOM, ThemeJson.listToJson(list)).apply()
         if (activeId(context) == id) setActive(context, ThemeCatalog.presets.first().id)
     }
+
+    fun exportTheme(theme: AppTheme): String = theme.toJson().toString(2)
+
+    fun importTheme(raw: String): AppTheme? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("{")) return null
+        return try {
+            ThemeJson.fromJson(JSONObject(trimmed))?.copy(custom = true, category = ThemeCatalog.CUSTOM_CATEGORY)
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+/** Global appearance / performance preferences. */
+object AppearanceSettings {
+    private fun prefs(context: Context) = ThemeManager.prefs(context)
+
+    fun performanceMode(context: Context): Boolean =
+        prefs(context).getBoolean("performance_mode", false)
+
+    fun setPerformanceMode(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("performance_mode", on).apply()
+    }
+
+    fun reduceMotion(context: Context): Boolean =
+        prefs(context).getBoolean("reduce_motion", false)
+
+    fun setReduceMotion(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("reduce_motion", on).apply()
+    }
+
+    fun dynamicCover(context: Context): Boolean =
+        prefs(context).getBoolean("dynamic_cover_colors", false)
+
+    fun setDynamicCover(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("dynamic_cover_colors", on).apply()
+    }
+
+    fun visualizerEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("visualizer_enabled", true)
+
+    fun setVisualizerEnabled(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("visualizer_enabled", on).apply()
+    }
+
+    fun systemAnimationsDisabled(context: Context): Boolean = try {
+        val scale = android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+        scale == 0f
+    } catch (_: Exception) {
+        false
+    }
+
+    fun animationsOff(context: Context, theme: AppTheme): Boolean =
+        reduceMotion(context) || systemAnimationsDisabled(context) ||
+            theme.animationStyle == AppTheme.ANIM_OFF || !theme.animate
+
+    fun effectsOff(context: Context): Boolean = performanceMode(context)
 }
 
 /**
  * Premium visual toolkit shared by every screen.
  *
- * The look is built from layered gradients, glass surfaces, soft accent
- * borders and rounded geometry derived from the active [AppTheme], so every
- * one of the 50 presets (and any custom theme) instantly gets a polished,
- * modern appearance.
+ * The look is built from layered procedural art, glass surfaces, accent
+ * borders and geometry derived from the active [AppTheme], so every one of
+ * the 50 presets (and any custom theme) instantly gets a distinct, polished
+ * appearance.
  */
 object ThemeUi {
 
@@ -129,16 +260,42 @@ object ThemeUi {
         setColors(colors)
     }
 
-    /** Deep ambient gradient with a faint accent glow in the upper corner. */
+    fun cornerRadius(theme: AppTheme, baseDp: Float): Float {
+        val shapeScale = when (theme.cardStyle) {
+            AppTheme.CARD_SHARP -> 0.18f
+            AppTheme.CARD_OUTLINE -> 0.55f
+            AppTheme.CARD_MAGAZINE -> 0.25f
+            AppTheme.CARD_TICKET -> 0.7f
+            AppTheme.CARD_PILL -> 3.5f
+            AppTheme.CARD_FLAT -> 0.75f
+            AppTheme.CARD_SOLID -> 0.85f
+            else -> 1f
+        }
+        return baseDp * theme.cornerScale * shapeScale
+    }
+
+    fun typeface(theme: AppTheme, bold: Boolean = false): Typeface {
+        val base = when (theme.typography) {
+            AppTheme.FONT_SERIF -> Typeface.SERIF
+            AppTheme.FONT_MONO -> Typeface.MONOSPACE
+            AppTheme.FONT_CONDENSED -> Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+            AppTheme.FONT_DISPLAY -> Typeface.create("serif", Typeface.BOLD)
+            AppTheme.FONT_ROUNDED -> Typeface.create("sans-serif", Typeface.NORMAL)
+            else -> Typeface.SANS_SERIF
+        }
+        return Typeface.create(base, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    fun applyTypeface(view: TextView, theme: AppTheme, bold: Boolean = false) {
+        view.typeface = typeface(theme, bold)
+    }
+
+    fun screenBackground(context: Context?, theme: AppTheme): Drawable =
+        ArtBackgroundDrawable(context, theme)
+
+    /** Legacy overload used across screens; still renders full art direction. */
     fun screenBackground(theme: AppTheme): Drawable =
-        threeColor(
-            intArrayOf(
-                blend(theme.background, theme.accent, 0.16f),
-                theme.background,
-                theme.backgroundEnd
-            ),
-            GradientDrawable.Orientation.TL_BR
-        )
+        ArtBackgroundDrawable(null, theme)
 
     fun playerBackground(theme: AppTheme): GradientDrawable {
         return when (theme.playerStyle) {
@@ -165,25 +322,68 @@ object ThemeUi {
         }
     }
 
-    /** Frosted glass card with a luminous top edge and hairline accent border. */
+    /** Card surface respecting the theme's card language. */
     fun glassCard(
         theme: AppTheme,
         radiusDp: Float = 22f,
         borderAlpha: Int = 52,
         strong: Boolean = false
-    ): GradientDrawable = threeColor(
-        intArrayOf(
-            blend(theme.surface, 0xFFFFFFFF.toInt(), if (strong) 0.14f else 0.085f),
-            theme.surface,
-            blend(theme.surface, theme.background, 0.32f)
-        ),
-        GradientDrawable.Orientation.TL_BR
-    ).apply {
-        cornerRadius = radiusDp * globalDensity()
-        setStroke(
-            (1f * globalDensity()).toInt().coerceAtLeast(1),
-            withAlpha(theme.accent, borderAlpha)
-        )
+    ): GradientDrawable {
+        val radius = cornerRadius(theme, radiusDp) * globalDensity()
+        val surface = when (theme.cardStyle) {
+            AppTheme.CARD_FLAT, AppTheme.CARD_SOLID -> theme.surface
+            AppTheme.CARD_OUTLINE -> withAlpha(theme.surface, 110)
+            AppTheme.CARD_SHARP -> withAlpha(theme.surface, 235)
+            else -> theme.surface
+        }
+        val drawable = when (theme.cardStyle) {
+            AppTheme.CARD_FLAT, AppTheme.CARD_SOLID -> GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(surface)
+            }
+            AppTheme.CARD_OUTLINE -> GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(withAlpha(theme.surface, 70))
+            }
+            AppTheme.CARD_MAGAZINE -> GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(blend(theme.surface, theme.background, 0.25f))
+            }
+            AppTheme.CARD_ELEVATED -> threeColor(
+                intArrayOf(
+                    blend(theme.surface, 0xFFFFFFFF.toInt(), if (strong) 0.18f else 0.12f),
+                    theme.surface,
+                    blend(theme.surface, theme.background, 0.22f)
+                ),
+                GradientDrawable.Orientation.TL_BR
+            )
+            else -> threeColor(
+                intArrayOf(
+                    blend(theme.surface, 0xFFFFFFFF.toInt(), if (strong) 0.14f else 0.085f),
+                    theme.surface,
+                    blend(theme.surface, theme.background, 0.32f)
+                ),
+                GradientDrawable.Orientation.TL_BR
+            )
+        }
+        drawable.cornerRadius = radius
+        val strokeWidth = when (theme.cardStyle) {
+            AppTheme.CARD_OUTLINE -> 1.6f
+            AppTheme.CARD_MAGAZINE -> 0f
+            AppTheme.CARD_FLAT -> 0.6f
+            else -> 1f
+        }
+        if (strokeWidth > 0f) {
+            drawable.setStroke(
+                (strokeWidth * globalDensity()).toInt().coerceAtLeast(1),
+                withAlpha(theme.accent, when (theme.cardStyle) {
+                    AppTheme.CARD_OUTLINE -> (borderAlpha + 70).coerceAtMost(220)
+                    AppTheme.CARD_FLAT -> 22
+                    else -> borderAlpha
+                })
+            )
+        }
+        return drawable
     }
 
     /** Elevated hero surface for headers, previews and the player card. */
@@ -196,7 +396,7 @@ object ThemeUi {
             ),
             GradientDrawable.Orientation.TL_BR
         ).apply {
-            cornerRadius = radiusDp * globalDensity()
+            cornerRadius = cornerRadius(theme, radiusDp) * globalDensity()
             setStroke(
                 (1.2f * globalDensity()).toInt().coerceAtLeast(1),
                 withAlpha(theme.accent, 105)
@@ -213,7 +413,7 @@ object ThemeUi {
             ),
             GradientDrawable.Orientation.TL_BR
         ).apply {
-            cornerRadius = radiusDp * globalDensity()
+            cornerRadius = cornerRadius(theme, radiusDp) * globalDensity()
             setStroke(
                 (1f * globalDensity()).toInt().coerceAtLeast(1),
                 withAlpha(0xFFFFFFFF.toInt(), 48)
@@ -258,7 +458,7 @@ object ThemeUi {
             ),
             GradientDrawable.Orientation.LEFT_RIGHT
         ).apply {
-            cornerRadius = dpF(context, 20f)
+            cornerRadius = cornerRadius(theme, 20f) * globalDensity()
             setStroke(
                 dpF(context, if (theme.glow) 1.6f else 1f).toInt().coerceAtLeast(1),
                 withAlpha(theme.playing, if (theme.glow) 220 else 150)
@@ -281,7 +481,7 @@ object ThemeUi {
             ),
             GradientDrawable.Orientation.TL_BR
         ).apply {
-            cornerRadius = 16f * density
+            cornerRadius = cornerRadius(theme, 16f) * density
             setStroke(
                 (1.2f * density).toInt().coerceAtLeast(1),
                 withAlpha(0xFFFFFFFF.toInt(), 76)
@@ -307,11 +507,11 @@ object ThemeUi {
             AppTheme.SHAPE_CIRCLE -> base.shape = GradientDrawable.OVAL
             AppTheme.SHAPE_SQUARE -> {
                 base.shape = GradientDrawable.RECTANGLE
-                base.cornerRadius = dpF(context, 5f)
+                base.cornerRadius = dpF(context, 5f) * theme.cornerScale
             }
             else -> {
                 base.shape = GradientDrawable.RECTANGLE
-                base.cornerRadius = dpF(context, 17f)
+                base.cornerRadius = dpF(context, 17f) * theme.cornerScale
             }
         }
         if (accentFill) {
@@ -341,9 +541,15 @@ object ThemeUi {
         button.setTextColor(
             if (primary) ThemeCustomization.contrastText(theme.accent) else theme.textPrimary
         )
-        button.setTypeface(button.typeface, android.graphics.Typeface.BOLD)
-        button.letterSpacing = 0.02f
-        button.elevation = if (theme.glow) dpF(button.context, if (primary) 4f else 1f) else 0f
+        button.typeface = typeface(theme, true)
+        button.letterSpacing = when (theme.typography) {
+            AppTheme.FONT_MONO -> 0.08f
+            AppTheme.FONT_DISPLAY -> 0.04f
+            else -> 0.02f
+        }
+        button.elevation = if (theme.glow && theme.cardStyle != AppTheme.CARD_FLAT) {
+            dpF(button.context, if (primary) 4f else 1f)
+        } else 0f
     }
 
     fun styleIconButton(
@@ -367,7 +573,7 @@ object ThemeUi {
         view.setTextColor(
             if (selected) ThemeCustomization.contrastText(theme.accent) else theme.textSecondary
         )
-        view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)
+        view.typeface = typeface(theme, true)
         view.elevation = if (selected && theme.glow) dpF(view.context, 3f) else 0f
     }
 
@@ -376,18 +582,19 @@ object ThemeUi {
         view.setTextColor(
             if (selected) ThemeCustomization.contrastText(theme.accent) else theme.textSecondary
         )
-        view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)
+        view.typeface = typeface(theme, true)
         view.elevation = if (selected && theme.glow) dpF(view.context, 3f) else 0f
     }
 
     fun styleScreen(root: View, theme: AppTheme) {
-        root.background = screenBackground(theme)
+        root.background = screenBackground(root.context, theme)
     }
 
     fun styleInput(edit: EditText, theme: AppTheme) {
         edit.background = glassCard(theme, 16f, 55, strong = true)
         edit.setTextColor(theme.textPrimary)
         edit.setHintTextColor(withAlpha(theme.textSecondary, 180))
+        edit.typeface = typeface(theme, false)
         edit.setPadding(
             dp(edit.context, 16), dp(edit.context, 12),
             dp(edit.context, 16), dp(edit.context, 12)
@@ -414,7 +621,9 @@ object ThemeUi {
         view.background = if (hero) heroBackground(theme, radiusDp)
         else glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
         view.clipToOutline = true
-        view.elevation = if (elevated && theme.glow) dpF(view.context, if (hero) 6f else 2.5f) else 0f
+        view.elevation = if (elevated && theme.glow && theme.cardStyle != AppTheme.CARD_FLAT) {
+            dpF(view.context, if (hero) 6f else 2.5f)
+        } else 0f
     }
 
     fun styleCardBackground(
@@ -440,7 +649,7 @@ object ThemeUi {
         list.scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
     }
 
-    /** Gradient progress track and luminous thumb for the player. */
+    /** Gradient progress track and luminous thumb for the player (legacy SeekBar). */
     fun styleSeekBar(seekBar: SeekBar, theme: AppTheme) {
         val ctx = seekBar.context
         val trackH = dp(ctx, 6).coerceAtLeast(4)
@@ -484,7 +693,9 @@ object ThemeUi {
         try {
             activity.window.statusBarColor = blend(theme.background, theme.accent, 0.10f)
             activity.window.navigationBarColor = theme.backgroundEnd
-            activity.window.decorView.background = screenBackground(theme)
+            // Screens draw their background with a live BackgroundView; keep the
+            // decor layer transparent so art is never rendered twice.
+            activity.window.decorView.setBackgroundColor(Color.TRANSPARENT)
         } catch (_: Exception) {
         }
     }
@@ -501,7 +712,7 @@ object ThemeUi {
                     AppTheme.COVER_CIRCLE -> outline.setOval(0, 0, w, h)
                     AppTheme.COVER_SQUARE -> outline.setRect(0, 0, w, h)
                     else -> {
-                        val r = dpF(v.context, cornerDp)
+                        val r = dpF(v.context, cornerDp * theme.cornerScale)
                         outline.setRoundRect(0, 0, w, h, r)
                     }
                 }
@@ -509,4 +720,8 @@ object ThemeUi {
         }
         view.invalidateOutline()
     }
+
+    /** Themed placeholder artwork for rows/cards without embedded covers. */
+    fun placeholderDrawable(theme: AppTheme, seedText: String): Drawable =
+        PlaceholderArtDrawable(theme, seedText)
 }

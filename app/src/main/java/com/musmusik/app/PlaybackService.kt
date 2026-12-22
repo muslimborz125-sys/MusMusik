@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -40,6 +42,9 @@ class PlaybackService : Service() {
     }
 
     private var mediaSession: MediaSession? = null
+    private var cachedPlaceholder: Bitmap? = null
+    private var cachedPlaceholderSeed = ""
+    private var cachedPlaceholderTheme = ""
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -147,16 +152,39 @@ class PlaybackService : Service() {
                 .setState(state, position, if (playing) 1f else 0f)
                 .build()
         )
+        val theme = ThemeManager.current(this)
+        val title = PlayerEngine.title.ifEmpty { "MusMusik" }
+        val artwork = PlayerEngine.cover ?: placeholderArtwork(theme, title)
         session.setMetadata(
             MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, PlayerEngine.title.ifEmpty { "MusMusik" })
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, PlayerEngine.artist ?: "")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, duration.toLong())
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, PlayerEngine.cover)
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
                 .build()
         )
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    private fun placeholderArtwork(theme: AppTheme, title: String): Bitmap? {
+        val cached = cachedPlaceholder
+        if (cached != null && !cached.isRecycled &&
+            cachedPlaceholderSeed == title && cachedPlaceholderTheme == theme.id) return cached
+        return try {
+            val size = (96 * resources.displayMetrics.density).toInt().coerceIn(96, 256)
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val drawable = PlaceholderArtDrawable(theme, title)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            cachedPlaceholder = bmp
+            cachedPlaceholderSeed = title
+            cachedPlaceholderTheme = theme.id
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun buildNotification(): Notification {
@@ -165,15 +193,19 @@ class PlaybackService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val theme = ThemeManager.current(this)
+        val title = PlayerEngine.title.ifEmpty { "MusMusik" }
 
         var builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentIntent(openApp)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(PlayerEngine.title.ifEmpty { "MusMusik" })
+            .setContentTitle(title)
             .setContentText(PlayerEngine.artist ?: "")
+            .setColor(theme.accent)
+            .setColorized(false)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-        PlayerEngine.cover?.let { builder = builder.setLargeIcon(it) }
+        (PlayerEngine.cover ?: placeholderArtwork(theme, title))?.let { builder = builder.setLargeIcon(it) }
 
         val piPlay = PendingIntent.getService(
             this, 1,

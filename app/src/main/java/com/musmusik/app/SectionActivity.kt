@@ -306,7 +306,14 @@ class SectionActivity : AppCompatActivity() {
 
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
-        findViewById<View>(R.id.sectionRoot)?.background = ThemeUi.screenBackground(theme)
+        val bg = findViewById<BackgroundView>(R.id.sectionBackground)
+        if (bg != null) {
+            bg.setTheme(theme)
+            bg.setAnimateAllowed(Motion.enabled(this, theme) && !AppearanceSettings.effectsOff(this))
+            bg.setPlaying(PlayerEngine.isPlaying())
+            applyDynamicBackground(theme)
+        }
+        findViewById<View>(R.id.sectionRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
         findViewById<View>(R.id.sectionHero)?.let {
             ThemeUi.styleCard(it, theme, 26f, strong = true, hero = true, elevated = true)
         }
@@ -344,6 +351,21 @@ class SectionActivity : AppCompatActivity() {
         trackList.invalidateViews()
     }
 
+    private fun applyDynamicBackground(theme: AppTheme) {
+        val bg = findViewById<BackgroundView>(R.id.sectionBackground) ?: return
+        val useDynamic = theme.dynamicCover || AppearanceSettings.dynamicCover(this)
+        val extracted = if (useDynamic && PlayerEngine.isPrepared) CoverPalette.extract(PlayerEngine.cover) else null
+        if (extracted != null) {
+            bg.setDynamicColors(
+                ThemeUi.blend(theme.accent, extracted, 0.65f),
+                ThemeUi.blend(theme.background, extracted, 0.10f),
+                ThemeUi.blend(theme.backgroundEnd, extracted, 0.14f)
+            )
+        } else {
+            bg.setDynamicColors(null, null, null)
+        }
+    }
+
     private fun withAlphaSafe(color: Int, alpha: Int): Int =
         ThemeUi.withAlpha(color, alpha)
 
@@ -353,6 +375,13 @@ class SectionActivity : AppCompatActivity() {
         super.onPause()
         PlayerEngine.removeListener(engineListener)
         MetadataScanner.removeListener(metadataListener)
+        if (::trackList.isInitialized) {
+            for (i in 0 until trackList.childCount) {
+                val bar = trackList.getChildAt(i)?.findViewById<View>(R.id.playingBar)
+                (bar?.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
+                bar?.alpha = 1f
+            }
+        }
     }
 
     private fun markPlayed(uri: String) {
@@ -409,15 +438,21 @@ class SectionActivity : AppCompatActivity() {
             val art = PlayerEngine.cover
             if (art != null) {
                 nowPlayingCover.setImageBitmap(art)
+                nowPlayingCover.imageTintList = null
             } else {
-                nowPlayingCover.setImageResource(R.drawable.ic_music_note)
+                val t = ThemeManager.current(this)
+                nowPlayingCover.setImageDrawable(PlaceholderArtDrawable(t, PlayerEngine.title))
+                nowPlayingCover.imageTintList = null
             }
+            applyDynamicBackground(ThemeManager.current(this))
+            findViewById<BackgroundView>(R.id.sectionBackground)?.setPlaying(PlayerEngine.isPlaying())
             barPlay.setImageResource(
                 if (PlayerEngine.isPlaying()) R.drawable.ic_pause else R.drawable.ic_play
             )
             nowPlayingBar.visibility = View.VISIBLE
         } else {
             nowPlayingBar.visibility = View.GONE
+            findViewById<BackgroundView>(R.id.sectionBackground)?.setPlaying(false)
         }
     }
 
@@ -829,14 +864,24 @@ class SectionActivity : AppCompatActivity() {
             }
         }
         if (list.isEmpty()) {
-            for (a in arts) a.setImageResource(R.drawable.ic_music_note)
+            val t = ThemeManager.current(this)
+            for (a in arts) {
+                a.setImageDrawable(PlaceholderArtDrawable(t, findViewById<TextView>(R.id.sectionTitle)?.text?.toString() ?: "MusMusik"))
+                a.imageTintList = null
+            }
             return
         }
         for (i in arts.indices) {
             val albumId = list[i % list.size]
             val bmp = loadCover(albumId, ids[albumId])
-            if (bmp != null) arts[i].setImageBitmap(bmp)
-            else arts[i].setImageResource(R.drawable.ic_music_note)
+            if (bmp != null) {
+                arts[i].setImageBitmap(bmp)
+                arts[i].imageTintList = null
+            } else {
+                val t = ThemeManager.current(this)
+                arts[i].setImageDrawable(PlaceholderArtDrawable(t, albumId.toString()))
+                arts[i].imageTintList = null
+            }
         }
     }
 
@@ -912,7 +957,7 @@ class SectionActivity : AppCompatActivity() {
                     if (playing) {
                         bar.visibility = View.VISIBLE
                         bar.background = ThemeUi.rounded(theme.playing, 100f)
-                        pulseIndicator(bar, theme.animate)
+                        pulseIndicator(bar, Motion.enabled(this@SectionActivity, theme))
                     } else {
                         bar.visibility = View.GONE
                         (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
@@ -939,14 +984,12 @@ class SectionActivity : AppCompatActivity() {
                         art.setImageBitmap(cover)
                         art.imageTintList = null
                     } else {
-                        art.setImageResource(R.drawable.ic_music_note)
-                        art.imageTintList = ColorStateList.valueOf(
-                            if (e.available) theme.accent else theme.textSecondary
-                        )
+                        art.setImageDrawable(PlaceholderArtDrawable(theme, e.album.ifBlank { e.title }))
+                        art.imageTintList = null
                     }
                 } else {
-                    art.setImageResource(R.drawable.ic_music_note)
-                    art.imageTintList = ColorStateList.valueOf(theme.textSecondary)
+                    art.setImageDrawable(PlaceholderArtDrawable(theme, e.title))
+                    art.imageTintList = null
                 }
                 ThemeUi.applyCoverShape(art, theme, 12f)
                 val check = v.findViewById<ImageView>(R.id.selCheck)

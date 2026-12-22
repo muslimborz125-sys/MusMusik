@@ -1,0 +1,1092 @@
+package com.musmusik.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.SweepGradient
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Small motion toolkit that respects the user's reduced-motion setting,
+ * Android's global animator scale and the active theme's animation character.
+ */
+object Motion {
+    fun enabled(context: Context, theme: AppTheme): Boolean =
+        !AppearanceSettings.animationsOff(context, theme) && !AppearanceSettings.effectsOff(context)
+
+    fun duration(context: Context, theme: AppTheme, baseMs: Long): Long {
+        if (!enabled(context, theme)) return 0L
+        val scale = when (theme.animationStyle) {
+            AppTheme.ANIM_MINIMAL -> 0.65f
+            AppTheme.ANIM_DYNAMIC -> 1.1f
+            AppTheme.ANIM_CINEMATIC -> 1.35f
+            AppTheme.ANIM_ENERGETIC -> 0.8f
+            else -> 1f
+        }
+        return (baseMs * scale).toLong().coerceAtLeast(1L)
+    }
+
+    fun animateIn(view: View, theme: AppTheme, delay: Long = 0L, distanceDp: Float = 16f) {
+        val ctx = view.context
+        if (!enabled(ctx, theme)) {
+            view.alpha = 1f
+            view.translationY = 0f
+            return
+        }
+        val d = ctx.resources.displayMetrics.density
+        view.alpha = 0f
+        view.translationY = distanceDp * d
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(delay)
+            .setDuration(duration(ctx, theme, 420L))
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    fun fade(view: View, theme: AppTheme, show: Boolean) {
+        val ctx = view.context
+        if (!enabled(ctx, theme)) {
+            view.alpha = if (show) 1f else 0f
+            return
+        }
+        view.animate()
+            .alpha(if (show) 1f else 0f)
+            .setDuration(duration(ctx, theme, 220L))
+            .start()
+    }
+
+    fun press(view: View, theme: AppTheme) {
+        val ctx = view.context
+        if (!enabled(ctx, theme)) return
+        view.animate().cancel()
+        view.animate()
+            .scaleX(0.92f)
+            .scaleY(0.92f)
+            .setDuration(duration(ctx, theme, 90L))
+            .withEndAction {
+                view.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(duration(ctx, theme, 160L))
+                    .start()
+            }
+            .start()
+    }
+}
+
+/** Extracts a usable accent colour from album artwork for dynamic cover themes. */
+object CoverPalette {
+    fun extract(bitmap: Bitmap?): Int? {
+        if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) return null
+        return try {
+            val small = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
+            val pixels = IntArray(16 * 16)
+            small.getPixels(pixels, 0, 16, 0, 0, 16, 16)
+            if (small !== bitmap) small.recycle()
+            var bestScore = -1.0
+            var best = 0
+            var rSum = 0.0; var gSum = 0.0; var bSum = 0.0; var weight = 0.0
+            for (p in pixels) {
+                val r = Color.red(p); val g = Color.green(p); val b = Color.blue(p)
+                val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
+                val sat = if (mx == 0) 0.0 else (mx - mn) / mx.toDouble()
+                val lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+                // Prefer vivid mid-tones, avoid near-black/white.
+                val score = sat * (0.35 + lum) * (1.0 - kotlin.math.abs(lum - 0.55))
+                if (score > 0.04) {
+                    rSum += r * score; gSum += g * score; bSum += b * score; weight += score
+                }
+                if (score > bestScore) { bestScore = score; best = p }
+            }
+            if (weight > 0.01) {
+                val r = (rSum / weight).toInt().coerceIn(0, 255)
+                val g = (gSum / weight).toInt().coerceIn(0, 255)
+                val b = (bSum / weight).toInt().coerceIn(0, 255)
+                Color.rgb(r, g, b)
+            } else if (bestScore > 0.0) {
+                best
+            } else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}
+
+/**
+ * Interactive progress bar with ten real visual styles, animated thumb and
+ * true touch seeking. Wave/spectrum styles use real waveform/FFT data when a
+ * visualizer is attached; otherwise they stay calm instead of simulating audio.
+ */
+class WaveSeekBar(context: Context) : View(context) {
+
+    interface OnSeekListener {
+        fun onSeek(progress: Int, fromUser: Boolean)
+        fun onStartTracking() {}
+        fun onStopTracking() {}
+    }
+
+    private var theme: AppTheme = defaultTheme()
+    private var style: String = AppTheme.PROGRESS_GRADIENT
+    private var progressValue: Int = 0
+    private var maxValue: Int = 1
+    private var playing = false
+    private var animateAllowed = true
+    private var attached = false
+    private var windowVisible = true
+    private var dragging = false
+    private var timeMs = 0L
+    private var listener: OnSeekListener? = null
+    private var lastTickerTime = 0L
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!attached) return
+            val now = System.currentTimeMillis()
+            if (now - lastTickerTime >= 33) {
+                timeMs = now
+                lastTickerTime = now
+                invalidate()
+            }
+            handler.postDelayed(this, 33)
+        }
+    }
+
+    val isDragging: Boolean get() = dragging
+
+    init {
+        isClickable = true
+        isFocusable = true
+        contentDescription = "Прогресс воспроизведения"
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
+    fun setOnSeekListener(l: OnSeekListener?) { listener = l }
+
+    fun setTheme(t: AppTheme) {
+        theme = t
+        style = t.progressStyle
+        updateTicker()
+        invalidate()
+    }
+
+    fun setStyle(s: String) {
+        style = s
+        updateTicker()
+        invalidate()
+    }
+
+    fun setPlaying(p: Boolean) {
+        if (playing == p) return
+        playing = p
+        updateTicker()
+        invalidate()
+    }
+
+    fun setAnimateAllowed(allowed: Boolean) {
+        animateAllowed = allowed
+        updateTicker()
+        invalidate()
+    }
+
+    fun setMaxDuration(maxMs: Int) {
+        val m = maxMs.coerceAtLeast(1)
+        if (maxValue != m) {
+            maxValue = m
+            invalidate()
+        }
+    }
+
+    fun setProgressMs(ms: Int) {
+        if (dragging) return
+        val clamped = ms.coerceIn(0, maxValue)
+        if (progressValue != clamped) {
+            progressValue = clamped
+            invalidate()
+        }
+    }
+
+    fun progress(): Int = progressValue
+
+    private fun updateTicker() {
+        val need = attached && windowVisible && visibility == View.VISIBLE && animateAllowed &&
+            (playing || dragging || style == AppTheme.PROGRESS_MOVING)
+        handler.removeCallbacks(ticker)
+        if (need) {
+            timeMs = System.currentTimeMillis()
+            handler.post(ticker)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        attached = true
+        updateTicker()
+    }
+
+    override fun onDetachedFromWindow() {
+        attached = false
+        handler.removeCallbacks(ticker)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        windowVisible = visibility == View.VISIBLE
+        updateTicker()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateTicker()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragging = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+                listener?.onStartTracking()
+                updateFromTouch(event.x)
+                updateTicker()
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragging) {
+                    updateFromTouch(event.x)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (dragging) {
+                    updateFromTouch(event.x)
+                    dragging = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    listener?.onStopTracking()
+                    updateTicker()
+                    performClick()
+                    invalidate()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    dragging = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    listener?.onStopTracking()
+                    updateTicker()
+                    invalidate()
+                    return true
+                }
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun updateFromTouch(x: Float) {
+        val pad = dp(10f)
+        val usable = (width - pad * 2f).coerceAtLeast(1f)
+        val ratio = ((x - pad) / usable).coerceIn(0f, 1f)
+        val newProgress = (ratio * maxValue).toInt().coerceIn(0, maxValue)
+        if (newProgress != progressValue) {
+            progressValue = newProgress
+            listener?.onSeek(newProgress, true)
+            invalidate()
+        }
+    }
+
+    private fun dp(v: Float): Float = v * resources.displayMetrics.density
+
+    private fun alpha(c: Int, a: Int): Int =
+        Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
+
+    private fun ratio(): Float =
+        (progressValue.toFloat() / maxValue.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val t = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+        val r = ratio()
+        when (style) {
+            AppTheme.PROGRESS_RING -> drawRing(canvas, w, h, r, t)
+            AppTheme.PROGRESS_WAVE -> drawWave(canvas, w, h, r, t)
+            AppTheme.PROGRESS_SPECTRUM -> drawSpectrum(canvas, w, h, r, t)
+            AppTheme.PROGRESS_BLOCKS -> drawBlocks(canvas, w, h, r, t)
+            AppTheme.PROGRESS_THIN -> drawLineTrack(canvas, w, h, r, t, 2.5f, false, false)
+            AppTheme.PROGRESS_THICK -> drawLineTrack(canvas, w, h, r, t, 13f, false, false)
+            AppTheme.PROGRESS_GLOW -> drawLineTrack(canvas, w, h, r, t, 7f, true, false)
+            AppTheme.PROGRESS_NEON -> drawLineTrack(canvas, w, h, r, t, 6f, true, true)
+            AppTheme.PROGRESS_MOVING -> drawLineTrack(canvas, w, h, r, t, 8f, true, false)
+            else -> drawLineTrack(canvas, w, h, r, t, 6f, false, false)
+        }
+    }
+
+    private fun drawLineTrack(canvas: Canvas, w: Float, h: Float, r: Float, t: Float, trackDp: Float, glow: Boolean, neon: Boolean) {
+        val pad = dp(10f)
+        val cy = h / 2f
+        val left = pad
+        val right = w - pad
+        val usable = right - left
+        val trackH = dp(trackDp)
+        val trackRect = RectF(left, cy - trackH / 2f, right, cy + trackH / 2f)
+        val fillRight = left + usable * r
+
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        trackPaint.color = alpha(theme.textSecondary, if (neon) 48 else 70)
+        canvas.drawRoundRect(trackRect, trackH / 2f, trackH / 2f, trackPaint)
+
+        if (r > 0f) {
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            fillPaint.shader = LinearGradient(
+                left, 0f, right, 0f,
+                intArrayOf(theme.accent, ThemeUi.blend(theme.accent, theme.accentSecondary, 0.55f), theme.accentSecondary),
+                null, Shader.TileMode.CLAMP
+            )
+            if (glow || neon) {
+                val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                glowPaint.color = alpha(if (neon) theme.playing else theme.accent, if (neon) 150 else 95)
+                glowPaint.maskFilter = android.graphics.BlurMaskFilter(dp(if (neon) 10f else 7f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                canvas.drawRoundRect(RectF(left, cy - trackH / 2f - dp(1f), fillRight, cy + trackH / 2f + dp(1f)), trackH / 2f, trackH / 2f, glowPaint)
+            }
+            val fillRect = RectF(left, cy - trackH / 2f, fillRight.coerceAtLeast(left + trackH), cy + trackH / 2f)
+            canvas.drawRoundRect(fillRect, trackH / 2f, trackH / 2f, fillPaint)
+
+            if (style == AppTheme.PROGRESS_NEON) {
+                val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = alpha(0xFFFFFFFF.toInt(), 200)
+                    strokeWidth = dp(1.6f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                canvas.drawLine(left + trackH / 2f, cy, fillRight.coerceAtLeast(left + trackH), cy, core)
+            }
+            if (style == AppTheme.PROGRESS_MOVING && animateAllowed) {
+                // Moving light streak inside the filled area.
+                val streakW = dp(46f)
+                val span = (fillRight - left).coerceAtLeast(1f)
+                val phase = ((t * 0.55f) % 1f)
+                val sx = left - streakW + (span + streakW * 2f) * phase
+                val x0 = sx.coerceIn(left, fillRight)
+                val x1 = (sx + streakW).coerceIn(left, fillRight)
+                if (x1 > x0) {
+                    val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+                    sheen.shader = LinearGradient(x0, 0f, x1, 0f,
+                        intArrayOf(Color.TRANSPARENT, alpha(0xFFFFFFFF.toInt(), 170), Color.TRANSPARENT),
+                        null, Shader.TileMode.CLAMP)
+                    canvas.drawRoundRect(RectF(x0, cy - trackH / 2f, x1, cy + trackH / 2f), trackH / 2f, trackH / 2f, sheen)
+                }
+            }
+        }
+        drawThumb(canvas, fillRight, cy, r, t, if (style == AppTheme.PROGRESS_THIN) 0.72f else 1f)
+    }
+
+    private fun drawThumb(canvas: Canvas, x: Float, cy: Float, r: Float, t: Float, scale: Float) {
+        val base = dp(8f) * scale
+        val pulse = if (animateAllowed && playing) 1f + 0.12f * sin(t * 4.2f) else 1f
+        val dragScale = if (dragging) 1.25f else 1f
+        val radius = base * pulse * dragScale
+        if (animateAllowed || playing) {
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+            glow.shader = RadialGradient(x, cy, radius * 2.6f,
+                intArrayOf(alpha(theme.playing, 150), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, cy, radius * 2.6f, glow)
+        }
+        val thumb = Paint(Paint.ANTI_ALIAS_FLAG)
+        thumb.color = if (theme.backgroundStyle == AppTheme.BG_SWISS || theme.backgroundStyle == AppTheme.BG_PAPER) theme.accent else 0xFFFFFFFF.toInt()
+        if (theme.backgroundStyle == AppTheme.BG_BLACK || theme.backgroundStyle == AppTheme.BG_SWISS) thumb.color = theme.accent
+        canvas.drawCircle(x, cy, radius, thumb)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = theme.accent
+            strokeWidth = dp(2.2f)
+        }
+        canvas.drawCircle(x, cy, radius, ring)
+        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.backgroundStyle == AppTheme.BG_SWISS || theme.backgroundStyle == AppTheme.BG_PAPER) 0xFFFFFFFF.toInt() else theme.playing
+        }
+        canvas.drawCircle(x, cy, radius * 0.42f, inner)
+    }
+
+    private fun drawWave(canvas: Canvas, w: Float, h: Float, r: Float, t: Float) {
+        val pad = dp(10f)
+        val left = pad
+        val right = w - pad
+        val usable = right - left
+        val mid = h / 2f
+        val maxAmp = h * 0.36f
+        val n = 64
+        val active = playing && AudioVisualizerEngine.isActive
+        val wave = if (active) AudioVisualizerEngine.copyWaveform(n) else null
+        val thumbX = left + usable * r
+
+        val basePath = Path()
+        val fillPath = Path()
+        for (i in 0 until n) {
+            val x = left + usable * i / (n - 1).toFloat()
+            val v = if (wave != null) wave[i].coerceIn(-1f, 1f) else 0f
+            val y = mid - v * maxAmp
+            if (i == 0) {
+                basePath.moveTo(x, y)
+                fillPath.moveTo(x, mid)
+                fillPath.lineTo(x, y)
+            } else {
+                basePath.lineTo(x, y)
+                fillPath.lineTo(x, y)
+            }
+        }
+        fillPath.lineTo(right, mid)
+        fillPath.close()
+
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        fill.shader = LinearGradient(left, 0f, right, 0f,
+            intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
+        fill.alpha = 60
+        canvas.drawPath(fillPath, fill)
+
+        // Dim full waveform
+        val dim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2f)
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            color = alpha(theme.textSecondary, 110)
+        }
+        canvas.drawPath(basePath, dim)
+
+        // Highlighted played section.
+        canvas.save()
+        canvas.clipRect(left, 0f, thumbX, h)
+        val hi = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2.6f)
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            shader = LinearGradient(left, 0f, right, 0f,
+                intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
+        }
+        canvas.drawPath(basePath, hi)
+        canvas.restore()
+        drawThumb(canvas, thumbX, mid, r, t, 0.85f)
+    }
+
+    private fun drawSpectrum(canvas: Canvas, w: Float, h: Float, r: Float, t: Float) {
+        val pad = dp(10f)
+        val left = pad
+        val right = w - pad
+        val usable = right - left
+        val n = 36
+        val gap = dp(2.2f)
+        val bw = (usable - gap * (n - 1)) / n
+        val thumbX = left + usable * r
+        val active = playing && AudioVisualizerEngine.isActive
+        val bands = if (active) AudioVisualizerEngine.copyBands(n) else null
+        val baseH = dp(4f)
+        for (i in 0 until n) {
+            val x = left + i * (bw + gap)
+            val played = (x + bw / 2f) <= thumbX
+            val v = if (bands != null) bands[i] else 0.08f
+            val bh = if (active) max(baseH, h * 0.16f + h * 0.72f * v) else baseH
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.shader = LinearGradient(0f, h, 0f, 0f,
+                intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
+            p.alpha = if (played) 255 else 70
+            canvas.drawRoundRect(x, h - bh, x + bw, h, bw * 0.5f, bw * 0.5f, p)
+        }
+        drawThumb(canvas, thumbX, h / 2f, r, t, 0.85f)
+    }
+
+    private fun drawBlocks(canvas: Canvas, w: Float, h: Float, r: Float, t: Float) {
+        val pad = dp(10f)
+        val left = pad
+        val right = w - pad
+        val usable = right - left
+        val n = 28
+        val gap = dp(3f)
+        val bw = (usable - gap * (n - 1)) / n
+        val bh = dp(9f)
+        val cy = h / 2f
+        val filled = r * n
+        for (i in 0 until n) {
+            val x = left + i * (bw + gap)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val isFilled = i < filled.toInt() || (i == filled.toInt() && filled - i > 0.05f)
+            if (isFilled) {
+                p.shader = LinearGradient(left, 0f, right, 0f,
+                    intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
+            } else {
+                p.color = alpha(theme.textSecondary, 62)
+            }
+            val extra = if (isFilled && i == filled.toInt().coerceAtMost(n - 1) && playing) dp(2f) else 0f
+            canvas.drawRoundRect(x, cy - bh / 2f - extra, x + bw, cy + bh / 2f + extra, dp(2.5f), dp(2.5f), p)
+        }
+    }
+
+    private fun drawRing(canvas: Canvas, w: Float, h: Float, r: Float, t: Float) {
+        val pad = dp(6f)
+        val radius = (h / 2f - pad).coerceAtLeast(dp(8f))
+        val cx = pad + radius
+        val cy = h / 2f
+        val stroke = dp(5f)
+        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = alpha(theme.textSecondary, 70)
+            strokeWidth = stroke
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawCircle(cx, cy, radius, track)
+        if (r > 0.002f) {
+            val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                strokeCap = Paint.Cap.ROUND
+                shader = SweepGradient(cx, cy,
+                    intArrayOf(theme.accent, theme.accentSecondary, theme.playing, theme.accent), null)
+            }
+            val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+            canvas.save()
+            canvas.rotate(-90f, cx, cy)
+            canvas.drawArc(rect, 0f, 360f * r, false, arc)
+            canvas.restore()
+            val ang = (-90f + 360f * r) * PI.toFloat() / 180f
+            val tx = cx + cos(ang) * radius
+            val ty = cy + sin(ang) * radius
+            drawThumb(canvas, tx, ty, r, t, 0.65f)
+        }
+        // Extended thin track on the right.
+        val lineLeft = cx + radius + dp(12f)
+        val lineRight = w - dp(10f)
+        if (lineRight > lineLeft) {
+            val cy2 = cy
+            val trackH = dp(4f)
+            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(theme.textSecondary, 60) }
+            canvas.drawRoundRect(RectF(lineLeft, cy2 - trackH / 2f, lineRight, cy2 + trackH / 2f), trackH / 2f, trackH / 2f, tp)
+            val fillRight = lineLeft + (lineRight - lineLeft) * r
+            if (r > 0f) {
+                val fp = Paint(Paint.ANTI_ALIAS_FLAG)
+                fp.shader = LinearGradient(lineLeft, 0f, lineRight, 0f,
+                    intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(RectF(lineLeft, cy2 - trackH / 2f, fillRight.coerceAtLeast(lineLeft + trackH), cy2 + trackH / 2f), trackH / 2f, trackH / 2f, fp)
+            }
+        }
+    }
+}
+
+/**
+ * Album artwork renderer with twelve genuinely different cover treatments:
+ * plain, rounded, circular, vinyl disc, frame, metal, glass, floating shadow,
+ * geometric mask, cinema, hexagon and gem facets. Falls back to a unique
+ * generated placeholder when artwork is missing.
+ */
+class ArtworkView(context: Context) : View(context) {
+    private var theme: AppTheme = defaultTheme()
+    private var cover: Bitmap? = null
+    private var seedText: String = "MusMusik"
+    private var playing = false
+    private var animateAllowed = true
+    private var forcedStyle: String? = null
+    private var attached = false
+    private var windowVisible = true
+    private var rotation = 0f
+    private var bob = 0f
+    private var timeMs = 0L
+    private var placeholder: PlaceholderArtDrawable? = null
+    private var placeholderSeed = ""
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!attached) return
+            val now = System.currentTimeMillis()
+            if (timeMs == 0L) timeMs = now
+            val dt = ((now - timeMs).coerceAtMost(60L)) / 1000f
+            timeMs = now
+            val style = effectiveStyle()
+            if (playing && style == AppTheme.COVER_STYLE_VINYL) {
+                rotation = (rotation + 55f * dt) % 360f
+            }
+            if (style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS) {
+                bob += dt
+            }
+            invalidate()
+            handler.postDelayed(this, 33)
+        }
+    }
+
+    init {
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
+    fun setTheme(t: AppTheme) {
+        theme = t
+        placeholder = null
+        updateTicker()
+        invalidate()
+    }
+
+    fun setForcedStyle(style: String?) {
+        forcedStyle = style
+        updateTicker()
+        invalidate()
+    }
+
+    fun setCover(bitmap: Bitmap?, title: String) {
+        cover = bitmap
+        val newSeed = title.ifBlank { "MusMusik" }
+        if (newSeed != seedText) {
+            seedText = newSeed
+            placeholder = null
+        }
+        invalidate()
+    }
+
+    fun setPlaying(p: Boolean) {
+        if (playing == p) return
+        playing = p
+        updateTicker()
+        invalidate()
+    }
+
+    fun setAnimateAllowed(allowed: Boolean) {
+        animateAllowed = allowed
+        updateTicker()
+        invalidate()
+    }
+
+    private fun effectiveStyle(): String = forcedStyle ?: theme.coverStyle
+
+    private fun updateTicker() {
+        val style = effectiveStyle()
+        val animatedStyle = style == AppTheme.COVER_STYLE_VINYL ||
+            style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS
+        val need = attached && windowVisible && visibility == View.VISIBLE &&
+            animateAllowed && playing && animatedStyle
+        handler.removeCallbacks(ticker)
+        if (need) {
+            timeMs = System.currentTimeMillis()
+            handler.post(ticker)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        attached = true
+        updateTicker()
+    }
+
+    override fun onDetachedFromWindow() {
+        attached = false
+        handler.removeCallbacks(ticker)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        windowVisible = visibility == View.VISIBLE
+        updateTicker()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateTicker()
+    }
+
+    private fun dp(v: Float): Float = v * resources.displayMetrics.density
+
+    private fun alpha(c: Int, a: Int): Int =
+        Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
+
+    private fun roundRectPath(rect: RectF, radius: Float): Path = Path().apply {
+        addRoundRect(rect, radius, radius, Path.Direction.CW)
+    }
+
+    private fun polygonPath(cx: Float, cy: Float, r: Float, sides: Int, rotationDeg: Float): Path {
+        val p = Path()
+        for (i in 0 until sides) {
+            val a = (rotationDeg + i * 360f / sides) * PI.toFloat() / 180f
+            val x = cx + cos(a) * r
+            val y = cy + sin(a) * r
+            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+        }
+        p.close()
+        return p
+    }
+
+    private fun octagonPath(cx: Float, cy: Float, r: Float): Path {
+        return polygonPath(cx, cy, r, 8, 22.5f)
+    }
+
+    private fun cutCornerPath(rect: RectF, cut: Float): Path = Path().apply {
+        moveTo(rect.left + cut, rect.top)
+        lineTo(rect.right - cut, rect.top)
+        lineTo(rect.right, rect.top + cut)
+        lineTo(rect.right, rect.bottom - cut)
+        lineTo(rect.right - cut, rect.bottom)
+        lineTo(rect.left + cut, rect.bottom)
+        lineTo(rect.left, rect.bottom - cut)
+        lineTo(rect.left, rect.top + cut)
+        close()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val size = min(w, h)
+        val cx = w / 2f
+        val cy = h / 2f
+        val style = effectiveStyle()
+        val t = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+
+        if (style == AppTheme.COVER_STYLE_VINYL) {
+            drawVinyl(canvas, cx, cy, size * 0.47f)
+            return
+        }
+
+        val bobOffset = if (animateAllowed && playing && (style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS)) {
+            sin(t * 1.6f) * dp(3f)
+        } else 0f
+
+        val half = size * 0.46f
+        val rect = RectF(cx - half, cy - half + bobOffset, cx + half, cy + half + bobOffset)
+
+        // Shadows and under-glows.
+        if (theme.glow || style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS) {
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            shadowPaint.shader = RadialGradient(cx, rect.bottom + dp(8f), half * 1.25f,
+                intArrayOf(alpha(0x000000, if (style == AppTheme.COVER_STYLE_FLOATING) 170 else 120), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP)
+            canvas.save()
+            canvas.scale(1f, 0.32f, cx, rect.bottom + dp(8f))
+            canvas.drawCircle(cx, rect.bottom + dp(8f), half * 1.25f, shadowPaint)
+            canvas.restore()
+        }
+        if (theme.glow) {
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            glowPaint.shader = RadialGradient(cx, cy + bobOffset, half * 1.45f,
+                intArrayOf(alpha(theme.accent, 70), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy + bobOffset, half * 1.45f, glowPaint)
+        }
+
+        val clip = when (style) {
+            AppTheme.COVER_STYLE_CIRCLE -> Path().apply { addCircle(cx, cy + bobOffset, half, Path.Direction.CW) }
+            AppTheme.COVER_STYLE_PLAIN -> Path().apply { addRect(rect, Path.Direction.CW) }
+            AppTheme.COVER_STYLE_HEX -> polygonPath(cx, cy + bobOffset, half * 1.03f, 6, 0f)
+            AppTheme.COVER_STYLE_GEM -> octagonPath(cx, cy + bobOffset, half * 1.03f)
+            AppTheme.COVER_STYLE_MASK -> cutCornerPath(rect, half * 0.28f)
+            AppTheme.COVER_STYLE_FRAME -> roundRectPath(rect, dp(3f))
+            AppTheme.COVER_STYLE_METAL -> roundRectPath(rect, dp(8f))
+            AppTheme.COVER_STYLE_CINEMA -> Path().apply { addRect(rect, Path.Direction.CW) }
+            AppTheme.COVER_STYLE_GLASS -> roundRectPath(rect, dp(20f) * theme.cornerScale)
+            AppTheme.COVER_STYLE_FLOATING -> roundRectPath(rect, dp(24f) * theme.cornerScale)
+            else -> roundRectPath(rect, dp(18f) * theme.cornerScale)
+        }
+
+        canvas.save()
+        canvas.clipPath(clip)
+        drawArtworkContent(canvas, rect)
+        canvas.restore()
+
+        // Style-specific finishing layers.
+        when (style) {
+            AppTheme.COVER_STYLE_PLAIN -> {
+                val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(theme.textPrimary, 35)
+                    strokeWidth = dp(1f)
+                }
+                canvas.drawRect(rect, edge)
+            }
+            AppTheme.COVER_STYLE_ROUNDED, AppTheme.COVER_STYLE_CIRCLE -> {
+                val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(0xFFFFFFFF.toInt(), 45)
+                    strokeWidth = dp(1.2f)
+                }
+                canvas.drawPath(clip, edge)
+            }
+            AppTheme.COVER_STYLE_FRAME -> {
+                val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = theme.accent
+                    strokeWidth = dp(2.2f)
+                }
+                canvas.drawRoundRect(rect, dp(3f), dp(3f), outer)
+                val innerRect = RectF(rect.left + dp(7f), rect.top + dp(7f), rect.right - dp(7f), rect.bottom - dp(7f))
+                val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(theme.accent, 150)
+                    strokeWidth = dp(1.2f)
+                }
+                canvas.drawRoundRect(innerRect, dp(2f), dp(2f), inner)
+                // corner ornaments
+                val d = dp(5f)
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accent }
+                for ((px, py) in listOf(rect.left to rect.top, rect.right to rect.top, rect.left to rect.bottom, rect.right to rect.bottom)) {
+                    canvas.drawCircle(px, py, d, fill)
+                }
+            }
+            AppTheme.COVER_STYLE_METAL -> {
+                val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    strokeWidth = dp(7f)
+                    shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                        intArrayOf(0xFFF5F8FF.toInt(), theme.accent, 0xFF6E7A8A.toInt(), 0xFFFFFFFF.toInt(), theme.accent),
+                        floatArrayOf(0f, 0.3f, 0.55f, 0.8f, 1f), Shader.TileMode.CLAMP)
+                }
+                canvas.drawRoundRect(rect, dp(8f), dp(8f), border)
+                val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(0xFF000000.toInt(), 130)
+                    strokeWidth = dp(1.2f)
+                }
+                val inset = RectF(rect.left + dp(5f), rect.top + dp(5f), rect.right - dp(5f), rect.bottom - dp(5f))
+                canvas.drawRoundRect(inset, dp(5f), dp(5f), inner)
+                val shine = Paint(Paint.ANTI_ALIAS_FLAG)
+                shine.shader = LinearGradient(rect.left, rect.top, rect.right, rect.top + rect.height() * 0.4f,
+                    intArrayOf(alpha(0xFFFFFFFF.toInt(), 80), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(rect, dp(8f), dp(8f), shine)
+            }
+            AppTheme.COVER_STYLE_GLASS -> {
+                val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+                sheen.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                    intArrayOf(alpha(0xFFFFFFFF.toInt(), 85), alpha(0xFFFFFFFF.toInt(), 12), Color.TRANSPARENT, alpha(theme.accent, 45)),
+                    floatArrayOf(0f, 0.35f, 0.62f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(rect, dp(20f) * theme.cornerScale, dp(20f) * theme.cornerScale, sheen)
+                val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(0xFFFFFFFF.toInt(), 135)
+                    strokeWidth = dp(1.6f)
+                }
+                canvas.drawRoundRect(rect, dp(20f) * theme.cornerScale, dp(20f) * theme.cornerScale, border)
+                val accentEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(theme.accent, 110)
+                    strokeWidth = dp(1f)
+                }
+                val inset = RectF(rect.left + dp(4f), rect.top + dp(4f), rect.right - dp(4f), rect.bottom - dp(4f))
+                canvas.drawRoundRect(inset, dp(17f) * theme.cornerScale, dp(17f) * theme.cornerScale, accentEdge)
+            }
+            AppTheme.COVER_STYLE_FLOATING -> {
+                val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(0xFFFFFFFF.toInt(), 75)
+                    strokeWidth = dp(1.4f)
+                }
+                canvas.drawRoundRect(rect, dp(24f) * theme.cornerScale, dp(24f) * theme.cornerScale, highlight)
+            }
+            AppTheme.COVER_STYLE_MASK -> {
+                val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(theme.accent, 210)
+                    strokeWidth = dp(2f)
+                }
+                canvas.drawPath(clip, edge)
+            }
+            AppTheme.COVER_STYLE_CINEMA -> {
+                // Letterbox bars with sprocket holes.
+                val barH = rect.height() * 0.085f
+                val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(0x000000, 225) }
+                canvas.drawRect(rect.left, rect.top, rect.right, rect.top + barH, bar)
+                canvas.drawRect(rect.left, rect.bottom - barH, rect.right, rect.bottom, bar)
+                val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(0xFFD8D8D8.toInt(), 170) }
+                val count = 7
+                for (i in 0 until count) {
+                    val x = rect.left + rect.width() * (0.08f + i * 0.84f / (count - 1)) - dp(4f)
+                    canvas.drawRoundRect(x, rect.top + barH * 0.32f, x + dp(8f), rect.top + barH * 0.68f, dp(2f), dp(2f), hole)
+                    canvas.drawRoundRect(x, rect.bottom - barH * 0.68f, x + dp(8f), rect.bottom - barH * 0.32f, dp(2f), dp(2f), hole)
+                }
+                val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(theme.accent, 150)
+                    strokeWidth = dp(1.4f)
+                }
+                canvas.drawRect(rect, edge)
+            }
+            AppTheme.COVER_STYLE_HEX -> {
+                val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(theme.accent, 220)
+                    strokeWidth = dp(2.2f)
+                }
+                canvas.drawPath(clip, edge)
+                val innerClip = polygonPath(cx, cy + bobOffset, half * 0.88f, 6, 0f)
+                val innerEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(0xFFFFFFFF.toInt(), 65)
+                    strokeWidth = dp(1f)
+                }
+                canvas.drawPath(innerClip, innerEdge)
+            }
+            AppTheme.COVER_STYLE_GEM -> {
+                // Facet highlights across the octagon.
+                val facet = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(0xFFFFFFFF.toInt(), 32) }
+                val facet2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(theme.accent, 45) }
+                val tri1 = Path().apply {
+                    moveTo(rect.left, rect.top); lineTo(rect.right, rect.top); lineTo(cx, cy + bobOffset); close()
+                }
+                val tri2 = Path().apply {
+                    moveTo(rect.left, rect.bottom); lineTo(rect.right, rect.bottom); lineTo(cx, cy + bobOffset); close()
+                }
+                canvas.drawPath(tri1, facet)
+                canvas.drawPath(tri2, facet2)
+                val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(0xFFFFFFFF.toInt(), 120)
+                    strokeWidth = dp(1.8f)
+                }
+                canvas.drawPath(clip, edge)
+                val innerEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.style = Paint.Style.STROKE
+                    color = alpha(theme.accent, 190)
+                    strokeWidth = dp(1.2f)
+                }
+                canvas.drawPath(octagonPath(cx, cy + bobOffset, half * 0.88f), innerEdge)
+            }
+        }
+    }
+
+    private fun drawArtworkContent(canvas: Canvas, rect: RectF) {
+        val bmp = cover
+        if (bmp != null && !bmp.isRecycled) {
+            val bw = bmp.width.toFloat()
+            val bh = bmp.height.toFloat()
+            val targetAspect = rect.width() / rect.height().coerceAtLeast(1f)
+            val srcAspect = bw / bh.coerceAtLeast(1f)
+            val src: Rect
+            if (srcAspect > targetAspect) {
+                val cropW = (bh * targetAspect).toInt().coerceAtLeast(1)
+                val left = ((bw - cropW) / 2f).toInt().coerceAtLeast(0)
+                src = Rect(left, 0, (left + cropW).coerceAtMost(bmp.width), bmp.height)
+            } else {
+                val cropH = (bw / targetAspect).toInt().coerceAtLeast(1)
+                val top = ((bh - cropH) / 2f).toInt().coerceAtLeast(0)
+                src = Rect(0, top, bmp.width, (top + cropH).coerceAtMost(bmp.height))
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(bmp, src, rect, paint)
+        } else {
+            if (placeholder == null || placeholderSeed != seedText) {
+                placeholder = PlaceholderArtDrawable(theme, seedText)
+                placeholderSeed = seedText
+            }
+            val ph = placeholder
+            if (ph != null) {
+                ph.setBounds(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
+                ph.draw(canvas)
+            }
+        }
+    }
+
+    private fun drawVinyl(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        val t = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+        // Shadow
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
+        shadow.shader = RadialGradient(cx, cy + radius * 0.85f, radius * 1.2f,
+            intArrayOf(alpha(0x000000, 160), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        canvas.save()
+        canvas.scale(1f, 0.28f, cx, cy + radius * 0.85f)
+        canvas.drawCircle(cx, cy + radius * 0.85f, radius * 1.2f, shadow)
+        canvas.restore()
+
+        if (theme.glow) {
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+            glow.shader = RadialGradient(cx, cy, radius * 1.35f,
+                intArrayOf(alpha(theme.accent, 80), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, radius * 1.35f, glow)
+        }
+
+        val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+        disc.shader = RadialGradient(cx - radius * 0.3f, cy - radius * 0.35f, radius * 1.7f,
+            intArrayOf(0xFF2A2A2E.toInt(), 0xFF101012.toInt(), 0xFF030303.toInt()),
+            floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, radius, disc)
+
+        // Grooves
+        val groove = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        var r = radius * 0.90f
+        var idx = 0
+        while (r > radius * 0.40f) {
+            groove.color = alpha(0xFFFFFFFF.toInt(), if (idx % 3 == 0) 26 else 13)
+            groove.strokeWidth = max(1f, radius * 0.006f)
+            canvas.drawCircle(cx, cy, r, groove)
+            r -= radius * 0.045f
+            idx++
+        }
+
+        // Rotating sheen + label artwork
+        canvas.save()
+        canvas.rotate(rotation, cx, cy)
+        val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+        sheen.shader = SweepGradient(cx, cy,
+            intArrayOf(Color.TRANSPARENT, alpha(0xFFFFFFFF.toInt(), 46), Color.TRANSPARENT, Color.TRANSPARENT, alpha(0xFFFFFFFF.toInt(), 28), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.12f, 0.28f, 0.55f, 0.72f, 0.9f))
+        canvas.drawCircle(cx, cy, radius, sheen)
+
+        val labelR = radius * 0.60f
+        val labelClip = Path().apply { addCircle(cx, cy, labelR, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(labelClip)
+        val labelRect = RectF(cx - labelR, cy - labelR, cx + labelR, cy + labelR)
+        drawArtworkContent(canvas, labelRect)
+        canvas.restore()
+        val labelRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = alpha(theme.accent, 210)
+            strokeWidth = max(1.5f, radius * 0.022f)
+        }
+        canvas.drawCircle(cx, cy, labelR, labelRing)
+        canvas.restore()
+
+        // Spindle hole
+        val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0A0A0A.toInt() }
+        canvas.drawCircle(cx, cy, radius * 0.055f, hole)
+        val holeRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = alpha(theme.accent, 160)
+            strokeWidth = max(1.2f, radius * 0.015f)
+        }
+        canvas.drawCircle(cx, cy, radius * 0.055f, holeRing)
+        val shine = Paint(Paint.ANTI_ALIAS_FLAG)
+        shine.shader = RadialGradient(cx - radius * 0.1f, cy - radius * 0.1f, radius * 0.10f,
+            intArrayOf(alpha(0xFFFFFFFF.toInt(), 150), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, radius * 0.10f, shine)
+        if (animateAllowed && playing) {
+            val pulse = 0.5f + 0.5f * sin(t * 2f)
+            val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = alpha(theme.playing, (40 + pulse * 70).toInt())
+                strokeWidth = max(1.2f, radius * 0.012f)
+            }
+            canvas.drawCircle(cx, cy, radius * 1.02f, ring)
+        }
+    }
+}
