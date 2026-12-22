@@ -17,7 +17,7 @@
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+        android:theme="@style/Theme.MusMusik">
 
         <activity
             android:name=".LibraryActivity"
@@ -37,6 +37,10 @@
             android:name=".ThemeSettingsActivity"
             android:exported="false"
             android:label="Темы и оформление" />
+        <activity
+            android:name=".ThemeEditorActivity"
+            android:exported="false"
+            android:label="Редактор темы" />
 
         <service
             android:name=".PlaybackService"

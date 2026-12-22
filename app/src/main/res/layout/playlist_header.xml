@@ -3,32 +3,42 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:paddingTop="2dp"
+    android:paddingBottom="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
-
         <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="100dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1">
+        <FrameLayout
+            android:id="@+id/smartCard1"
+            android:layout_width="match_parent"
+            android:layout_height="108dp"
+            android:background="#FF161923"
+            android:clipToOutline="true">
 
             <ImageView
                 android:id="@+id/smartCover1"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
-                android:background="#FF2C2C2E"
+                android:background="#FF2B2F40"
                 android:contentDescription="Обложка" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom"
+                android:background="@drawable/bg_card_scrim"
                 android:orientation="vertical"
-                android:padding="6dp">
+                android:paddingStart="10dp"
+                android:paddingEnd="54dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="9dp">
 
                 <TextView
                     android:id="@+id/smartTitle1"
@@ -44,42 +54,53 @@
                     android:id="@+id/smartCount1"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#FFCCCCCC"
+                    android:textColor="#FFE4E7F0"
                     android:textSize="11sp" />
             </LinearLayout>
 
             <ImageButton
                 android:id="@+id/smartPlay1"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:layout_gravity="center_vertical|end"
-                android:layout_marginEnd="6dp"
-                android:background="#662C2C2E"
+                android:layout_marginEnd="10dp"
+                android:padding="9dp"
+                android:background="#66202434"
                 android:src="@drawable/ic_play"
                 android:tint="#FFFFFFFF"
                 android:contentDescription="Играть" />
         </FrameLayout>
-
+        </FrameLayout>
         <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="100dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="8dp">
+            android:layout_marginStart="10dp">
+        <FrameLayout
+            android:id="@+id/smartCard2"
+            android:layout_width="match_parent"
+            android:layout_height="108dp"
+            android:background="#FF161923"
+            android:clipToOutline="true">
 
             <ImageView
                 android:id="@+id/smartCover2"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
-                android:background="#FF2C2C2E"
+                android:background="#FF2B2F40"
                 android:contentDescription="Обложка" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom"
+                android:background="@drawable/bg_card_scrim"
                 android:orientation="vertical"
-                android:padding="6dp">
+                android:paddingStart="10dp"
+                android:paddingEnd="54dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="9dp">
 
                 <TextView
                     android:id="@+id/smartTitle2"
@@ -95,48 +116,59 @@
                     android:id="@+id/smartCount2"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#FFCCCCCC"
+                    android:textColor="#FFE4E7F0"
                     android:textSize="11sp" />
             </LinearLayout>
 
             <ImageButton
                 android:id="@+id/smartPlay2"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:layout_gravity="center_vertical|end"
-                android:layout_marginEnd="6dp"
-                android:background="#662C2C2E"
+                android:layout_marginEnd="10dp"
+                android:padding="9dp"
+                android:background="#66202434"
                 android:src="@drawable/ic_play"
                 android:tint="#FFFFFFFF"
                 android:contentDescription="Играть" />
+        </FrameLayout>
         </FrameLayout>
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
-
         <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="100dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1">
+        <FrameLayout
+            android:id="@+id/smartCard3"
+            android:layout_width="match_parent"
+            android:layout_height="108dp"
+            android:background="#FF161923"
+            android:clipToOutline="true">
 
             <ImageView
                 android:id="@+id/smartCover3"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
-                android:background="#FF2C2C2E"
+                android:background="#FF2B2F40"
                 android:contentDescription="Обложка" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom"
+                android:background="@drawable/bg_card_scrim"
                 android:orientation="vertical"
-                android:padding="6dp">
+                android:paddingStart="10dp"
+                android:paddingEnd="54dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="9dp">
 
                 <TextView
                     android:id="@+id/smartTitle3"
@@ -152,42 +184,53 @@
                     android:id="@+id/smartCount3"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#FFCCCCCC"
+                    android:textColor="#FFE4E7F0"
                     android:textSize="11sp" />
             </LinearLayout>
 
             <ImageButton
                 android:id="@+id/smartPlay3"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:layout_gravity="center_vertical|end"
-                android:layout_marginEnd="6dp"
-                android:background="#662C2C2E"
+                android:layout_marginEnd="10dp"
+                android:padding="9dp"
+                android:background="#66202434"
                 android:src="@drawable/ic_play"
                 android:tint="#FFFFFFFF"
                 android:contentDescription="Играть" />
         </FrameLayout>
-
+        </FrameLayout>
         <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="100dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="8dp">
+            android:layout_marginStart="10dp">
+        <FrameLayout
+            android:id="@+id/smartCard4"
+            android:layout_width="match_parent"
+            android:layout_height="108dp"
+            android:background="#FF161923"
+            android:clipToOutline="true">
 
             <ImageView
                 android:id="@+id/smartCover4"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
-                android:background="#FF2C2C2E"
+                android:background="#FF2B2F40"
                 android:contentDescription="Обложка" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom"
+                android:background="@drawable/bg_card_scrim"
                 android:orientation="vertical"
-                android:padding="6dp">
+                android:paddingStart="10dp"
+                android:paddingEnd="54dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="9dp">
 
                 <TextView
                     android:id="@+id/smartTitle4"
@@ -203,48 +246,55 @@
                     android:id="@+id/smartCount4"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#FFCCCCCC"
+                    android:textColor="#FFE4E7F0"
                     android:textSize="11sp" />
             </LinearLayout>
 
             <ImageButton
                 android:id="@+id/smartPlay4"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:layout_gravity="center_vertical|end"
-                android:layout_marginEnd="6dp"
-                android:background="#662C2C2E"
+                android:layout_marginEnd="10dp"
+                android:padding="9dp"
+                android:background="#66202434"
                 android:src="@drawable/ic_play"
                 android:tint="#FFFFFFFF"
                 android:contentDescription="Играть" />
         </FrameLayout>
+        </FrameLayout>
     </LinearLayout>
-
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
-
         <FrameLayout
+            android:id="@+id/smartCard5"
             android:layout_width="match_parent"
-            android:layout_height="100dp">
+            android:layout_height="108dp"
+            android:background="#FF161923"
+            android:clipToOutline="true">
 
             <ImageView
                 android:id="@+id/smartCover5"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
-                android:background="#FF2C2C2E"
+                android:background="#FF2B2F40"
                 android:contentDescription="Обложка" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom"
+                android:background="@drawable/bg_card_scrim"
                 android:orientation="vertical"
-                android:padding="6dp">
+                android:paddingStart="10dp"
+                android:paddingEnd="54dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="9dp">
 
                 <TextView
                     android:id="@+id/smartTitle5"
@@ -260,17 +310,18 @@
                     android:id="@+id/smartCount5"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#FFCCCCCC"
+                    android:textColor="#FFE4E7F0"
                     android:textSize="11sp" />
             </LinearLayout>
 
             <ImageButton
                 android:id="@+id/smartPlay5"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:layout_gravity="center_vertical|end"
-                android:layout_marginEnd="6dp"
-                android:background="#662C2C2E"
+                android:layout_marginEnd="10dp"
+                android:padding="9dp"
+                android:background="#66202434"
                 android:src="@drawable/ic_play"
                 android:tint="#FFFFFFFF"
                 android:contentDescription="Играть" />

@@ -155,6 +155,95 @@ object ThemeJson {
         }
 }
 
+/** Simple, visual customization building blocks for the theme editor. */
+data class AccentSwatch(
+    val id: String,
+    val name: String,
+    val accent: Int,
+    val accentSecondary: Int,
+    val playing: Int
+)
+
+data class BackgroundSwatch(
+    val id: String,
+    val name: String,
+    val background: Int,
+    val backgroundEnd: Int,
+    val surface: Int,
+    val textPrimary: Int = 0xFFF3F4F8.toInt(),
+    val textSecondary: Int = 0xFFB8BCC8.toInt()
+)
+
+object ThemeCustomization {
+
+    private fun pureBlend(a: Int, b: Int, ratio: Float): Int {
+        val r = ratio.coerceIn(0f, 1f)
+        val ar = (a shr 16) and 0xFF; val ag = (a shr 8) and 0xFF; val ab = a and 0xFF
+        val br = (b shr 16) and 0xFF; val bg = (b shr 8) and 0xFF; val bb = b and 0xFF
+        val rr = (ar + (br - ar) * r).toInt().coerceIn(0, 255)
+        val rg = (ag + (bg - ag) * r).toInt().coerceIn(0, 255)
+        val rb = (ab + (bb - ab) * r).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (rr shl 16) or (rg shl 8) or rb
+    }
+
+    fun luminance(color: Int): Double {
+        val r = ((color shr 16) and 0xFF) / 255.0
+        val g = ((color shr 8) and 0xFF) / 255.0
+        val b = (color and 0xFF) / 255.0
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    fun contrastText(background: Int): Int =
+        if (luminance(background) > 0.62) 0xFF0D0F14.toInt() else 0xFFFFFFFF.toInt()
+
+    val accents: List<AccentSwatch> = listOf(
+        AccentSwatch("violet", "Виолет", 0xFF9B6CFF.toInt(), 0xFFFF4FD8.toInt(), 0xFFD6B8FF.toInt()),
+        AccentSwatch("pink", "Роза", 0xFFFF4D8F.toInt(), 0xFFFF9A6B.toInt(), 0xFFFF9EC2.toInt()),
+        AccentSwatch("sunset", "Закат", 0xFFFF7A45.toInt(), 0xFFFFC857.toInt(), 0xFFFFB27A.toInt()),
+        AccentSwatch("gold", "Золото", 0xFFFFC247.toInt(), 0xFFFFE08A.toInt(), 0xFFFFDB80.toInt()),
+        AccentSwatch("lime", "Лайм", 0xFF7CFF6B.toInt(), 0xFF3EE6B0.toInt(), 0xFFB4FF9E.toInt()),
+        AccentSwatch("emerald", "Изумруд", 0xFF2EE6A6.toInt(), 0xFF56D8FF.toInt(), 0xFF7FFFD0.toInt()),
+        AccentSwatch("cyan", "Океан", 0xFF2ECBFF.toInt(), 0xFF6F8CFF.toInt(), 0xFF8BE4FF.toInt()),
+        AccentSwatch("azure", "Лазурь", 0xFF4F8CFF.toInt(), 0xFF7C4DFF.toInt(), 0xFF9DBBFF.toInt()),
+        AccentSwatch("cherry", "Алый", 0xFFFF4E5E.toInt(), 0xFFFF8080.toInt(), 0xFFFF8E9A.toInt()),
+        AccentSwatch("magenta", "Маджента", 0xFFFF2ED1.toInt(), 0xFF8C6CFF.toInt(), 0xFFFF7CE4.toInt()),
+        AccentSwatch("ice", "Лёд", 0xFFBFE9FF.toInt(), 0xFF89C4FF.toInt(), 0xFFE0F5FF.toInt()),
+        AccentSwatch("copper", "Медь", 0xFFE89B5A.toInt(), 0xFFFFD08A.toInt(), 0xFFFFC08F.toInt())
+    )
+
+    val backgrounds: List<BackgroundSwatch> = listOf(
+        BackgroundSwatch("obsidian", "Обсидиан", 0xFF0B0C11.toInt(), 0xFF171922.toInt(), 0xFF222532.toInt()),
+        BackgroundSwatch("midnight", "Полночь", 0xFF070B18.toInt(), 0xFF111A36.toInt(), 0xFF1B2447.toInt()),
+        BackgroundSwatch("forest", "Лес", 0xFF0B1912.toInt(), 0xFF123021.toInt(), 0xFF1A3D2B.toInt()),
+        BackgroundSwatch("plum", "Слива", 0xFF160B1E.toInt(), 0xFF2B1238.toInt(), 0xFF3B1B4D.toInt()),
+        BackgroundSwatch("ocean", "Океан", 0xFF06141F.toInt(), 0xFF0B2A40.toInt(), 0xFF123B57.toInt()),
+        BackgroundSwatch("sunset", "Закат", 0xFF1D0F0B.toInt(), 0xFF3A1B12.toInt(), 0xFF52261A.toInt()),
+        BackgroundSwatch("rose", "Роза", 0xFF1A0B14.toInt(), 0xFF35172B.toInt(), 0xFF4A203C.toInt()),
+        BackgroundSwatch("cosmos", "Космос", 0xFF090A1C.toInt(), 0xFF16183F.toInt(), 0xFF22255C.toInt())
+    )
+
+    fun withAccent(theme: AppTheme, swatch: AccentSwatch): AppTheme = theme.copy(
+        accent = swatch.accent,
+        accentSecondary = swatch.accentSecondary,
+        playing = swatch.playing,
+        buttonBg = swatch.accent,
+        buttonIcon = contrastText(swatch.accent)
+    )
+
+    fun withBackground(theme: AppTheme, swatch: BackgroundSwatch): AppTheme = theme.copy(
+        background = swatch.background,
+        backgroundEnd = swatch.backgroundEnd,
+        surface = swatch.surface,
+        textPrimary = swatch.textPrimary,
+        textSecondary = swatch.textSecondary,
+        playerBackground = swatch.background,
+        playerBackgroundEnd = pureBlend(swatch.backgroundEnd, theme.accent, 0.10f)
+    )
+
+    fun accentById(id: String?): AccentSwatch? = accents.firstOrNull { it.id == id }
+    fun backgroundById(id: String?): BackgroundSwatch? = backgrounds.firstOrNull { it.id == id }
+}
+
 object ThemeCatalog {
     const val CUSTOM_CATEGORY = "Мои темы"
 

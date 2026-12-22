@@ -1,25 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/albumCard"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="6dp">
+    android:padding="8dp"
+    android:background="#FF161923">
 
     <ImageView
         android:id="@+id/albumArt"
         android:layout_width="match_parent"
-        android:layout_height="170dp"
+        android:layout_height="150dp"
         android:scaleType="centerCrop"
-        android:background="#FF2C2C2E"
+        android:background="#FF2B2F40"
         android:contentDescription="Обложка альбома" />
 
     <TextView
         android:id="@+id/albumName"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:textColor="#FFE0E0E0"
+        android:layout_marginTop="10dp"
+        android:layout_marginStart="2dp"
+        android:textColor="#FFF3F4F8"
         android:textSize="14sp"
+        android:textStyle="bold"
         android:maxLines="1"
         android:ellipsize="end" />
 
@@ -27,7 +31,9 @@
         android:id="@+id/albumCount"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="#FF8E8E93"
+        android:layout_marginStart="2dp"
+        android:layout_marginBottom="2dp"
+        android:textColor="#FFB8BCC8"
         android:textSize="12sp"
         android:maxLines="1"
         android:ellipsize="end" />

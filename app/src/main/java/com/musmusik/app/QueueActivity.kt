@@ -10,6 +10,7 @@ import android.widget.ArrayAdapter
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import android.content.res.ColorStateList
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
@@ -67,8 +68,26 @@ class QueueActivity : AppCompatActivity() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
         MetadataScanner.addListener(metadataListener)
+        applyTheme()
         refresh()
     }
+
+    private fun applyTheme() {
+        val theme = ThemeManager.current(this)
+        ThemeUi.applyWindow(this, theme)
+        findViewById<View>(R.id.queueRoot)?.background = ThemeUi.screenBackground(theme)
+        findViewById<TextView>(R.id.queueTitle)?.setTextColor(theme.textPrimary)
+        findViewById<TextView>(R.id.queueSubtitle)?.setTextColor(theme.textSecondary)
+        emptyText.setTextColor(theme.textSecondary)
+        listView.divider = null
+        listView.dividerHeight = 0
+        listView.selector = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        listView.clipToPadding = false
+        listView.setPadding(0, 0, 0, dp(10))
+        listView.invalidateViews()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun onPause() {
         super.onPause()
@@ -95,14 +114,21 @@ class QueueActivity : AppCompatActivity() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView
                     ?: inflater.inflate(R.layout.item_queue_track, parent, false)
+                val theme = ThemeManager.current(this@QueueActivity)
+                val row = v.findViewById<View>(R.id.queueRow)
                 val t1 = v.findViewById<TextView>(R.id.text1)
                 val t2 = v.findViewById<TextView>(R.id.text2)
-                if (position == pos) {
-                    t1.setTextColor(0xFFB388FF.toInt())
-                    t2.setTextColor(0xFFB388FF.toInt())
+                val current = position == pos
+                row.background = if (current) ThemeUi.playingRowBackground(theme, v.context)
+                else ThemeUi.normalRowBackground(theme, v.context)
+                row.clipToOutline = true
+                row.elevation = if (current && theme.glow) dp(3).toFloat() else 0f
+                if (current) {
+                    t1.setTextColor(theme.playing)
+                    t2.setTextColor(theme.playing)
                 } else {
-                    t1.setTextColor(0xFFE0E0E0.toInt())
-                    t2.setTextColor(0xFF8E8E93.toInt())
+                    t1.setTextColor(theme.textPrimary)
+                    t2.setTextColor(theme.textSecondary)
                 }
                 val meta = MetadataStore.get(q[position])
                 t1.text = meta?.title?.takeIf { it.isNotBlank() }

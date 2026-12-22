@@ -1,48 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/folderItemRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:padding="10dp">
-
-    <ImageView
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:src="@drawable/ic_folder"
-        android:contentDescription="Папка" />
+    android:orientation="vertical"
+    android:paddingBottom="8dp">
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:id="@+id/folderRow"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="12dp"
-        android:orientation="vertical">
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:padding="12dp"
+        android:background="#FF161923">
+
+        <ImageView
+            android:id="@+id/folderIcon"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:padding="10dp"
+            android:src="@drawable/ic_folder"
+            android:contentDescription="Папка" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="13dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/folderName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFF3F4F8"
+                android:textSize="15.5sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/folderCount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="#FFB8BCC8"
+                android:textSize="12.5sp" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/folderName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#FFE0E0E0"
-            android:textSize="16sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:id="@+id/folderMore"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:gravity="center"
+            android:text="⋮"
+            android:textSize="21sp"
+            android:textColor="#FFB8BCC8" />
 
-        <TextView
-            android:id="@+id/folderCount"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#FF8E8E93"
-            android:textSize="13sp" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/folderMore"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:gravity="center"
-        android:text="⋮"
-        android:textSize="20sp"
-        android:textColor="#FF8E8E93" />
 
 </LinearLayout>

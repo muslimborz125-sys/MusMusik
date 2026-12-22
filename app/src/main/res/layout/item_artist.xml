@@ -1,32 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/artistCard"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:padding="8dp">
+    android:padding="12dp"
+    android:background="#FF161923">
 
     <ImageView
         android:id="@+id/artistArt"
-        android:layout_width="64dp"
-        android:layout_height="64dp"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
+        android:padding="12dp"
         android:scaleType="centerCrop"
-        android:background="#FF2C2C2E"
+        android:background="#FF2B2F40"
         android:contentDescription="Исполнитель" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="14dp"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/artistName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFE0E0E0"
+            android:textColor="#FFF3F4F8"
             android:textSize="16sp"
+            android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="end" />
 
@@ -34,8 +38,9 @@
             android:id="@+id/artistSub"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FF8E8E93"
-            android:textSize="13sp"
+            android:layout_marginTop="2dp"
+            android:textColor="#FFB8BCC8"
+            android:textSize="12.5sp"
             android:maxLines="1"
             android:ellipsize="end" />
 

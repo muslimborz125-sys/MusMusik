@@ -307,6 +307,17 @@ class SectionActivity : AppCompatActivity() {
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
         findViewById<View>(R.id.sectionRoot)?.background = ThemeUi.screenBackground(theme)
+        findViewById<View>(R.id.sectionHero)?.let {
+            ThemeUi.styleCard(it, theme, 26f, strong = true, hero = true, elevated = true)
+        }
+        findViewById<View>(R.id.sectionCover)?.background = ThemeUi.rounded(theme.surface, 16f)
+        val artIds = intArrayOf(R.id.art1, R.id.art2, R.id.art3, R.id.art4)
+        for (id in artIds) {
+            findViewById<ImageView>(id)?.let { art ->
+                art.background = ThemeUi.rounded(theme.surface, 10f)
+                ThemeUi.applyCoverShape(art, theme, 10f)
+            }
+        }
         findViewById<TextView>(R.id.sectionTitle)?.setTextColor(theme.textPrimary)
         findViewById<TextView>(R.id.sectionSub1)?.setTextColor(theme.textSecondary)
         findViewById<TextView>(R.id.sectionSub2)?.setTextColor(theme.textSecondary)
@@ -314,7 +325,7 @@ class SectionActivity : AppCompatActivity() {
         ThemeUi.styleTextButton(findViewById(R.id.btnPlayAll), theme, true)
         ThemeUi.styleTextButton(findViewById(R.id.btnShuffle), theme, false)
         ThemeUi.styleTextButton(findViewById(R.id.btnAddTracks), theme, false)
-        selBar.background = ThemeUi.rounded(theme.surface, 14f, theme.accent, 1f)
+        ThemeUi.styleCard(selBar, theme, 20f, strong = true, elevated = false)
         selCount.setTextColor(theme.playing)
         val smallButtons = listOf(
             R.id.btnSelClose, R.id.btnSelAll, R.id.btnSelFav, R.id.btnSelPl,
@@ -323,19 +334,14 @@ class SectionActivity : AppCompatActivity() {
         for (id in smallButtons) {
             findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
         }
-        nowPlayingBar.background = ThemeUi.rounded(
-            theme.surface, 16f, theme.accent, if (theme.glow) 1.5f else 0.5f
-        )
-        nowPlayingBar.elevation = if (theme.glow) dp(3).toFloat() else 0f
+        ThemeUi.styleCard(nowPlayingBar, theme, 22f, strong = true, elevated = true)
         nowPlayingText.setTextColor(theme.textPrimary)
         ThemeUi.styleIconButton(barPlay, theme, true)
         ThemeUi.styleIconButton(findViewById(R.id.barPrev), theme, false)
         ThemeUi.styleIconButton(findViewById(R.id.barNext), theme, false)
-        ThemeUi.applyCoverShape(nowPlayingCover, theme, 10f)
-        val seek = nowPlayingBar
-        seek.setBackground(ThemeUi.rounded(
-            theme.surface, 16f, withAlphaSafe(theme.accent, if (theme.glow) 220 else 110), 1f
-        ))
+        ThemeUi.applyCoverShape(nowPlayingCover, theme, 12f)
+        ThemeUi.styleList(trackList, theme)
+        trackList.invalidateViews()
     }
 
     private fun withAlphaSafe(color: Int, alpha: Int): Int =
@@ -899,11 +905,13 @@ class SectionActivity : AppCompatActivity() {
                     )
                     row.background = if (playing) ThemeUi.playingRowBackground(theme, v.context)
                     else ThemeUi.normalRowBackground(theme, v.context)
-                    row.elevation = if (playing && theme.glow) dp(4).toFloat() else 0f
+                    row.clipToOutline = true
+                    row.elevation = if (playing && theme.glow) dp(4).toFloat()
+                    else if (theme.glow) dp(1).toFloat() else 0f
                     t1.setTypeface(null, if (playing) Typeface.BOLD else Typeface.NORMAL)
                     if (playing) {
                         bar.visibility = View.VISIBLE
-                        bar.setBackgroundColor(theme.playing)
+                        bar.background = ThemeUi.rounded(theme.playing, 100f)
                         pulseIndicator(bar, theme.animate)
                     } else {
                         bar.visibility = View.GONE
@@ -916,6 +924,7 @@ class SectionActivity : AppCompatActivity() {
                     t1.setTextColor(0xFF6B6B6B.toInt())
                     t2.setTextColor(0xFF6B6B6B.toInt())
                     row.background = ThemeUi.normalRowBackground(theme, v.context)
+                    row.clipToOutline = true
                     row.elevation = 0f
                     bar.visibility = View.GONE
                     (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
@@ -923,14 +932,23 @@ class SectionActivity : AppCompatActivity() {
                     bar.alpha = 1f
                 }
                 val art = v.findViewById<ImageView>(R.id.albumArt)
+                art.background = ThemeUi.rounded(theme.surface, 12f)
                 if (e.available) {
                     val cover = loadCover(e.albumId, e.uri)
-                    if (cover != null) art.setImageBitmap(cover)
-                    else art.setImageResource(R.drawable.ic_music_note)
+                    if (cover != null) {
+                        art.setImageBitmap(cover)
+                        art.imageTintList = null
+                    } else {
+                        art.setImageResource(R.drawable.ic_music_note)
+                        art.imageTintList = ColorStateList.valueOf(
+                            if (e.available) theme.accent else theme.textSecondary
+                        )
+                    }
                 } else {
                     art.setImageResource(R.drawable.ic_music_note)
+                    art.imageTintList = ColorStateList.valueOf(theme.textSecondary)
                 }
-                ThemeUi.applyCoverShape(art, theme, 10f)
+                ThemeUi.applyCoverShape(art, theme, 12f)
                 val check = v.findViewById<ImageView>(R.id.selCheck)
                 check.imageTintList = ColorStateList.valueOf(theme.accent)
                 if (selectionMode) {

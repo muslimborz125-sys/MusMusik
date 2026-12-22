@@ -1,64 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/playlistItemRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:padding="10dp">
-
-    <FrameLayout
-        android:id="@+id/playlistCoverBox"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
-        android:background="#FF2C2C2E">
-
-        <ImageView
-            android:id="@+id/playlistCover"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="centerCrop"
-            android:contentDescription="Обложка плейлиста" />
-
-        <TextView
-            android:id="@+id/playlistMood"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:textSize="26sp"
-            android:visibility="gone" />
-    </FrameLayout>
+    android:orientation="vertical"
+    android:paddingBottom="8dp">
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:id="@+id/playlistRow"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="12dp"
-        android:orientation="vertical">
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:padding="10dp"
+        android:background="#FF161923">
+
+        <FrameLayout
+            android:id="@+id/playlistCoverBox"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:background="#FF2B2F40">
+
+            <ImageView
+                android:id="@+id/playlistCover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:contentDescription="Обложка плейлиста" />
+
+            <TextView
+                android:id="@+id/playlistMood"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:textSize="27sp"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="13dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/playlistName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFF3F4F8"
+                android:textSize="15.5sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/playlistCount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="#FFB8BCC8"
+                android:textSize="12.5sp" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/playlistName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#FFE0E0E0"
-            android:textSize="16sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:id="@+id/playlistMore"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:gravity="center"
+            android:text="⋮"
+            android:textSize="21sp"
+            android:textColor="#FFB8BCC8" />
 
-        <TextView
-            android:id="@+id/playlistCount"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#FF8E8E93"
-            android:textSize="13sp" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/playlistMore"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:gravity="center"
-        android:text="⋮"
-        android:textSize="20sp"
-        android:textColor="#FF8E8E93" />
 
 </LinearLayout>

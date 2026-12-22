@@ -3,9 +3,11 @@
     android:id="@+id/headerText"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingStart="12dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="4dp"
-    android:textSize="13sp"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="7dp"
+    android:textSize="11sp"
+    android:letterSpacing="0.14"
     android:textStyle="bold"
-    android:textColor="#FF8E8E93" />
+    android:textColor="#FFB388FF" />

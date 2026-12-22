@@ -227,6 +227,73 @@ class NewFeaturesTest {
         assertFalse(EmbeddedTagWriter.isMp3("ID3".toByteArray()))
     }
 
+    @Test
+    fun customizationSwatchesAreUniqueAndComplete() {
+        assertTrue(ThemeCustomization.accents.size >= 12)
+        assertTrue(ThemeCustomization.backgrounds.size >= 8)
+        assertEquals(
+            ThemeCustomization.accents.size,
+            ThemeCustomization.accents.map { it.id }.toSet().size
+        )
+        assertEquals(
+            ThemeCustomization.backgrounds.size,
+            ThemeCustomization.backgrounds.map { it.id }.toSet().size
+        )
+        ThemeCustomization.accents.forEach { sw ->
+            assertTrue(sw.name.isNotBlank())
+            assertTrue(sw.accent != sw.accentSecondary)
+            assertTrue(ThemeCustomization.luminance(sw.accent) in 0.0..1.0)
+        }
+        ThemeCustomization.backgrounds.forEach { bg ->
+            assertTrue(bg.name.isNotBlank())
+            assertTrue(ThemeCustomization.luminance(bg.background) < 0.35)
+            assertTrue(ThemeCustomization.luminance(bg.surface) < 0.5)
+        }
+        assertEquals("violet", ThemeCustomization.accentById("violet")?.id)
+        assertEquals("cosmos", ThemeCustomization.backgroundById("cosmos")?.id)
+        assertNull(ThemeCustomization.accentById("missing"))
+        assertNull(ThemeCustomization.backgroundById("missing"))
+    }
+
+    @Test
+    fun applyingAccentSwatchUpdatesAccentPlayingAndButtonText() {
+        val base = ThemeCatalog.presets.first()
+        val sw = ThemeCustomization.accents.first { it.id == "gold" }
+        val themed = ThemeCustomization.withAccent(base, sw)
+        assertEquals(sw.accent, themed.accent)
+        assertEquals(sw.accentSecondary, themed.accentSecondary)
+        assertEquals(sw.playing, themed.playing)
+        assertEquals(sw.accent, themed.buttonBg)
+        assertEquals(ThemeCustomization.contrastText(sw.accent), themed.buttonIcon)
+        // Bright accent must use dark label text, dark accent white text.
+        assertEquals(0xFF0D0F14.toInt(), ThemeCustomization.contrastText(0xFFFFE08A.toInt()))
+        assertEquals(0xFFFFFFFF.toInt(), ThemeCustomization.contrastText(0xFF101522.toInt()))
+        // Everything else stays intact.
+        assertEquals(base.id, themed.id)
+        assertEquals(base.background, themed.background)
+        assertEquals(base.coverShape, themed.coverShape)
+    }
+
+    @Test
+    fun applyingBackgroundSwatchUpdatesPaletteButKeepsAccentAndLayout() {
+        val base = ThemeCatalog.presets.first()
+        val sw = ThemeCustomization.backgrounds.first { it.id == "ocean" }
+        val themed = ThemeCustomization.withBackground(base, sw)
+        assertEquals(sw.background, themed.background)
+        assertEquals(sw.backgroundEnd, themed.backgroundEnd)
+        assertEquals(sw.surface, themed.surface)
+        assertEquals(sw.textPrimary, themed.textPrimary)
+        assertEquals(sw.textSecondary, themed.textSecondary)
+        assertEquals(sw.background, themed.playerBackground)
+        assertEquals(base.accent, themed.accent)
+        assertEquals(base.playing, themed.playing)
+        assertEquals(base.buttonShape, themed.buttonShape)
+        assertEquals(base.playerStyle, themed.playerStyle)
+        // Customization options still round-trip through the theme JSON.
+        val restored = ThemeJson.fromJson(themed.toJson())!!
+        assertEquals(themed, restored)
+    }
+
     private fun buildOldId3(title: String): ByteArray {
         val framePayload = byteArrayOf(0) + title.toByteArray(Charsets.ISO_8859_1)
         val frame = ByteArrayOutputStream()

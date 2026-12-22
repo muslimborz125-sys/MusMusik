@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MusMusik" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#FF9B6CFF</item>
+        <item name="colorPrimaryDark">#FF080910</item>
+        <item name="colorAccent">#FF9B6CFF</item>
+        <item name="android:windowBackground">#FF0B0C11</item>
+        <item name="android:textColorPrimary">#FFF3F4F8</item>
+        <item name="android:textColorSecondary">#FFB8BCC8</item>
+        <item name="android:statusBarColor">#FF0B0C11</item>
+        <item name="android:navigationBarColor">#FF0B0C11</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="alertDialogTheme">@style/Theme.MusMusik.Dialog</item>
+        <item name="android:alertDialogTheme">@style/Theme.MusMusik.Dialog</item>
+    </style>
+
+    <style name="Theme.MusMusik.Dialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="colorAccent">#FF9B6CFF</item>
+        <item name="android:textColorPrimary">#FFF3F4F8</item>
+        <item name="android:textColorSecondary">#FFB8BCC8</item>
+        <item name="android:textColorAlertDialogListItem">#FFF3F4F8</item>
+    </style>
+</resources>

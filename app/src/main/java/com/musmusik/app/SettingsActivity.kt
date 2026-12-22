@@ -153,24 +153,47 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
+        ThemeUi.applyWindow(this, theme)
         window.decorView.background = ThemeUi.screenBackground(theme)
+        findViewById<View>(R.id.settingsRoot)?.background = ThemeUi.screenBackground(theme)
         for (id in listOf(R.id.btnRescan, R.id.btnFullRebuild, R.id.btnExportReport,
-            R.id.btnBack, R.id.btnThemes, R.id.btnWriteAllTags)) {
-            findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, id == R.id.btnWriteAllTags) }
+            R.id.btnBack, R.id.btnWriteAllTags)) {
+            findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
+        }
+        findViewById<Button>(R.id.btnThemes)?.let {
+            ThemeUi.styleTextButton(it, theme, true)
+            it.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
+                ThemeCustomization.contrastText(theme.accent)
+            ))
         }
         for (id in listOf(R.id.aiApiKey, R.id.aiBaseUrl, R.id.aiModel, R.id.acoustIdKey)) {
-            findViewById<EditText>(id)?.let { ThemeUi.styleInput(it, theme) }
+            findViewById<EditText>(id)?.let {
+                ThemeUi.styleInput(it, theme)
+                it.setPadding(dp(14), 0, dp(14), 0)
+                it.gravity = android.view.Gravity.CENTER_VERTICAL
+            }
         }
         ThemeUi.styleSpinner(providerSpinner, theme)
         switchAuto.setTextColor(theme.textPrimary)
         statusText.setTextColor(theme.playing)
-        // Update labels / contrast quickly for every text child.
         val root = window.decorView
         fun walk(view: View) {
-            if (view is TextView && view !== statusText && view !== switchAuto &&
-                view !is Button && view !is EditText && view !is SwitchCompat) {
-                val sp = view.textSize / resources.displayMetrics.scaledDensity
-                view.setTextColor(if (sp >= 16f) theme.textPrimary else theme.textSecondary)
+            if (view.tag == "card") {
+                ThemeUi.styleCard(view, theme, 24f, strong = false, elevated = true)
+            }
+            if (view is TextView) {
+                when {
+                    view === statusText || view === switchAuto -> {}
+                    view is Button || view is EditText || view is SwitchCompat -> {}
+                    view.tag == "accent" -> {
+                        view.setTextColor(theme.accent)
+                        view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)
+                    }
+                    else -> {
+                        val sp = view.textSize / resources.displayMetrics.scaledDensity
+                        view.setTextColor(if (sp >= 13.2f) theme.textPrimary else theme.textSecondary)
+                    }
+                }
             }
             if (view is android.view.ViewGroup) {
                 for (i in 0 until view.childCount) walk(view.getChildAt(i))
@@ -178,6 +201,8 @@ class SettingsActivity : AppCompatActivity() {
         }
         walk(root)
     }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun writeAllTags(button: Button, filterUris: Collection<String>?) {
         button.isEnabled = false
@@ -194,7 +219,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         if (targets.isEmpty()) {
             button.isEnabled = true
-            button.text = "ЗАПИСАТЬ ОПРЕДЕЛЁННЫЕ ДАННЫЕ В ТЕГИ ФАЙЛОВ"
+            button.text = "ЗАПИСАТЬ ДАННЫЕ В ТЕГИ ФАЙЛОВ"
             Toast.makeText(this, "Нет данных для записи", Toast.LENGTH_SHORT).show()
             return
         }
@@ -242,7 +267,7 @@ class SettingsActivity : AppCompatActivity() {
             runOnUiThread {
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     button.isEnabled = true
-                    button.text = "ЗАПИСАТЬ ОПРЕДЕЛЁННЫЕ ДАННЫЕ В ТЕГИ ФАЙЛОВ"
+                    button.text = "ЗАПИСАТЬ ДАННЫЕ В ТЕГИ ФАЙЛОВ"
                     statusText.text = summary
                     Toast.makeText(activity, summary, Toast.LENGTH_LONG).show()
                 }

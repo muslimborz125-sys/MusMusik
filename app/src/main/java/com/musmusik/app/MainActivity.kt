@@ -226,6 +226,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
+        ThemeUi.applyWindow(this, theme)
         val root = findViewById<View>(R.id.playerRoot)
         root.background = ThemeUi.playerBackground(theme)
         findViewById<TextView>(R.id.headerText)?.setTextColor(theme.accent)
@@ -235,20 +236,31 @@ class MainActivity : AppCompatActivity() {
         durationText.setTextColor(theme.textSecondary)
         counterText.setTextColor(theme.textSecondary)
 
+        findViewById<View>(R.id.infoCard)?.let {
+            ThemeUi.styleCard(it, theme, 24f, strong = true, elevated = true)
+        }
+        findViewById<View>(R.id.progressCard)?.let {
+            ThemeUi.styleCard(it, theme, 22f, strong = false, elevated = false)
+        }
+        ThemeUi.styleSeekBar(seekBar, theme)
+
         val cover = coverImage
-        val desired = dp(if (theme.bigCover) 300 else 220)
+        val screenH = resources.displayMetrics.heightPixels
+        val desired = minOf(
+            dp(if (theme.bigCover) 300 else 220),
+            (screenH * 0.32f).toInt().coerceAtLeast(dp(150))
+        )
         val lp = cover.layoutParams
         if (lp.width != desired || lp.height != desired) {
             lp.width = desired
             lp.height = desired
             cover.layoutParams = lp
         }
-        ThemeUi.applyCoverShape(cover, theme, 24f)
-        if (theme.glow) {
-            cover.elevation = dp(10).toFloat()
-        } else {
-            cover.elevation = 0f
-        }
+        cover.setPadding(dp(8), dp(8), dp(8), dp(8))
+        cover.background = ThemeUi.heroBackground(theme, 30f)
+        cover.clipToOutline = true
+        ThemeUi.applyCoverShape(cover, theme, 26f)
+        cover.elevation = if (theme.glow) dp(14).toFloat() else 0f
 
         val controls = findViewById<LinearLayout>(R.id.playerControls)
         val parent = controls.parent as? LinearLayout
@@ -257,7 +269,9 @@ class MainActivity : AppCompatActivity() {
             if (theme.controlsPosition == AppTheme.POSITION_TOP) {
                 parent.addView(controls, 1.coerceAtMost(parent.childCount))
             } else {
-                parent.addView(controls)
+                val anchor = parent.findViewById<View>(R.id.secondaryControls)
+                val idx = if (anchor != null) parent.indexOfChild(anchor) else parent.childCount
+                parent.addView(controls, idx.coerceIn(0, parent.childCount))
             }
             parent.tag = theme.controlsPosition
         }
@@ -271,20 +285,15 @@ class MainActivity : AppCompatActivity() {
             ThemeUi.styleIconButton(b, theme, accentFill = b === btnPlay)
         }
         ThemeUi.styleIconButton(btnStop, theme, false)
-        val favorite = btnHeart
-        ThemeUi.styleIconButton(favorite, theme, accentFill = false)
+        ThemeUi.styleIconButton(btnHeart, theme, false, iconTint = theme.playing)
         val queue = findViewById<ImageButton>(R.id.btnQueue)
         ThemeUi.styleIconButton(queue, theme, false)
         val lastPlay = findViewById<ImageButton>(R.id.btnLastPlay)
         val lastClose = findViewById<ImageButton>(R.id.btnLastClose)
         ThemeUi.styleIconButton(lastPlay, theme, true)
         ThemeUi.styleIconButton(lastClose, theme, false)
-        lastTrackBar.background = ThemeUi.rounded(theme.surface, 14f, theme.accent, 1f)
+        lastTrackBar.background = ThemeUi.glassCard(theme, 20f, 60, strong = true)
         lastTrackName.setTextColor(theme.textPrimary)
-
-        seekBar.progressTintList = ColorStateList.valueOf(theme.accent)
-        seekBar.thumbTintList = ColorStateList.valueOf(theme.playing)
-        seekBar.progressBackgroundTintList = ColorStateList.valueOf(ThemeUi.withAlpha(theme.textSecondary, 70))
 
         // Keep button state alphas after the theme reset.
         btnShuffle.alpha = if (PlayerEngine.isShuffled()) 1f else 0.4f
