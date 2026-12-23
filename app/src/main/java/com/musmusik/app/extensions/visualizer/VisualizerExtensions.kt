@@ -129,7 +129,7 @@ private fun VisualizerView.setBassHitReaction(theme: AppTheme, timeMs: Long) {
         val expandR = min(w, h) * 0.3f * intensity
         p.style = Paint.Style.STROKE
         p.strokeWidth = max(2f, min(w, h) * 0.03f)
-        p.color = withAlpha(theme.accent, (180 + intensity * 70).coerceAtLeast(0).coerceAtMost(255))
+        p.color = withAlpha(theme.accent, (180 + intensity * 70).coerceAtLeast(0).coerceAtMost(255).toInt())
         
         canvas.drawCircle(cx, cy, expandR + 10f, p)
         
@@ -145,7 +145,7 @@ private fun VisualizerView.setBassHitReaction(theme: AppTheme, timeMs: Long) {
         for (i in 0 until barCount) {
             val barH = h * 0.1f * intensity * (i + 1) / barCount
             val barX = cx - (min(w, h) * 0.25f) / 2f + i * barW
-            p.color = withAlpha(theme.accent, (200 - i * 25).coerceAtLeast(0).coerceAtMost(255))
+            p.color = withAlpha(theme.accent, (200 - i * 25).coerceAtLeast(0).coerceAtMost(255).toInt())
             p.strokeWidth = 2f
             canvas.drawRoundRect(
                 RectF(barX, cy - barH / 2f, barX + barW, cy + barH / 2f),
@@ -221,7 +221,7 @@ private fun VisualizerView.setFrequencyBandVisualization(theme: AppTheme, timeMs
     if (bass > 0.3f) {
         val bassR = min(w, h) * 0.2f * bass.coerceIn(0f, 1f)
         val bassP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(theme.accent, (200 * bass).coerceAtLeast(0).coerceAtMost(255))
+            color = withAlpha(theme.accent, (200 * bass).coerceAtLeast(0).coerceAtMost(255).toInt())
             style = Paint.Style.STROKE
             strokeWidth = max(2f, min(w, h) * 0.02f)
         }
@@ -253,7 +253,7 @@ private fun VisualizerView.setSpatial3DVisualization(theme: AppTheme, timeMs: Lo
         
         val startAngle = (timeMs % 3000) / 3000f * PI * 2
         
-        p.color = withAlpha(theme.accent, alpha.coerceAtLeast(0).coerceAtMost(255))
+        p.color = withAlpha(theme.accent, alpha.coerceAtLeast(0).coerceAtMost(255).toInt())
         p.strokeWidth = max(1f, min(w, h) * 0.008f * (1f - layer * 0.1f))
         p.style = Paint.Style.STROKE
         
@@ -400,7 +400,7 @@ private fun VisualizerView.setGradientRipples(theme: AppTheme, timeMs: Long) {
         // Create gradient shader
         p.shader = RadialGradient(cx, cy, radius,
             intArrayOf(
-                withAlpha(theme.accent, (180 * intensity).coerceAtLeast(0).coerceAtMost(255)),
+                withAlpha(theme.accent, (180 * intensity).coerceAtLeast(0).coerceAtMost(255).toInt()),
                 withAlpha(theme.accentSecondary, (100 * intensity).coerceAtLeast(0).coerceAtMost(255)),
                 Color.TRANSPARENT
             ),
@@ -411,7 +411,7 @@ private fun VisualizerView.setGradientRipples(theme: AppTheme, timeMs: Long) {
         
         // Inner circle
         p.shader = null
-        p.color = withAlpha(theme.accent, (120 * intensity).coerceAtLeast(0).coerceAtMost(255))
+        p.color = withAlpha(theme.accent, (120 * intensity).coerceAtLeast(0).coerceAtMost(255).toInt())
         p.style = Paint.Style.STROKE
         p.strokeWidth = max(1f, radius * 0.02f)
         canvas.drawCircle(cx, cy, innerR, p)
@@ -447,7 +447,7 @@ private fun VisualizerView.setDiamondPattern(theme: AppTheme, timeMs: Long) {
         val y2 = cy + height / 2f - i * (diamondSize / (barCount + 1)) - diamondSize / (2f * (barCount + 1))
         
         // Color based on band intensity
-        val hue = (i * 45).coerceIn(0f, 359f)
+        val hue = (i * 45f).coerceIn(0f, 359f)
         val color = android.graphics.Color.HSVToColor(
             floatArrayOf(hue, 0.5f, 0.8f + bandVal * 0.2f)
         ).let { it.coerceAtLeast(0) }
@@ -513,7 +513,7 @@ private fun VisualizerView.setHeartBeatVisualization(theme: AppTheme, timeMs: Lo
     )
     
     // Set color based on intensity
-    val heartColor = withAlpha(theme.accent, (180 + level * 70).coerceAtLeast(0).coerceAtMost(255))
+    val heartColor = withAlpha(theme.accent, (180 + level * 70).coerceAtLeast(0).coerceAtMost(255).toInt())
     p.color = heartColor
     p.style = Paint.Style.FILL
     p.setShadowLayer(8f, 0f, 0f, withAlpha(Color.BLACK, 100))
