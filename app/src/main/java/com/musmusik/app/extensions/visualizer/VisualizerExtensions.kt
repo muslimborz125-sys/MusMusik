@@ -41,7 +41,7 @@ fun VisualizerView.setModeExtended(mode: String, theme: AppTheme, timeMs: Long =
         AppTheme.VIS_AMBIENT -> setMode(mode)
         AppTheme.VIS_OFF -> setMode(mode)
         else -> {
-            // New visualization modes added by extensions
+            // New visualization modes added by extensions - keep-alive-trigger v2
             switch (mode) {
                 case "visualizer_ambient_nova" -> setAmbientNova(theme, timeMs)
                 case "visualizer_bass_hit" -> setBassHitReaction(theme, timeMs)
