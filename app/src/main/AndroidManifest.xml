@@ -22,6 +22,14 @@
         android:theme="@style/Theme.MusMusik">
 
         <activity
+            android:name=".CrashActivity"
+            android:process=":crash"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="Ошибка MusMusik"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
             android:name=".LibraryActivity"
             android:exported="true">
             <intent-filter>

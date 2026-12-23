@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +29,9 @@ import androidx.core.content.ContextCompat
 import com.musmusik.app.extensions.cover.setCoverStyleExtended
 import com.musmusik.app.extensions.progress.setProgressStyleExtended
 import com.musmusik.app.extensions.visualizer.setModeExtended
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 
 class MainActivity : AppCompatActivity() {
 
@@ -139,6 +143,7 @@ class MainActivity : AppCompatActivity() {
     private fun isNarrow(): Boolean = screenWidthDp() < 360f
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashHandler()
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
         PlayerEngine.init(this)
@@ -1067,7 +1072,127 @@ class MainActivity : AppCompatActivity() {
         applyTheme(t)
     }
 
+    private fun installCrashHandler() {
+        val appContext = applicationContext
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            val trace = buildCrashTrace(thread, throwable)
+            var crashFile: File? = null
+            try {
+                val file = File(appContext.filesDir, CrashActivity.CRASH_FILE)
+                file.writeText(trace)
+                crashFile = file
+            } catch (error: Throwable) {
+                Log.e(TAG, "Failed to save crash stacktrace", error)
+            }
+            try {
+                appContext.getSharedPreferences("musmusik", MODE_PRIVATE)
+                    .edit()
+                    .putString("last_crash", trace)
+                    .commit()
+            } catch (error: Throwable) {
+                Log.e(TAG, "Failed to persist crash report", error)
+            }
+            try {
+                val intent = Intent(appContext, CrashActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                            Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                    )
+                    putExtra(CrashActivity.EXTRA_TRACE_FILE, crashFile?.absolutePath.orEmpty())
+                }
+                appContext.startActivity(intent)
+            } catch (error: Throwable) {
+                Log.e(TAG, "Failed to open crash screen", error)
+            }
+            try {
+                // Give the system a moment to start the separate :crash process.
+                Thread.sleep(150L)
+            } catch (_: Throwable) {
+            }
+            try {
+                android.os.Process.killProcess(android.os.Process.myPid())
+            } catch (_: Throwable) {
+            }
+            Runtime.getRuntime().halt(1)
+        }
+    }
+
+    private fun buildCrashTrace(thread: Thread, throwable: Throwable): String {
+        val writer = StringWriter()
+        val printer = PrintWriter(writer)
+        printer.println("MusMusik crash report")
+        printer.println("Time: ${java.util.Date()}")
+        printer.println("Thread: ${thread.name} (id=${thread.id})")
+        printer.println(
+            "Device: ${Build.MANUFACTURER} ${Build.MODEL}, " +
+                "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        )
+        printer.println()
+        throwable.printStackTrace(printer)
+        printer.flush()
+        return writer.toString()
+    }
+
+    private fun applyCoverStyleSafely(t: AppTheme) {
+        try {
+            artwork.setCoverStyleExtended(t.coverStyle, t)
+        } catch (error: Throwable) {
+            Log.e(TAG, "Cover style extension failed for ${t.coverStyle}", error)
+            try {
+                artwork.setForcedStyle(null)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun applyProgressStyleSafely(view: WaveSeekBar, t: AppTheme) {
+        try {
+            view.setProgressStyleExtended(t.progressStyle, t)
+        } catch (error: Throwable) {
+            Log.e(TAG, "Progress style extension failed for ${t.progressStyle}", error)
+            try {
+                view.setStyle(t.progressStyle)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun applyProgressStyleSafely(view: VisualizerView, t: AppTheme) {
+        try {
+            view.setProgressStyleExtended(t.progressStyle, t)
+        } catch (error: Throwable) {
+            Log.e(TAG, "Visualizer progress style failed for ${t.progressStyle}", error)
+            try {
+                view.setTheme(t)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun applyVisualizerModeSafely(view: VisualizerView, t: AppTheme) {
+        try {
+            view.setModeExtended(t.visualizer, t)
+        } catch (error: Throwable) {
+            Log.e(TAG, "Visualizer mode extension failed for ${t.visualizer}", error)
+            try {
+                view.setMode(t.visualizer)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun applyTheme(t: AppTheme) {
+        if (!::rootFrame.isInitialized || !::backgroundView.isInitialized ||
+            !::content.isInitialized || !::headerText.isInitialized ||
+            !::artwork.isInitialized || !::seekBar.isInitialized ||
+            !::stageVis.isInitialized || !::barVis.isInitialized ||
+            !::titleBlock.isInitialized || !::controlsRow.isInitialized ||
+            !::secondaryRow.isInitialized || !::lastTrackBar.isInitialized
+        ) {
+            Log.w(TAG, "applyTheme skipped: views are not initialized yet")
+            return
+        }
         ThemeUi.applyWindow(this, t)
         backgroundView.setTheme(t)
         backgroundView.setAnimateAllowed(Motion.enabled(this, t) && !AppearanceSettings.effectsOff(this))
@@ -1095,7 +1220,7 @@ class MainActivity : AppCompatActivity() {
         headerText.textSize = if (narrow) 10f else 11f
 
         artwork.setTheme(t)
-        artwork.setCoverStyleExtended(t.coverStyle, t)
+        applyCoverStyleSafely(t)
         artwork.setAnimateAllowed(Motion.enabled(this, t))
         artwork.setPlaying(PlayerEngine.isPlaying())
 
@@ -1144,7 +1269,7 @@ class MainActivity : AppCompatActivity() {
         ThemeUi.styleIconButton(btnHeart, t, false, iconTint = t.playing)
 
         seekBar.setTheme(t)
-        seekBar.setProgressStyleExtended(t.progressStyle, t)
+        applyProgressStyleSafely(seekBar, t)
         seekBar.setAnimateAllowed(Motion.enabled(this, t))
         seekBar.setPlaying(PlayerEngine.isPlaying())
         timeText.setTextColor(t.textSecondary)
@@ -1162,13 +1287,13 @@ class MainActivity : AppCompatActivity() {
         val effectsOff = AppearanceSettings.effectsOff(this)
         val reduced = !Motion.enabled(this, t) || AppearanceSettings.reduceMotion(this)
         stageVis.setTheme(t)
-        stageVis.setModeExtended(t.visualizer, t)
+        applyVisualizerModeSafely(stageVis, t)
         stageVis.setEffectsOff(effectsOff)
         stageVis.setReducedMotion(reduced)
         stageVis.setPlaying(PlayerEngine.isPlaying())
         barVis.setTheme(t)
-        barVis.setProgressStyleExtended(t.progressStyle, t)
-        barVis.setModeExtended(t.visualizer, t)
+        applyProgressStyleSafely(barVis, t)
+        applyVisualizerModeSafely(barVis, t)
         barVis.setEffectsOff(effectsOff)
         barVis.setReducedMotion(reduced)
         barVis.setPlaying(PlayerEngine.isPlaying())
@@ -1264,6 +1389,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val TAG = "MainActivity"
         private const val MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }
