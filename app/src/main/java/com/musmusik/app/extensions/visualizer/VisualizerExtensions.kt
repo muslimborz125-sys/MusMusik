@@ -1,6 +1,7 @@
 package com.musmusik.app.extensions.visualizer
 
 import com.musmusik.app.AppTheme
+import com.musmusik.app.ThemeManager
 import com.musmusik.app.AudioVisualizerEngine
 import com.musmusik.app.ThemeUi
 import android.content.Context
@@ -101,7 +102,7 @@ private fun VisualizerView.setAmbientNova(theme: AppTheme, timeMs: Long) {
     // Central glow
     val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(cx, cy, baseR * 1.2f,
-            intArrayOf(theme.accent.withAlpha(80), Color.TRANSPARENT),
+            intArrayOf(withAlpha(theme.accent, 80), Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP)
     }
     canvas.drawCircle(cx, cy, baseR * 1.2f, glow)
@@ -128,7 +129,7 @@ private fun VisualizerView.setBassHitReaction(theme: AppTheme, timeMs: Long) {
         val expandR = min(w, h) * 0.3f * intensity
         p.style = Paint.Style.STROKE
         p.strokeWidth = max(2f, min(w, h) * 0.03f)
-        p.color = theme.accent.withAlpha((180 + intensity * 70).coerceAtLeast(0).coerceAtMost(255))
+        p.color = withAlpha(theme.accent, (180 + intensity * 70).coerceAtLeast(0).coerceAtMost(255))
         
         canvas.drawCircle(cx, cy, expandR + 10f, p)
         
@@ -144,7 +145,7 @@ private fun VisualizerView.setBassHitReaction(theme: AppTheme, timeMs: Long) {
         for (i in 0 until barCount) {
             val barH = h * 0.1f * intensity * (i + 1) / barCount
             val barX = cx - (min(w, h) * 0.25f) / 2f + i * barW
-            p.color = theme.accent.withAlpha((200 - i * 25).coerceAtLeast(0).coerceAtMost(255))
+            p.color = withAlpha(theme.accent, (200 - i * 25).coerceAtLeast(0).coerceAtMost(255))
             p.strokeWidth = 2f
             canvas.drawRoundRect(
                 RectF(barX, cy - barH / 2f, barX + barW, cy + barH / 2f),
@@ -220,7 +221,7 @@ private fun VisualizerView.setFrequencyBandVisualization(theme: AppTheme, timeMs
     if (bass > 0.3f) {
         val bassR = min(w, h) * 0.2f * bass.coerceIn(0f, 1f)
         val bassP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.accent.withAlpha((200 * bass).coerceAtLeast(0).coerceAtMost(255))
+            color = withAlpha(theme.accent, (200 * bass).coerceAtLeast(0).coerceAtMost(255))
             style = Paint.Style.STROKE
             strokeWidth = max(2f, min(w, h) * 0.02f)
         }
@@ -252,7 +253,7 @@ private fun VisualizerView.setSpatial3DVisualization(theme: AppTheme, timeMs: Lo
         
         val startAngle = (timeMs % 3000) / 3000f * PI * 2
         
-        p.color = theme.accent.withAlpha(alpha.coerceAtLeast(0).coerceAtMost(255))
+        p.color = withAlpha(theme.accent, alpha.coerceAtLeast(0).coerceAtMost(255))
         p.strokeWidth = max(1f, min(w, h) * 0.008f * (1f - layer * 0.1f))
         p.style = Paint.Style.STROKE
         
@@ -337,7 +338,7 @@ private fun VisualizerView.setWaveParticleHybrid(theme: AppTheme, timeMs: Long) 
     val n = 32
     val mid = h / 2f
     val waveP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = theme.accent.withAlpha(80)
+        color = withAlpha(theme.accent, 80)
         style = Paint.Style.STROKE
         strokeWidth = max(2f, h * 0.03f)
     }
@@ -356,7 +357,7 @@ private fun VisualizerView.setWaveParticleHybrid(theme: AppTheme, timeMs: Long) 
     // Overlay with higher contrast when active
     if (level > 0.1f) {
         val overlayP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.accent.withAlpha(120)
+            color = withAlpha(theme.accent, 120)
             style = Paint.Style.STROKE
             strokeWidth = max(1f, h * 0.015f)
         }
@@ -399,7 +400,7 @@ private fun VisualizerView.setGradientRipples(theme: AppTheme, timeMs: Long) {
         // Create gradient shader
         p.shader = RadialGradient(cx, cy, radius,
             intArrayOf(
-                theme.accent.withAlpha((180 * intensity).coerceAtLeast(0).coerceAtMost(255)),
+                withAlpha(theme.accent, (180 * intensity).coerceAtLeast(0).coerceAtMost(255)),
                 theme.accentSecondary.withAlpha((100 * intensity).coerceAtLeast(0).coerceAtMost(255)),
                 Color.TRANSPARENT
             ),
@@ -410,7 +411,7 @@ private fun VisualizerView.setGradientRipples(theme: AppTheme, timeMs: Long) {
         
         // Inner circle
         p.shader = null
-        p.color = theme.accent.withAlpha((120 * intensity).coerceAtLeast(0).coerceAtMost(255))
+        p.color = withAlpha(theme.accent, (120 * intensity).coerceAtLeast(0).coerceAtMost(255))
         p.style = Paint.Style.STROKE
         p.strokeWidth = max(1f, radius * 0.02f)
         canvas.drawCircle(cx, cy, innerR, p)
@@ -463,7 +464,7 @@ private fun VisualizerView.setDiamondPattern(theme: AppTheme, timeMs: Long) {
     }
     
     // Center outline
-    p.color = theme.accent.withAlpha(200)
+    p.color = withAlpha(theme.accent, 200)
     p.strokeWidth = max(2f, diamondSize * 0.02f)
     canvas.drawRoundRect(
         RectF(cx - diamondSize, cy - diamondSize, cx + diamondSize, cy + diamondSize),
@@ -512,7 +513,7 @@ private fun VisualizerView.setHeartBeatVisualization(theme: AppTheme, timeMs: Lo
     )
     
     // Set color based on intensity
-    val heartColor = theme.accent.withAlpha((180 + level * 70).coerceAtLeast(0).coerceAtMost(255))
+    val heartColor = withAlpha(theme.accent, (180 + level * 70).coerceAtLeast(0).coerceAtMost(255))
     p.color = heartColor
     p.style = Paint.Style.FILL
     p.setShadowLayer(8f, 0f, 0f, android.graphics.Color.BLACK.withAlpha(100))
@@ -524,7 +525,7 @@ private fun VisualizerView.setHeartBeatVisualization(theme: AppTheme, timeMs: Lo
     // Inner glow when bass is strong
     if (bass > 0.4f) {
         val glowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.accent.withAlpha(100)
+            color = withAlpha(theme.accent, 100)
             style = Paint.Style.STROKE
             strokeWidth = max(2f, min(w, h) * 0.03f)
         }
@@ -536,7 +537,7 @@ private fun VisualizerView.setHeartBeatVisualization(theme: AppTheme, timeMs: Lo
     val pulseAlpha = (100 + level * 150).coerceAtLeast(0).coerceAtMost(255)
     
     val pulseP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = theme.accent.withAlpha(pulseAlpha)
+        color = withAlpha(theme.accent, pulseAlpha)
         style = Paint.Style.STROKE
         strokeWidth = max(2f, min(w, h) * 0.02f)
     }
