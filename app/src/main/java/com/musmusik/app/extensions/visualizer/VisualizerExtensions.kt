@@ -90,7 +90,7 @@ private fun VisualizerView.setAmbientNova(theme: AppTheme, timeMs: Long) {
         ).let { it.coerceAtLeast(0) }
         
         p.color = color
-        p.alpha = (180 + level * 80).coerceAtLeast(0).coerceAtMost(255)
+        p.alpha = (180 + level * 80).coerceAtLeast(0).coerceAtMost(255).toInt()
         
         val sweep = 360f
         canvas.drawArc(
@@ -199,7 +199,7 @@ private fun VisualizerView.setFrequencyBandVisualization(theme: AppTheme, timeMs
         ).let { it.coerceAtLeast(0) }
         
         p.color = color
-        p.alpha = (150 + bandVal * 100).coerceAtLeast(0).coerceAtMost(255)
+        p.alpha = (150 + bandVal * 100).coerceAtLeast(0).coerceAtMost(255).toInt()
         
         // Draw arc segment
         val startX = cx + cos(angle1) * radius
@@ -329,7 +329,7 @@ private fun VisualizerView.setWaveParticleHybrid(theme: AppTheme, timeMs: Long) 
         val a = (60 + 120 * band + 60 * level).coerceAtLeast(0).coerceAtMost(255)
         
         p.color = if (i % 2 == 0) theme.accent else theme.accentSecondary
-        p.alpha = a.coerceAtLeast(0).coerceAtMost(255)
+        p.alpha = a.coerceAtLeast(0).coerceAtMost(255).toInt()
         p.style = Paint.Style.FILL
         canvas.drawCircle(x, y, size, p)
     }
@@ -453,7 +453,7 @@ private fun VisualizerView.setDiamondPattern(theme: AppTheme, timeMs: Long) {
         ).let { it.coerceAtLeast(0) }
         
         p.color = color
-        p.alpha = (150 + bandVal * 100).coerceAtLeast(0).coerceAtMost(255)
+        p.alpha = (150 + bandVal * 100).coerceAtLeast(0).coerceAtMost(255).toInt()
         p.strokeWidth = max(1f, barW * 0.1f)
         
         // Draw diamond
@@ -534,7 +534,7 @@ private fun VisualizerView.setHeartBeatVisualization(theme: AppTheme, timeMs: Lo
     
     // Beat indicator - outer circle pulse
     val pulseR = min(w, h) * 0.4f * (0.8f + level * 0.4f)
-    val pulseAlpha = (100 + level * 150).coerceAtLeast(0).coerceAtMost(255)
+    val pulseAlpha = (100 + level * 150).coerceAtLeast(0).coerceAtMost(255).toInt()
     
     val pulseP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = withAlpha(theme.accent, pulseAlpha)
