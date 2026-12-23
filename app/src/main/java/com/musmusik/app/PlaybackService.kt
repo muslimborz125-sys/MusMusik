@@ -144,7 +144,7 @@ class PlaybackService : Service() {
             override fun onSeekTo(pos: Long) {
                 PlayerEngine.seekTo(pos.coerceIn(0L, PlayerEngine.duration().toLong().coerceAtLeast(0L)).toInt())
             }
-            override fun onCustomAction(action: String?, extras: Bundle?) {
+            override fun onCustomAction(action: String, extras: Bundle?) {
                 when (action) {
                     ACTION_FAVORITE -> PlayerEngine.toggleFavorite()
                     ACTION_STOP -> PlayerEngine.stop()

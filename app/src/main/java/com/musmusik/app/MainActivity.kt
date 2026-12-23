@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var builtSignature = ""
     private val styledCards = ArrayList<Pair<View, String>>()
     private var coverSizePx = 0
+    private var displayDuration = 0
     private var wasPlaying = false
     private var shownFav = false
     private var sleepTimerEndAt = 0L
@@ -110,8 +111,11 @@ class MainActivity : AppCompatActivity() {
                 if (duration > 0) {
                     seekBar.setMaxDuration(duration)
                     if (!seekBar.isDragging) seekBar.setProgressMs(position)
-                    timeText.text = formatTime(position)
-                    durationText.text = formatTime(duration)
+                    if (!seekBar.isDragging) timeText.text = formatTime(position)
+                    if (displayDuration != duration) {
+                        durationText.text = formatTime(duration)
+                        displayDuration = duration
+                    }
                 }
                 val playing = PlayerEngine.isPlaying()
                 if (playing != wasPlaying) {
@@ -119,11 +123,7 @@ class MainActivity : AppCompatActivity() {
                     btnPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
                     applyPlaybackVisualState(playing)
                 }
-                if (playing) {
-                    attachVisualizer()
-                    stageVis.setPlaying(true)
-                    barVis.setPlaying(true)
-                }
+                if (playing && !AudioVisualizerEngine.isActive) attachVisualizer()
                 updateTimerUi()
             }
             handler.postDelayed(this, 250)
@@ -186,6 +186,7 @@ class MainActivity : AppCompatActivity() {
         if (PlayerEngine.isPrepared) savePosition(PlayerEngine.position())
         PlayerEngine.removeListener(engineListener)
         handler.removeCallbacks(updater)
+        if (::artwork.isInitialized) applyPlaybackVisualState(false)
         AudioVisualizerEngine.release()
     }
 
@@ -230,8 +231,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun attachVisualizer() {
-        if (!visualizerAllowed() || !PlayerEngine.isPrepared) {
-            if (!visualizerAllowed()) AudioVisualizerEngine.release()
+        if (!visualizerAllowed() || !PlayerEngine.isPrepared || !PlayerEngine.isPlaying()) {
+            AudioVisualizerEngine.release()
             return
         }
         if (!hasAudioPermission()) return
@@ -348,7 +349,8 @@ class MainActivity : AppCompatActivity() {
         barVis.setPlaying(playing)
         backgroundView.setPlaying(playing)
         btnPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
-        if (playing) attachVisualizer()
+        btnPlay.contentDescription = if (playing) "Пауза" else "Играть"
+        if (playing) attachVisualizer() else AudioVisualizerEngine.release()
     }
 
     private fun setupLastTrackBar() {
@@ -390,6 +392,7 @@ class MainActivity : AppCompatActivity() {
             artistText.text = ""
             timeText.text = "0:00"
             durationText.text = "0:00"
+            displayDuration = 0
             counterText.text = ""
             seekBar.setMaxDuration(1)
             seekBar.setProgressMs(0)
@@ -533,9 +536,11 @@ class MainActivity : AppCompatActivity() {
         seekBar.setOnSeekListener(object : WaveSeekBar.OnSeekListener {
             override fun onSeek(progress: Int, fromUser: Boolean) {
                 if (fromUser && PlayerEngine.isPrepared) {
-                    PlayerEngine.seekTo(progress)
                     timeText.text = formatTime(progress)
                 }
+            }
+            override fun onStopTracking() {
+                if (PlayerEngine.isPrepared) PlayerEngine.seekTo(seekBar.progress())
             }
         })
         timesRow = LinearLayout(this).apply {
@@ -639,14 +644,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun linearVis(mode: String): Boolean = when (mode) {
         AppTheme.VIS_BARS, AppTheme.VIS_MIRROR, AppTheme.VIS_WAVE,
-        AppTheme.VIS_LINES, AppTheme.VIS_SPECTRUM_WAVE -> true
+        AppTheme.VIS_LINES, AppTheme.VIS_SPECTRUM_WAVE, AppTheme.VIS_FREQUENCY_BAND,
+        AppTheme.VIS_WAVE_PARTICLE, AppTheme.VIS_SPATIAL_3D, AppTheme.VIS_HEART_BEAT, "meter" -> true
         else -> false
     }
 
     private fun circularVis(mode: String): Boolean =
         mode != AppTheme.VIS_OFF && !linearVis(mode)
 
-    private fun barHeightDp(t: AppTheme): Int = when (t.playerLayout) {
+    private fun barHeightDp(t: AppTheme): Int = if (t.visualizer == "meter") 88 else when (t.playerLayout) {
         AppTheme.LAYOUT_HERO -> 62
         AppTheme.LAYOUT_CINEMATIC -> 72
         AppTheme.LAYOUT_COMPACT -> 40

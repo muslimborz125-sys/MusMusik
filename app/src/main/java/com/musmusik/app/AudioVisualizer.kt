@@ -41,7 +41,14 @@ object AudioVisualizerEngine {
     private var lastError: String = ""
 
     private val bands = FloatArray(BAND_COUNT)
-    private val rawBands = FloatArray(BAND_COUNT)
+    private val newBands = FloatArray(BAND_COUNT)
+    private val edges = IntArray(BAND_COUNT + 1)
+    private var lastBins = 0
+    private var lastRate = 0
+    private var bassEnd = 1
+    private var midEnd = 2
+    private var failedSession = -1
+    private var retryAt = 0L
     private val waveform = FloatArray(256)
     private val lock = Any()
 
@@ -57,22 +64,26 @@ object AudioVisualizerEngine {
         if (sessionId == 0) return false
         synchronized(this) {
             if (enabled && attachedSession == sessionId && visualizer != null) return true
+            if (sessionId == failedSession && android.os.SystemClock.elapsedRealtime() < retryAt) return false
             releaseInternal()
             return try {
                 val sizeRange = Visualizer.getCaptureSizeRange()
                 val captureSize = sizeRange[1].coerceAtMost(1024).coerceAtLeast(256)
                 val v = Visualizer(sessionId)
-                v.captureSize = captureSize
-                v.setDataCaptureListener(
+                visualizer = v
+                check(v.setCaptureSize(captureSize) == Visualizer.SUCCESS)
+                val result = v.setDataCaptureListener(
                     object : Visualizer.OnDataCaptureListener {
                         override fun onWaveFormDataCapture(
                             visualizer: Visualizer?, waveForm: ByteArray?, samplingRate: Int
                         ) {
-                            if (waveForm == null) return
+                            if (visualizer !== v || this@AudioVisualizerEngine.visualizer !== v || waveForm == null || waveForm.isEmpty()) return
                             synchronized(lock) {
                                 val n = min(waveform.size, waveForm.size)
                                 for (i in 0 until n) {
-                                    waveform[i] = waveForm[i] / 128f
+                                    // Android delivers unsigned 8-bit PCM. Silence is 128.
+                                    val sample = waveForm[i * waveForm.size / n].toInt() and 255
+                                    waveform[i] = (sample - 128) / 128f
                                 }
                             }
                         }
@@ -80,16 +91,16 @@ object AudioVisualizerEngine {
                         override fun onFftDataCapture(
                             visualizer: Visualizer?, fft: ByteArray?, samplingRate: Int
                         ) {
-                            if (fft == null || fft.size < 4) return
-                            processFft(fft)
+                            if (this@AudioVisualizerEngine.visualizer !== v || fft == null || fft.size < 4) return
+                            processFft(fft, samplingRate)
                         }
                     },
                     Visualizer.getMaxCaptureRate() * 3 / 4,
                     true,
                     true
                 )
-                v.enabled = true
-                visualizer = v
+                check(result == Visualizer.SUCCESS && v.setEnabled(true) == Visualizer.SUCCESS)
+                failedSession = -1
                 attachedSession = sessionId
                 enabled = true
                 isActive = true
@@ -97,26 +108,31 @@ object AudioVisualizerEngine {
                 true
             } catch (e: Throwable) {
                 lastError = e.message ?: e.javaClass.simpleName
-                isActive = false
-                enabled = false
-                visualizer = null
+                releaseInternal()
+                failedSession = sessionId
+                retryAt = android.os.SystemClock.elapsedRealtime() + 5000L
                 false
             }
         }
     }
 
-    private fun processFft(fft: ByteArray) {
+    private fun processFft(fft: ByteArray, samplingRate: Int) {
         val bins = fft.size / 2
         if (bins <= 0) return
-        val newBands = FloatArray(BAND_COUNT)
-        // Log-spaced band mapping from ~40 Hz to Nyquist-ish bins.
-        val minBin = 1f
-        val maxBin = (bins - 1).toFloat()
+        // The callback rate is expressed in milli-Hz. Rebuild only on format change.
+        if (lastBins != bins || lastRate != samplingRate) {
+            lastBins = bins
+            lastRate = samplingRate
+            val hzPerBin = samplingRate.coerceAtLeast(1) / 1000f / fft.size
+            for (i in edges.indices) {
+                edges[i] = bins.toFloat().pow(i / BAND_COUNT.toFloat()).toInt().coerceIn(1, bins)
+            }
+            bassEnd = edges.count { it * hzPerBin < 180f }.coerceIn(1, BAND_COUNT - 2)
+            midEnd = edges.count { it * hzPerBin < 3500f }.coerceIn(bassEnd + 1, BAND_COUNT - 1)
+        }
         for (b in 0 until BAND_COUNT) {
-            val f0 = minBin * (maxBin / minBin).pow(b / BAND_COUNT.toFloat())
-            val f1 = minBin * (maxBin / minBin).pow((b + 1) / BAND_COUNT.toFloat())
-            val i0 = f0.toInt().coerceIn(1, bins - 1)
-            val i1 = f1.toInt().coerceIn(i0 + 1, bins)
+            val i0 = edges[b].coerceAtMost(bins - 1)
+            val i1 = edges[b + 1].coerceIn(i0 + 1, bins)
             var sum = 0f
             var count = 0
             for (i in i0 until i1) {
@@ -133,8 +149,6 @@ object AudioVisualizerEngine {
             newBands[b] = norm
         }
         var bassSum = 0f; var midSum = 0f; var trebleSum = 0f
-        val bassEnd = 10
-        val midEnd = 32
         for (b in 0 until BAND_COUNT) {
             when {
                 b < bassEnd -> bassSum += newBands[b]
@@ -153,7 +167,6 @@ object AudioVisualizerEngine {
                 // fast attack, gentle release
                 bands[i] = if (target > cur) cur + (target - cur) * 0.65f
                 else cur + (target - cur) * 0.16f
-                rawBands[i] = target
             }
         }
         level = if (newLevel > level) level + (newLevel - level) * 0.6f else level + (newLevel - level) * 0.12f
@@ -171,8 +184,7 @@ object AudioVisualizerEngine {
         level *= 0.8f; bass *= 0.8f; mid *= 0.8f; treble *= 0.8f
     }
 
-    fun copyBands(count: Int): FloatArray {
-        val out = FloatArray(count)
+    fun copyBands(count: Int, out: FloatArray = FloatArray(count)): FloatArray {
         synchronized(lock) {
             if (count <= 0) return out
             for (i in 0 until count) {
@@ -186,8 +198,7 @@ object AudioVisualizerEngine {
         return out
     }
 
-    fun copyWaveform(count: Int): FloatArray {
-        val out = FloatArray(count)
+    fun copyWaveform(count: Int, out: FloatArray = FloatArray(count)): FloatArray {
         synchronized(lock) {
             if (count <= 0) return out
             for (i in 0 until count) {
@@ -210,6 +221,9 @@ object AudioVisualizerEngine {
     private fun releaseInternal() {
         try {
             visualizer?.enabled = false
+        } catch (_: Throwable) {
+        }
+        try {
             visualizer?.release()
         } catch (_: Throwable) {
         }
@@ -253,7 +267,7 @@ class VisualizerView @JvmOverloads constructor(
     private val ticker = object : Runnable {
         override fun run() {
             if (!attached || !windowVisible || !shouldTick()) return
-            val now = System.currentTimeMillis()
+            val now = android.os.SystemClock.uptimeMillis()
             if (!playing) {
                 if (decayTicks > 0) {
                     AudioVisualizerEngine.decay()
@@ -272,19 +286,21 @@ class VisualizerView @JvmOverloads constructor(
     }
 
     private fun shouldTick(): Boolean =
-        visibility == View.VISIBLE && mode != AppTheme.VIS_OFF && (playing || decayTicks > 0)
+        isShown && !effectsOff && mode != AppTheme.VIS_OFF && (playing || decayTicks > 0)
 
     private fun updateTicker() {
         handler.removeCallbacks(ticker)
         if (attached && windowVisible && shouldTick()) {
-            timeMs = System.currentTimeMillis()
+            timeMs = android.os.SystemClock.uptimeMillis()
             handler.post(ticker)
         }
     }
 
-    init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
-    }
+    private val bandsBuffer = FloatArray(64)
+    private val waveBuffer = FloatArray(64)
+    private val silentBuffer = FloatArray(64)
+    private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trace = Path()
 
     fun setTheme(theme: AppTheme) {
         this.theme = theme
@@ -369,14 +385,14 @@ class VisualizerView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val active = playing && AudioVisualizerEngine.isActive
-        val bands = if (active) AudioVisualizerEngine.copyBands(64) else FloatArray(64)
-        val wave = if (active) AudioVisualizerEngine.copyWaveform(64) else FloatArray(64)
+        val active = (playing || decayTicks > 0) && !effectsOff && AudioVisualizerEngine.isActive
+        val bands = if (active) AudioVisualizerEngine.copyBands(64, bandsBuffer) else silentBuffer
+        val wave = if (active) AudioVisualizerEngine.copyWaveform(64, waveBuffer) else silentBuffer
         val level = if (active) AudioVisualizerEngine.level else 0f
         val bass = if (active) AudioVisualizerEngine.bass else 0f
         val mid = if (active) AudioVisualizerEngine.mid else 0f
         val treble = if (active) AudioVisualizerEngine.treble else 0f
-        val t = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+        val t = if (!active || reducedMotion) 0f else (timeMs % 3600000L) / 1000f
         val cx = if (stageCx >= 0f) stageCx else w / 2f
         val cy = if (stageCy >= 0f) stageCy else h / 2f
         val baseR = if (stageRadius > 0f) stageRadius else min(w, h) * 0.24f
@@ -393,9 +409,132 @@ class VisualizerView @JvmOverloads constructor(
             AppTheme.VIS_LINES -> drawLines(canvas, w, h, bands, level, t, active)
             AppTheme.VIS_SPECTRUM_WAVE -> drawSpectrumWave(canvas, w, h, bands, active)
             AppTheme.VIS_AMBIENT -> drawAmbient(canvas, w, h, bass, mid, treble, level, t, active)
+            AppTheme.VIS_AMBIENT_NOVA, AppTheme.VIS_BASS_HIT, AppTheme.VIS_FREQUENCY_BAND,
+            AppTheme.VIS_SPATIAL_3D, AppTheme.VIS_WAVE_PARTICLE, AppTheme.VIS_GRADIENT_RIPPLES,
+            AppTheme.VIS_DIAMOND_PATTERN, AppTheme.VIS_HEART_BEAT, "meter" ->
+                drawStudio(canvas, w, h, cx, cy, baseR, bands, wave, bass, mid, treble)
             else -> drawBars(canvas, w, h, bands, active)
         }
     }
+
+    /** Extra modes use the same frame and filters as the original spectrum. */
+    private fun drawStudio(c: Canvas, w: Float, h: Float, x: Float, y: Float, radius: Float,
+                           band: FloatArray, wave: FloatArray, low: Float, body: Float, high: Float) {
+        val p = detailPaint
+        p.reset()
+        p.isAntiAlias = true
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = max(1.5f, min(w, h) * .012f)
+        p.style = Paint.Style.STROKE
+        val r = min(radius, min(w, h) * .38f)
+        when (mode) {
+            "meter" -> {
+                // Both dials measure frequency groups, never fictitious stereo channels.
+                for (i in 0..1) {
+                    val ox = w * if (i == 0) .247f else .753f
+                    val length = min(w * .245f, h * 1.04f)
+                    val pivot = h * 1.18f
+                    p.style = Paint.Style.FILL
+                    p.color = alpha(theme.surface, 218)
+                    c.drawRoundRect(ox - w * .235f, 0f, ox + w * .235f, h, h * .09f, h * .09f, p)
+                    for (j in 0..24) {
+                        val angle = (j - 12) * .07f
+                        val inner = length * if (j % 4 == 0) .84f else .94f
+                        p.strokeWidth = if (j % 4 == 0) h * .017f else h * .008f
+                        p.color = if (j > 19) 0xfffa6141.toInt() else accent()
+                        c.drawLine(ox + sin(angle) * length, pivot - cos(angle) * length,
+                            ox + sin(angle) * inner, pivot - cos(angle) * inner, p)
+                    }
+                    val v = if (i == 0) low else (body + high) * .7f
+                    val a = -.84f + 1.68f * kotlin.math.sqrt(v.coerceIn(0f, 1f))
+                    p.color = theme.textPrimary
+                    p.strokeWidth = h * .017f
+                    c.drawLine(ox, pivot, ox + sin(a) * length, pivot - cos(a) * length, p)
+                    p.textSize = h * .135f
+                    p.textAlign = Paint.Align.CENTER
+                    p.typeface = android.graphics.Typeface.MONOSPACE
+                    c.drawText(if (i == 0) "LOW" else "MID • HIGH", ox, h * .84f, p)
+                }
+            }
+            AppTheme.VIS_FREQUENCY_BAND -> {
+                p.style = Paint.Style.FILL
+                for (i in 0 until 32) {
+                    val count = (kotlin.math.sqrt(band[i * 2]) * 10).toInt()
+                    for (j in 0..count) {
+                        p.color = if (j > 7) secondary() else alpha(accent(), 100 + j * 18)
+                        c.drawRect(i * w / 32, h - (j + .85f) * h / 11, (i + .78f) * w / 32, h - j * h / 11, p)
+                    }
+                }
+            }
+            AppTheme.VIS_SPATIAL_3D -> {
+                for (k in 6 downTo 0) {
+                    trace.rewind()
+                    p.color = alpha(ThemeUi.blend(accent(), secondary(), k / 6f), 250 - k * 28)
+                    for (i in 0..45) {
+                        val px = w * (.065f + (i / 45f - .5f) * (.86f - .04f * k) + .43f + k * .008f)
+                        val py = h * (.96f - .07f * k - kotlin.math.sqrt(band[i + k * 3]) * .51f)
+                        if (i == 0) trace.moveTo(px, py) else trace.lineTo(px, py)
+                    }
+                    c.drawPath(trace, p)
+                }
+            }
+            AppTheme.VIS_WAVE_PARTICLE, AppTheme.VIS_HEART_BEAT -> {
+                trace.rewind()
+                p.strokeWidth = max(1.4f, h * .021f)
+                for (i in wave.indices) {
+                    val px = w * i / wave.lastIndex
+                    val py = h * (.5f - wave[i] * .46f)
+                    if (mode == AppTheme.VIS_WAVE_PARTICLE) {
+                        p.color = ThemeUi.blend(accent(), secondary(), i / 63f)
+                        p.style = Paint.Style.FILL
+                        c.drawCircle(px, py, h * (.011f + band[i] * .056f), p)
+                    } else {
+                        val taper = 1f - abs(i / 31.5f - 1f)
+                        val v = h * .5f + (py - h * .5f) * taper * taper
+                        if (i == 0) trace.moveTo(px, v) else trace.lineTo(px, v)
+                    }
+                }
+                p.color = accent()
+                c.drawPath(trace, p)
+            }
+            AppTheme.VIS_GRADIENT_RIPPLES -> {
+                for (i in 0..3) {
+                    p.color = alpha(ThemeUi.blend(accent(), secondary(), i / 3f), 200 - i * 36)
+                    val rx = r * (1.01f + i * .074f + band[i * 14] * .12f)
+                    c.drawOval(x - rx, y - rx * .9f, x + rx, y + rx * .9f, p)
+                }
+            }
+            AppTheme.VIS_BASS_HIT -> {
+                p.color = alpha(accent(), 60 + (low * 180).toInt())
+                p.strokeWidth = r * (.015f + low * .14f)
+                c.drawCircle(x, y, r * (1.01f + low * .2f), p)
+                p.color = secondary()
+                p.strokeWidth = r * .014f
+                c.drawCircle(x, y, r * (1.12f + body * .18f), p)
+            }
+            AppTheme.VIS_DIAMOND_PATTERN -> {
+                for (i in 0..2) {
+                    c.save()
+                    c.rotate(45f + (i - 1) * (8f + high * 28f), x, y)
+                    val side = r * (.76f + i * .08f + band[6 + i * 20] * .12f)
+                    p.color = alpha(if (i == 1) accent() else secondary(), 205 - i * 35)
+                    c.drawRect(x - side, y - side, x + side, y + side, p)
+                    c.restore()
+                }
+            }
+            else -> {
+                for (i in band.indices) {
+                    val a = i * .09817477f
+                    val f = 1.03f + .28f * band[i]
+                    p.color = alpha(if (i % 3 == 0) secondary() else accent(), 95 + (155 * band[i]).toInt())
+                    p.strokeWidth = r * (.008f + high * .022f)
+                    c.drawLine(x + r * cos(a), y + r * sin(a), x + f * r * cos(a), y + f * r * sin(a), p)
+                    c.drawCircle(x + f * r * cos(a), y + f * r * sin(a), r * (.013f + band[i] * .02f), p)
+                }
+            }
+        }
+    }
+
 
     private fun drawBars(c: Canvas, w: Float, h: Float, bands: FloatArray, active: Boolean) {
         val n = 36
