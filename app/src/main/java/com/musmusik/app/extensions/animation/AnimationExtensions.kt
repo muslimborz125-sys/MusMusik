@@ -10,9 +10,8 @@ import android.view.animation.AnswerAnimation
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.view.animation.RotateAnimation
-import android.viewanimation.ScaleAnimation
-import android.viewanimation.TranslateAnimation
-import kotlin.runExtensions.isNotBlank
+import android.view.animation.ScaleAnimation
+import android.view.animation.TranslateAnimation
 
 /**
  * Extensions for animation styles and systems.
