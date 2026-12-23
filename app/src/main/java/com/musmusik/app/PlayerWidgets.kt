@@ -37,6 +37,8 @@ object Motion {
         val scale = when (theme.animationStyle) {
             AppTheme.ANIM_MINIMAL -> 0.65f
             AppTheme.ANIM_DYNAMIC -> 1.1f
+            AppTheme.ANIM_PULSE -> 1.24f
+            AppTheme.ANIM_SPRING -> 1.18f
             AppTheme.ANIM_CINEMATIC -> 1.35f
             AppTheme.ANIM_ENERGETIC -> 0.8f
             else -> 1f
@@ -52,14 +54,22 @@ object Motion {
             return
         }
         val d = ctx.resources.displayMetrics.density
+        view.animate().cancel()
         view.alpha = 0f
-        view.translationY = distanceDp * d
+        view.translationY = distanceDp * d * when (theme.animationStyle) {
+            AppTheme.ANIM_MINIMAL -> .1f
+            AppTheme.ANIM_CINEMATIC -> 1.8f
+            else -> 1f
+        }
+        val scale = if (theme.animationStyle == AppTheme.ANIM_PULSE) .9f else 1f
+        view.scaleX = scale
+        view.scaleY = scale
         view.animate()
             .alpha(1f)
-            .translationY(0f)
+            .translationY(0f).scaleX(1f).scaleY(1f)
             .setStartDelay(delay)
             .setDuration(duration(ctx, theme, 420L))
-            .setInterpolator(DecelerateInterpolator())
+            .setInterpolator(if (theme.animationStyle == AppTheme.ANIM_SPRING) android.view.animation.OvershootInterpolator(1.3f) else DecelerateInterpolator())
             .start()
     }
 
@@ -161,12 +171,17 @@ class WaveSeekBar @JvmOverloads constructor(
     private var timeMs = 0L
     private var listener: OnSeekListener? = null
     private var lastTickerTime = 0L
+    private var ringGesture = false
+    private val peaks = FloatArray(36)
+    private val samples = FloatArray(64)
+    private val painter = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var startProgress = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
             if (!attached) return
-            val now = System.currentTimeMillis()
+            val now = android.os.SystemClock.uptimeMillis()
             if (now - lastTickerTime >= 33) {
                 timeMs = now
                 lastTickerTime = now
@@ -182,7 +197,6 @@ class WaveSeekBar @JvmOverloads constructor(
         isClickable = true
         isFocusable = true
         contentDescription = "Прогресс воспроизведения"
-        setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
     fun setOnSeekListener(l: OnSeekListener?) { listener = l }
@@ -234,10 +248,15 @@ class WaveSeekBar @JvmOverloads constructor(
 
     private fun updateTicker() {
         val need = attached && windowVisible && visibility == View.VISIBLE && animateAllowed &&
-            (playing || dragging || style == AppTheme.PROGRESS_MOVING)
+            playing && when (style) {
+                AppTheme.PROGRESS_PULSE, AppTheme.PROGRESS_MOVING, AppTheme.PROGRESS_WAVE,
+                AppTheme.PROGRESS_WAVE_ANIMATED, AppTheme.PROGRESS_SPECTRUM,
+                AppTheme.PROGRESS_SPECTRUM_RADAR, AppTheme.PROGRESS_BLOCKS_DYNAMIC -> true
+                else -> false
+            }
         handler.removeCallbacks(ticker)
         if (need) {
-            timeMs = System.currentTimeMillis()
+            timeMs = android.os.SystemClock.uptimeMillis()
             handler.post(ticker)
         }
     }
@@ -270,22 +289,24 @@ class WaveSeekBar @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragging = true
+                startProgress = progressValue
+                ringGesture = isRing() && event.x <= height
                 parent?.requestDisallowInterceptTouchEvent(true)
                 listener?.onStartTracking()
-                updateFromTouch(event.x)
+                updateFromTouch(event.x, event.y)
                 updateTicker()
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 if (dragging) {
-                    updateFromTouch(event.x)
+                    updateFromTouch(event.x, event.y)
                     return true
                 }
             }
             MotionEvent.ACTION_UP -> {
                 if (dragging) {
-                    updateFromTouch(event.x)
+                    updateFromTouch(event.x, event.y)
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     listener?.onStopTracking()
@@ -297,6 +318,7 @@ class WaveSeekBar @JvmOverloads constructor(
             }
             MotionEvent.ACTION_CANCEL -> {
                 if (dragging) {
+                    progressValue = startProgress
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     listener?.onStopTracking()
@@ -314,10 +336,15 @@ class WaveSeekBar @JvmOverloads constructor(
         return true
     }
 
-    private fun updateFromTouch(x: Float) {
+    private fun isRing() = style == AppTheme.PROGRESS_RING || style == AppTheme.PROGRESS_RING_DUAL
+
+    private fun updateFromTouch(x: Float, y: Float) {
         val pad = dp(10f)
-        val usable = (width - pad * 2f).coerceAtLeast(1f)
-        val ratio = ((x - pad) / usable).coerceIn(0f, 1f)
+        val start = if (isRing()) height + dp(6f) else pad
+        val ratio = if (ringGesture) {
+            val a = kotlin.math.atan2((x - height * .5f).toDouble(), (height * .5f - y).toDouble())
+            ((a / (2 * PI) + 1.0) % 1.0).toFloat()
+        } else ((x - start) / (width - start - pad).coerceAtLeast(1f)).coerceIn(0f, 1f)
         val newProgress = (ratio * maxValue).toInt().coerceIn(0, maxValue)
         if (newProgress != progressValue) {
             progressValue = newProgress
@@ -339,13 +366,26 @@ class WaveSeekBar @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val t = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+        val t = (timeMs % 3600000L) / 1000f
         val r = ratio()
         when (style) {
-            AppTheme.PROGRESS_RING -> drawRing(canvas, w, h, r, t)
-            AppTheme.PROGRESS_WAVE -> drawWave(canvas, w, h, r, t)
-            AppTheme.PROGRESS_SPECTRUM -> drawSpectrum(canvas, w, h, r, t)
-            AppTheme.PROGRESS_BLOCKS -> drawBlocks(canvas, w, h, r, t)
+            AppTheme.PROGRESS_MINIMAL_LINE -> drawLineTrack(canvas, w, h, r, t, 1.25f, false, false)
+            AppTheme.PROGRESS_GLASS -> {
+                drawLineTrack(canvas, w, h, r, t, 10f, false, false)
+                painter.shader = null
+                painter.color = alpha(Color.WHITE, 135)
+                painter.strokeWidth = dp(1.3f)
+                canvas.drawLine(dp(14f), h * .5f - dp(3f), w - dp(14f), h * .5f - dp(3f), painter)
+            }
+            AppTheme.PROGRESS_GRADIENT_TWO -> drawLineTrack(canvas, w, h, r, t, 8f, false, false)
+            AppTheme.PROGRESS_PULSE -> {
+                val pulse = if (playing && animateAllowed && AudioVisualizerEngine.isActive) AudioVisualizerEngine.bass else 0f
+                drawLineTrack(canvas, w, h, r, t, 4f + pulse * 8f, true, false)
+            }
+            AppTheme.PROGRESS_RING_DUAL, AppTheme.PROGRESS_RING -> drawRing(canvas, w, h, r, t)
+            AppTheme.PROGRESS_WAVE_ANIMATED, AppTheme.PROGRESS_WAVE -> drawWave(canvas, w, h, r, t)
+            AppTheme.PROGRESS_SPECTRUM_RADAR, AppTheme.PROGRESS_SPECTRUM -> drawSpectrum(canvas, w, h, r, t)
+            AppTheme.PROGRESS_BLOCKS_DYNAMIC, AppTheme.PROGRESS_BLOCKS -> drawBlocks(canvas, w, h, r, t)
             AppTheme.PROGRESS_THIN -> drawLineTrack(canvas, w, h, r, t, 2.5f, false, false)
             AppTheme.PROGRESS_THICK -> drawLineTrack(canvas, w, h, r, t, 13f, false, false)
             AppTheme.PROGRESS_GLOW -> drawLineTrack(canvas, w, h, r, t, 7f, true, false)
@@ -376,10 +416,14 @@ class WaveSeekBar @JvmOverloads constructor(
                 intArrayOf(theme.accent, ThemeUi.blend(theme.accent, theme.accentSecondary, 0.55f), theme.accentSecondary),
                 null, Shader.TileMode.CLAMP
             )
+            if (style == AppTheme.PROGRESS_GRADIENT_TWO) {
+                fillPaint.shader = LinearGradient(left, 0f, right, 0f, intArrayOf(theme.accent,
+                    theme.accent, theme.accentSecondary, theme.accentSecondary), floatArrayOf(0f,.45f,.55f,1f), Shader.TileMode.CLAMP)
+            }
             if (glow || neon) {
                 val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
                 glowPaint.color = alpha(if (neon) theme.playing else theme.accent, if (neon) 150 else 95)
-                glowPaint.maskFilter = android.graphics.BlurMaskFilter(dp(if (neon) 10f else 7f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                glowPaint.alpha = if (neon) 70 else 46
                 canvas.drawRoundRect(RectF(left, cy - trackH / 2f - dp(1f), fillRight, cy + trackH / 2f + dp(1f)), trackH / 2f, trackH / 2f, glowPaint)
             }
             val fillRect = RectF(left, cy - trackH / 2f, fillRight.coerceAtLeast(left + trackH), cy + trackH / 2f)
@@ -449,7 +493,7 @@ class WaveSeekBar @JvmOverloads constructor(
         val maxAmp = h * 0.36f
         val n = 64
         val active = playing && AudioVisualizerEngine.isActive
-        val wave = if (active) AudioVisualizerEngine.copyWaveform(n) else null
+        val wave = if (active) AudioVisualizerEngine.copyWaveform(n, samples) else null
         val thumbX = left + usable * r
 
         val basePath = Path()
@@ -458,6 +502,12 @@ class WaveSeekBar @JvmOverloads constructor(
             val x = left + usable * i / (n - 1).toFloat()
             val v = if (wave != null) wave[i].coerceIn(-1f, 1f) else 0f
             val y = mid - v * maxAmp
+            if (style == AppTheme.PROGRESS_WAVE_ANIMATED && i % 2 == 0) {
+                painter.shader = null
+                painter.color = alpha(if (x < thumbX) theme.accentSecondary else theme.textSecondary, 146)
+                painter.strokeWidth = dp(2f)
+                canvas.drawLine(x, y, x, h - y, painter)
+            }
             if (i == 0) {
                 basePath.moveTo(x, y)
                 fillPath.moveTo(x, mid)
@@ -512,18 +562,19 @@ class WaveSeekBar @JvmOverloads constructor(
         val bw = (usable - gap * (n - 1)) / n
         val thumbX = left + usable * r
         val active = playing && AudioVisualizerEngine.isActive
-        val bands = if (active) AudioVisualizerEngine.copyBands(n) else null
+        val bands = if (active) AudioVisualizerEngine.copyBands(n, peaks) else null
         val baseH = dp(4f)
+        val p = painter
+        p.shader = LinearGradient(0f, h, 0f, 0f,
+            intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
         for (i in 0 until n) {
             val x = left + i * (bw + gap)
             val played = (x + bw / 2f) <= thumbX
             val v = if (bands != null) bands[i] else 0.08f
             val bh = if (active) max(baseH, h * 0.16f + h * 0.72f * v) else baseH
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.shader = LinearGradient(0f, h, 0f, 0f,
-                intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
             p.alpha = if (played) 255 else 70
-            canvas.drawRoundRect(x, h - bh, x + bw, h, bw * 0.5f, bw * 0.5f, p)
+            val top = if (style == AppTheme.PROGRESS_SPECTRUM_RADAR) (h - bh) * .5f else h - bh
+            canvas.drawRoundRect(x, top, x + bw, top + bh, bw * .5f, bw * .5f, p)
         }
         drawThumb(canvas, thumbX, h / 2f, r, t, 0.85f)
     }
@@ -539,19 +590,18 @@ class WaveSeekBar @JvmOverloads constructor(
         val bh = dp(9f)
         val cy = h / 2f
         val filled = r * n
+        val dynamic = style == AppTheme.PROGRESS_BLOCKS_DYNAMIC && playing && animateAllowed && AudioVisualizerEngine.isActive
+        if (dynamic) AudioVisualizerEngine.copyBands(n, peaks)
+        val idle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(theme.textSecondary, 62) }
+        painter.alpha = 255
+        painter.shader = LinearGradient(left, 0f, right, 0f, theme.accent, theme.accentSecondary, Shader.TileMode.CLAMP)
         for (i in 0 until n) {
             val x = left + i * (bw + gap)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            val isFilled = i < filled.toInt() || (i == filled.toInt() && filled - i > 0.05f)
-            if (isFilled) {
-                p.shader = LinearGradient(left, 0f, right, 0f,
-                    intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
-            } else {
-                p.color = alpha(theme.textSecondary, 62)
-            }
-            val extra = if (isFilled && i == filled.toInt().coerceAtMost(n - 1) && playing) dp(2f) else 0f
-            canvas.drawRoundRect(x, cy - bh / 2f - extra, x + bw, cy + bh / 2f + extra, dp(2.5f), dp(2.5f), p)
+            val delta = if (dynamic) peaks[i] * h * .28f else 0f
+            val hh = bh / 2f + delta
+            canvas.drawRoundRect(x, cy - hh, x + bw, cy + hh, dp(2f), dp(2f), if (i < filled) painter else idle)
         }
+        drawThumb(canvas, left + r * usable, cy, r, t, .74f)
     }
 
     private fun drawRing(canvas: Canvas, w: Float, h: Float, r: Float, t: Float) {
@@ -584,6 +634,12 @@ class WaveSeekBar @JvmOverloads constructor(
             val tx = cx + cos(ang) * radius
             val ty = cy + sin(ang) * radius
             drawThumb(canvas, tx, ty, r, t, 0.65f)
+        }
+        if (style == AppTheme.PROGRESS_RING_DUAL) {
+            val inner = radius * .62f
+            track.color = theme.accentSecondary
+            track.strokeWidth = dp(2f)
+            canvas.drawArc(cx - inner, cy - inner, cx + inner, cy + inner, -90f, -360f * (1f - r), false, track)
         }
         // Extended thin track on the right.
         val lineLeft = cx + radius + dp(12f)
@@ -633,7 +689,7 @@ class ArtworkView @JvmOverloads constructor(
     private val ticker = object : Runnable {
         override fun run() {
             if (!attached) return
-            val now = System.currentTimeMillis()
+            val now = android.os.SystemClock.uptimeMillis()
             if (timeMs == 0L) timeMs = now
             val dt = ((now - timeMs).coerceAtMost(60L)) / 1000f
             timeMs = now
@@ -647,10 +703,6 @@ class ArtworkView @JvmOverloads constructor(
             invalidate()
             handler.postDelayed(this, 33)
         }
-    }
-
-    init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
     fun setTheme(t: AppTheme) {
@@ -667,6 +719,10 @@ class ArtworkView @JvmOverloads constructor(
     }
 
     fun setCover(bitmap: Bitmap?, title: String) {
+        if (bitmap !== cover) {
+            filteredSource = null
+            filtered = null
+        }
         cover = bitmap
         val newSeed = title.ifBlank { "MusMusik" }
         if (newSeed != seedText) {
@@ -699,7 +755,7 @@ class ArtworkView @JvmOverloads constructor(
             animateAllowed && playing && animatedStyle
         handler.removeCallbacks(ticker)
         if (need) {
-            timeMs = System.currentTimeMillis()
+            timeMs = android.os.SystemClock.uptimeMillis()
             handler.post(ticker)
         }
     }
@@ -773,7 +829,7 @@ class ArtworkView @JvmOverloads constructor(
         val cx = w / 2f
         val cy = h / 2f
         val style = effectiveStyle()
-        val t = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+        val t = (timeMs % 3600000L) / 1000f
 
         if (style == AppTheme.COVER_STYLE_VINYL) {
             drawVinyl(canvas, cx, cy, size * 0.47f)
@@ -785,7 +841,8 @@ class ArtworkView @JvmOverloads constructor(
         } else 0f
 
         val half = size * 0.46f
-        val rect = RectF(cx - half, cy - half + bobOffset, cx + half, cy + half + bobOffset)
+        val ry = if (style == AppTheme.COVER_STYLE_CINEMA) half * .64f else half
+        val rect = RectF(cx - half, cy - ry + bobOffset, cx + half, cy + ry + bobOffset)
 
         // Shadows and under-glows.
         if (theme.glow || style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS) {
@@ -806,6 +863,25 @@ class ArtworkView @JvmOverloads constructor(
         }
 
         val clip = when (style) {
+            AppTheme.COVER_STYLE_ART_DECO -> cutCornerPath(rect, half * .19f)
+            AppTheme.COVER_STYLE_ART_GEOMETRIC -> polygonPath(cx, cy, half, 5, -90f)
+            AppTheme.COVER_STYLE_ART_ORGANIC -> Path().apply {
+                moveTo(cx, rect.top)
+                cubicTo(rect.right, rect.top, rect.right, cy - half * .20f, rect.right - half * .06f, cy + half * .18f)
+                cubicTo(cx + half * .78f, rect.bottom, cx, rect.bottom, cx - half * .41f, cy + half * .90f)
+                cubicTo(rect.left - half * .4f, cy + half * .6f, rect.left + half * .05f, rect.top, cx, rect.top)
+                close()
+            }
+            AppTheme.COVER_STYLE_ART_WATERCOLOR -> Path().apply {
+                for (i in 0..127) {
+                    val a = i * .049087385f
+                    val radius = half * (.94f + .022f * sin(a * 31) + .032f * sin(a * 9))
+                    val u = cx + radius * cos(a)
+                    val v = cy + radius * sin(a)
+                    if (i == 0) moveTo(u, v) else lineTo(u, v)
+                }
+                close()
+            }
             AppTheme.COVER_STYLE_CIRCLE -> Path().apply { addCircle(cx, cy + bobOffset, half, Path.Direction.CW) }
             AppTheme.COVER_STYLE_PLAIN -> Path().apply { addRect(rect, Path.Direction.CW) }
             AppTheme.COVER_STYLE_HEX -> polygonPath(cx, cy + bobOffset, half * 1.03f, 6, 0f)
@@ -822,6 +898,7 @@ class ArtworkView @JvmOverloads constructor(
         canvas.save()
         canvas.clipPath(clip)
         drawArtworkContent(canvas, rect)
+        if (style.startsWith("art_")) drawFinish(canvas, rect, style)
         canvas.restore()
 
         // Style-specific finishing layers.
@@ -983,8 +1060,91 @@ class ArtworkView @JvmOverloads constructor(
         }
     }
 
+    private fun drawFinish(canvas: Canvas, rect: RectF, style: String) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val u = rect.width()
+        val h = rect.height()
+        val l = rect.left
+        val top = rect.top
+        when (style) {
+            AppTheme.COVER_STYLE_ART_DECO -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = u * .009f
+                p.color = theme.accent
+                for (inset in listOf(.018f, .046f)) {
+                    val edge = RectF(rect).apply { inset(inset * u, inset * u) }
+                    canvas.drawPath(cutCornerPath(edge, u * .085f), p)
+                }
+                for (k in 0..3) {
+                    canvas.save()
+                    canvas.rotate(k * 90f, rect.centerX(), rect.centerY())
+                    for (i in -2..2) {
+                        canvas.drawLine(rect.centerX(), top, rect.centerX() + i * u * .025f,
+                            top + u * (.13f - kotlin.math.abs(i) * .026f), p)
+                    }
+                    canvas.restore()
+                }
+            }
+            AppTheme.COVER_STYLE_ART_GLASS_BLOCK, AppTheme.COVER_STYLE_ART_MOSAIC,
+            AppTheme.COVER_STYLE_ART_STAINED -> {
+                val glass = style == AppTheme.COVER_STYLE_ART_GLASS_BLOCK
+                val count = if (glass) 5 else 9
+                val d = u / count
+                for (i in 0 until count) for (j in 0 until count) {
+                    val x = l + i * d
+                    val y = top + j * d
+                    p.style = Paint.Style.FILL
+                    p.color = alpha(if ((i + j) % 2 == 0) theme.accent else theme.accentSecondary,
+                        9 + (i * 193 + j * 67) % 54)
+                    canvas.drawRect(x, y, x + d, y + d, p)
+                    p.style = Paint.Style.STROKE
+                    p.strokeWidth = u * if (glass) .008f else .003f
+                    p.color = if (glass) 0x70ffffff else 0x76000000
+                    canvas.drawRect(x, y, x + d, y + d, p)
+                    if (style == AppTheme.COVER_STYLE_ART_STAINED) {
+                        p.color = alpha(theme.playing, 168)
+                        if ((i + j) % 2 == 0) canvas.drawLine(x, y, x + d, y + d, p)
+                        else canvas.drawLine(x + d, y, x, y + d, p)
+                    }
+                }
+            }
+            AppTheme.COVER_STYLE_ART_GRAD_OVERLAY, AppTheme.COVER_STYLE_ART_WATERCOLOR -> {
+                p.shader = LinearGradient(l, top, rect.right, rect.bottom, alpha(theme.accent, 132),
+                    alpha(theme.accentSecondary, 25), Shader.TileMode.CLAMP)
+                canvas.drawRect(rect, p)
+            }
+            AppTheme.COVER_STYLE_ART_OIL -> {
+                p.style = Paint.Style.STROKE
+                p.color = theme.accent
+                p.strokeWidth = u * .035f
+                canvas.drawRect(rect, p)
+                p.color = alpha(Color.WHITE, 32)
+                p.strokeWidth = u * .005f
+                for (i in 0..90) {
+                    val y = top + i * h / 90
+                    canvas.drawLine(l, y, rect.right, y - h * .12f, p)
+                }
+            }
+        }
+    }
+
+
+    private var filteredSource: Bitmap? = null
+    private var filtered: Bitmap? = null
+    private var filterMode = ""
     private fun drawArtworkContent(canvas: Canvas, rect: RectF) {
-        val bmp = cover
+        val mode = effectiveStyle()
+        val srcImage = cover
+        val bmp = if (srcImage != null && !srcImage.isRecycled &&
+            (mode == AppTheme.COVER_STYLE_ART_BLUR || mode == AppTheme.COVER_STYLE_ART_PIXEL)) {
+            if (srcImage !== filteredSource || mode != filterMode) {
+                filterMode = mode
+                filteredSource = srcImage
+                val side = if (mode == AppTheme.COVER_STYLE_ART_PIXEL) 24 else 13
+                filtered = Bitmap.createScaledBitmap(srcImage, side, side, true)
+            }
+            filtered
+        } else srcImage
         if (bmp != null && !bmp.isRecycled) {
             val bw = bmp.width.toFloat()
             val bh = bmp.height.toFloat()
@@ -1001,6 +1161,7 @@ class ArtworkView @JvmOverloads constructor(
                 src = Rect(0, top, bmp.width, (top + cropH).coerceAtMost(bmp.height))
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            paint.isFilterBitmap = mode != AppTheme.COVER_STYLE_ART_PIXEL
             canvas.drawBitmap(bmp, src, rect, paint)
         } else {
             if (placeholder == null || placeholderSeed != seedText) {
@@ -1016,7 +1177,7 @@ class ArtworkView @JvmOverloads constructor(
     }
 
     private fun drawVinyl(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
-        val t = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+        val t = (timeMs % 3600000L) / 1000f
         // Shadow
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
         shadow.shader = RadialGradient(cx, cy + radius * 0.85f, radius * 1.2f,

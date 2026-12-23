@@ -23,16 +23,16 @@
             android:gravity="center_vertical"
             android:paddingStart="18dp"
             android:paddingEnd="16dp"
-            android:paddingTop="16dp"
-            android:paddingBottom="10dp">
+            android:paddingTop="8dp"
+            android:paddingBottom="6dp">
 
             <ImageView
                 android:id="@+id/brandBadge"
                 android:layout_width="46dp"
                 android:layout_height="46dp"
                 android:padding="12dp"
-                android:src="@drawable/ic_music_note"
-                android:contentDescription="MusMusik" />
+                android:src="@drawable/ic_palette"
+                android:contentDescription="Открыть оформление" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -56,7 +56,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
-                    android:text="Твоя музыка · твой стиль"
+                    android:text="Медиатека"
                     android:textColor="#FFB8BCC8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -91,112 +91,112 @@
                 <TextView
                     android:id="@+id/tabTracks"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="ТРЕКИ"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Треки"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
                 <TextView
                     android:id="@+id/tabAlbums"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="АЛЬБОМЫ"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Альбомы"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
                 <TextView
                     android:id="@+id/tabArtists"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="ИСПОЛНИТЕЛИ"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Исполнители"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
                 <TextView
                     android:id="@+id/tabGenres"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="ЖАНРЫ"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Жанры"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
                 <TextView
                     android:id="@+id/tabYears"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="ГОДА"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Годы"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
                 <TextView
                     android:id="@+id/tabLanguages"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="ЯЗЫКИ"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Языки"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
                 <TextView
                     android:id="@+id/tabPlaylists"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="ПЛЕЙЛИСТЫ"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Плейлисты"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
                 <TextView
                     android:id="@+id/tabFolders"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
                     android:gravity="center"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="ПАПКИ"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Папки"
                     android:textStyle="bold"
-                    android:textSize="12.5sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.05"
                     android:textColor="#FFB8BCC8" />
 
@@ -211,11 +211,18 @@
             android:paddingEnd="14dp"
             android:paddingTop="6dp">
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
             <EditText
                 android:id="@+id/searchField"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:hint="Поиск: название или исполнитель"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="46dp"
+                android:textSize="14sp"
+                android:hint="Поиск музыки"
                 android:textColor="#FFF3F4F8"
                 android:textColorHint="#99B8BCC8"
                 android:inputType="text"
@@ -228,18 +235,17 @@
                 android:paddingEnd="14dp"
                 android:background="#FF222532" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
                 <Button
                     android:id="@+id/btnSort"
-                    android:layout_width="match_parent"
+                    android:layout_width="96dp"
+                    android:layout_marginStart="6dp"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:textAllCaps="false"
                     android:layout_height="44dp"
-                    android:text="СОРТИРОВКА: НАЗВАНИЕ"
+                    android:text="Порядок"
                     android:textSize="11sp"
                     android:letterSpacing="0.04" />
             </LinearLayout>
@@ -362,8 +368,10 @@
             </LinearLayout>
         </LinearLayout>
 
-        <ListView
+        <GridView
             android:id="@+id/trackList"
+            android:numColumns="1"
+            android:stretchMode="columnWidth"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
@@ -377,7 +385,7 @@
             android:dividerHeight="0dp"
             android:scrollbars="none"
             android:fastScrollEnabled="true"
-            android:fastScrollAlwaysVisible="true" />
+            android:fastScrollAlwaysVisible="false" />
 
         <GridView
             android:id="@+id/albumGrid"

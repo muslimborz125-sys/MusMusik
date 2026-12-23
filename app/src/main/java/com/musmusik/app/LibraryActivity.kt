@@ -137,7 +137,16 @@ class LibraryActivity : AppCompatActivity() {
     private val languages = mutableListOf<LanguageCard>()
     private val folders = mutableListOf<FolderCard>()
     private val shown = mutableListOf<Row>()
-    private val coverCache = HashMap<Long, Bitmap?>()
+    private val coverCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Long, Bitmap?>(96, .75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Bitmap?>?) = size > 96
+        }
+    )
+    private val thumbnails = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val coverRequests = java.util.WeakHashMap<ImageView, java.util.concurrent.Future<*>>()
+    private val thumbnailCache = object : android.util.LruCache<String, Bitmap>(6144) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
     private val playlistCoverCache = HashMap<String, Bitmap?>()
     private var pendingPlaylistCoverName: String? = null
     private var query = ""
@@ -166,7 +175,9 @@ class LibraryActivity : AppCompatActivity() {
         "ТРЕКИ", "АЛЬБОМЫ", "ИСПОЛНИТЕЛИ", "ЖАНРЫ", "ГОДА", "ЯЗЫКИ", "ПЛЕЙЛИСТЫ", "ПАПКИ"
     )
 
-    private lateinit var trackList: ListView
+    private lateinit var trackList: GridView
+    private var libraryTheme = defaultTheme()
+    private var gridMode = false
     private lateinit var albumGrid: GridView
     private lateinit var artistGrid: GridView
     private lateinit var playlistList: ListView
@@ -219,7 +230,7 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private val metadataListener: (MetadataScanner.Progress) -> Unit = { p ->
-        runOnUiThread { onMetadataProgress(p) }
+        runOnUiThread { thumbnailCache.evictAll(); onMetadataProgress(p) }
     }
 
     private val requestAudio = registerForActivityResult(
@@ -363,8 +374,8 @@ class LibraryActivity : AppCompatActivity() {
                     if (shown[i] is Row.TrackRow) index++
                 }
                 markPlayed(track.uri)
-                PlayerEngine.setQueue(uris, index)
-                PlayerEngine.playAt(index)
+                PlayerEngine.setQueue(uris, shown.filterIsInstance<Row.TrackRow>().map { it.track.title }, index)
+                PlayerEngine.playAt(PlayerEngine.queuePos)
                 updateNowPlayingBar()
             }
         }
@@ -545,16 +556,31 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
+        libraryTheme = theme
+        ThemeUi.applyWindow(this, theme)
         val bg = findViewById<BackgroundView>(R.id.libraryBackground)
         if (bg != null) {
             bg.setTheme(theme)
-            bg.setAnimateAllowed(Motion.enabled(this, theme) && !AppearanceSettings.effectsOff(this))
+            bg.setAnimateAllowed(false)
             bg.setPlaying(PlayerEngine.isPlaying())
         }
-        findViewById<View>(R.id.libraryRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        val artHeader = theme.backgroundStyle.startsWith("scene_") || theme.imageUri.isNotEmpty()
+        val sheet = ThemeUi.withAlpha(theme.background, if (artHeader) 226 else 165)
+        findViewById<View>(R.id.libraryRoot).background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(ThemeUi.withAlpha(theme.background, 85), sheet, sheet)
+        ).apply {
+            if (android.os.Build.VERSION.SDK_INT >= 29) setColors(
+                intArrayOf(ThemeUi.withAlpha(theme.background, 90), sheet, ThemeUi.withAlpha(theme.backgroundEnd, 235)),
+                floatArrayOf(0f, .22f, 1f)
+            )
+        }
         applyDynamicBackground(theme)
         findViewById<ImageView>(R.id.brandBadge)?.let { badge ->
-            badge.background = ThemeUi.primaryGradient(theme, 16f)
+            badge.background = ThemeUi.rounded(theme.accent, ThemeUi.cornerRadius(theme, 16f))
+            badge.setOnClickListener {
+                startActivity(Intent(this, ThemeSettingsActivity::class.java))
+            }
             badge.imageTintList = ColorStateList.valueOf(
                 ThemeCustomization.contrastText(theme.accent)
             )
@@ -565,6 +591,9 @@ class LibraryActivity : AppCompatActivity() {
             it.typeface = ThemeUi.typeface(theme, true)
         }
         findViewById<TextView>(R.id.librarySubtitle)?.let {
+            it.text = theme.name
+            it.maxLines = 1
+            it.ellipsize = android.text.TextUtils.TruncateAt.END
             it.setTextColor(theme.textSecondary)
             it.typeface = ThemeUi.typeface(theme, false)
         }
@@ -607,7 +636,20 @@ class LibraryActivity : AppCompatActivity() {
             ThemeUi.applyCoverShape(nowPlayingCover, theme, 12f)
         }
         if (::trackList.isInitialized) {
-            ThemeUi.styleList(trackList, theme)
+            val wantGrid = theme.libraryLayout == AppTheme.LIB_GRID || theme.libraryLayout == AppTheme.LIB_GALLERY
+            val changeMode = wantGrid != gridMode
+            gridMode = wantGrid
+            val wide = resources.configuration.screenWidthDp >= 510
+            trackList.numColumns = when {
+                !gridMode -> 1
+                theme.libraryLayout == AppTheme.LIB_GALLERY && resources.configuration.screenWidthDp >= 390 -> if (wide) 4 else 3
+                wide -> 3
+                else -> 2
+            }
+            trackList.horizontalSpacing = if (gridMode) dp(8) else 0
+            trackList.verticalSpacing = if (gridMode) dp(10) else 0
+            trackList.selector = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            if (changeMode) rebuildList(true)
             val hPad = when (theme.libraryLayout) {
                 AppTheme.LIB_COMPACT -> 8
                 AppTheme.LIB_CARDS, AppTheme.LIB_GRID -> 10
@@ -638,6 +680,7 @@ class LibraryActivity : AppCompatActivity() {
             folderList.invalidateViews()
         }
         styleTabs(theme)
+        updateSortButton()
     }
 
     private fun applyDynamicBackground(theme: AppTheme) {
@@ -831,9 +874,9 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun updateSortButton() {
         if (currentTab == 0) {
-            btnSort.text = "СОРТИРОВКА: ${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
+            btnSort.text = "${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
         } else {
-            btnSort.text = "СОРТИРОВКА: ${cardSortNames[cardSort]} ${if (cardSortReverse) "↑" else "↓"}"
+            btnSort.text = "${cardSortNames[cardSort]} ${if (cardSortReverse) "↑" else "↓"}"
         }
     }
 
@@ -1010,7 +1053,7 @@ class LibraryActivity : AppCompatActivity() {
             this, R.layout.item_album,
             { it.key.hashCode().toLong() }
         ) { v, a ->
-            val theme = ThemeManager.current(this@LibraryActivity)
+            val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
@@ -1056,7 +1099,7 @@ class LibraryActivity : AppCompatActivity() {
             this, R.layout.item_album,
             { it.name.lowercase().hashCode().toLong() }
         ) { v, g ->
-            val theme = ThemeManager.current(this@LibraryActivity)
+            val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
@@ -1102,7 +1145,7 @@ class LibraryActivity : AppCompatActivity() {
             this, R.layout.item_year,
             { it.year.toLong() + 10000L }
         ) { v, y ->
-            val theme = ThemeManager.current(this@LibraryActivity)
+            val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, strong = false, elevated = true)
             val t = v.findViewById<TextView>(R.id.yearText)
             t.setTextColor(theme.textPrimary)
@@ -1142,7 +1185,7 @@ class LibraryActivity : AppCompatActivity() {
             this, R.layout.item_album,
             { it.name.lowercase().hashCode().toLong() }
         ) { v, l ->
-            val theme = ThemeManager.current(this@LibraryActivity)
+            val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
@@ -1188,7 +1231,7 @@ class LibraryActivity : AppCompatActivity() {
             this, R.layout.item_artist,
             { it.name.lowercase().hashCode().toLong() }
         ) { v, c ->
-            val theme = ThemeManager.current(this@LibraryActivity)
+            val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
             val art = v.findViewById<ImageView>(R.id.artistArt)
             art.background = ThemeUi.circle(
@@ -1235,7 +1278,7 @@ class LibraryActivity : AppCompatActivity() {
                 if (position == 0) null else names[position - 1]
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val theme = ThemeManager.current(this@LibraryActivity)
+                val theme = libraryTheme
                 if (position == 0) {
                     val tv = TextView(this@LibraryActivity)
                     tv.text = "＋  Новый плейлист"
@@ -1385,7 +1428,7 @@ class LibraryActivity : AppCompatActivity() {
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView ?: inflater.inflate(R.layout.item_folder, parent, false)
-                val theme = ThemeManager.current(this@LibraryActivity)
+                val theme = libraryTheme
                 val f = list[position]
                 val rowView = v.findViewById<View>(R.id.folderRow)
                 ThemeUi.styleCard(rowView, theme, 22f, elevated = true)
@@ -1657,6 +1700,7 @@ class LibraryActivity : AppCompatActivity() {
     private fun loadTracks(preservePosition: Boolean = false) {
         tracks.clear()
         coverCache.clear()
+        thumbnailCache.evictAll()
         val useGenreColumn = Build.VERSION.SDK_INT >= 30
         var loaded = queryTracks(includeGenreColumn = useGenreColumn)
         if (loaded.isEmpty() && useGenreColumn) {
@@ -2104,7 +2148,7 @@ class LibraryActivity : AppCompatActivity() {
         var lastLabel: String? = null
         for (t in sorted) {
             val label = headerFor(t)
-            if (label != lastLabel) {
+            if (!gridMode && label != lastLabel) {
                 shown.add(Row.Header(label))
                 lastLabel = label
             }
@@ -2146,14 +2190,14 @@ class LibraryActivity : AppCompatActivity() {
                     v.tag = "header"
                     val ht = v.findViewById<TextView>(R.id.headerText)
                     ht.text = row.label
-                    ht.setTextColor(ThemeManager.current(this@LibraryActivity).accent)
+                    ht.setTextColor(libraryTheme.accent)
                     return v
                 }
                 val t = (row as Row.TrackRow).track
-                val v = (convertView?.takeIf { it.tag == "track" }
-                    ?: inflater.inflate(R.layout.item_track, parent, false))
-                v.tag = "track"
-                val theme = ThemeManager.current(this@LibraryActivity)
+                val layout = if (gridMode) R.layout.item_track_grid else R.layout.item_track
+                val v = convertView?.takeIf { it.tag == layout } ?: inflater.inflate(layout, parent, false)
+                v.tag = layout
+                val theme = libraryTheme
                 val mode = theme.libraryLayout
                 val itemRoot = v.findViewById<View>(R.id.trackItemRoot)
                 val rowRoot = v.findViewById<View>(R.id.trackRow)
@@ -2229,23 +2273,34 @@ class LibraryActivity : AppCompatActivity() {
                         itemRoot.setPadding(0, 0, 0, dp(8))
                     }
                 }
-                val cardMode = mode == AppTheme.LIB_CARDS || mode == AppTheme.LIB_GRID
+                if (gridMode) {
+                    val cols = trackList.numColumns.coerceAtLeast(1)
+                    val cell = (parent.width - trackList.paddingStart - trackList.paddingEnd -
+                        (cols - 1) * dp(8)) / cols
+                    val inset = if (mode == AppTheme.LIB_GALLERY) 0 else dp(5)
+                    rowRoot.setPadding(inset, inset, inset, dp(2))
+                    itemRoot.setPadding(0, 0, 0, 0)
+                    artView.layoutParams = artView.layoutParams.apply {
+                        width = ViewGroup.LayoutParams.MATCH_PARENT
+                        height = (cell - 2 * inset).coerceIn(dp(72), dp(298))
+                    }
+                    t1.textSize = if (cols >= 3) 12f else 14f
+                    t2.textSize = 11f
+                    t2.text = t.artist.ifBlank { formatDuration(t.duration) }
+                    t2.visibility = if (cols >= 3) View.GONE else View.VISIBLE
+                }
+                val cardMode = mode == AppTheme.LIB_CARDS || gridMode
                 rowRoot.background = when {
                     playing -> ThemeUi.playingRowBackground(theme, v.context)
                     cardMode -> ThemeUi.glassCard(theme, 18f, 46, strong = false)
-                    else -> ThemeUi.normalRowBackground(theme, v.context)
+                    else -> null
                 }
                 rowRoot.clipToOutline = true
-                rowRoot.elevation = when {
-                    playing && theme.glow -> dp(4).toFloat()
-                    cardMode && theme.glow -> dp(2).toFloat()
-                    theme.glow && mode != AppTheme.LIB_MINIMAL && mode != AppTheme.LIB_COMPACT -> dp(1).toFloat()
-                    else -> 0f
-                }
+                rowRoot.elevation = if (cardMode && theme.glow) dp(1).toFloat() else 0f
                 if (playing) {
                     bar.visibility = View.VISIBLE
                     bar.background = ThemeUi.rounded(theme.playing, 100f)
-                    pulseIndicator(bar, Motion.enabled(this@LibraryActivity, theme))
+                    pulseIndicator(bar, false)
                 } else {
                     bar.visibility = View.GONE
                     (bar.getTag(R.id.playingBar) as? ValueAnimator)?.cancel()
@@ -2254,15 +2309,13 @@ class LibraryActivity : AppCompatActivity() {
                 }
                 val art = artView
                 art.background = ThemeUi.rounded(theme.surface, 12f)
-                val cover = loadCover(t.albumId, t.uri)
-                if (cover != null) {
-                    art.setImageBitmap(cover)
-                    art.imageTintList = null
+                if (art.visibility == View.VISIBLE) {
+                    bindCover(art, t, theme)
+                    ThemeUi.applyCoverShape(art, theme, 12f)
                 } else {
-                    art.setImageDrawable(PlaceholderArtDrawable(theme, t.album.ifBlank { t.title }))
-                    art.imageTintList = null
+                    art.tag = null
+                    art.setImageDrawable(null)
                 }
-                ThemeUi.applyCoverShape(art, theme, 12f)
                 val check = v.findViewById<ImageView>(R.id.selCheck)
                 check.imageTintList = ColorStateList.valueOf(theme.accent)
                 if (selectionMode) {
@@ -2446,6 +2499,37 @@ class LibraryActivity : AppCompatActivity() {
         }.start()
     }
 
+    override fun onDestroy() {
+        thumbnails.shutdownNow()
+        coverRequests.clear()
+        super.onDestroy()
+    }
+
+    private fun bindCover(image: ImageView, track: Track, theme: AppTheme) {
+        coverRequests.remove(image)?.cancel(false)
+        val key = track.uri
+        val ticket = Any()
+        image.tag = ticket
+        image.imageTintList = null
+        val cached = thumbnailCache.get(key)
+        if (cached != null && !cached.isRecycled) {
+            image.setImageBitmap(cached)
+            return
+        }
+        image.setImageDrawable(PlaceholderArtDrawable(theme, track.album.ifBlank { track.title }))
+        if (thumbnails.isShutdown) return
+        coverRequests[image] = thumbnails.submit {
+            val result = runCatching { loadCover(track.albumId, key) }.getOrNull() ?: return@submit
+            val side = maxOf(result.width, result.height)
+            val bitmap = if (side <= 320) result else Bitmap.createScaledBitmap(result,
+                (result.width * 320 / side).coerceAtLeast(1), (result.height * 320 / side).coerceAtLeast(1), true)
+            thumbnailCache.put(key, bitmap)
+            runOnUiThread {
+                if (!isDestroyed && image.tag === ticket && !bitmap.isRecycled) image.setImageBitmap(bitmap)
+            }
+        }
+    }
+
     private fun loadCover(albumId: Long, uri: String? = null): Bitmap? {
         if (uri != null) {
             val metaCover = MetadataStore.cover(uri)
@@ -2457,11 +2541,13 @@ class LibraryActivity : AppCompatActivity() {
             albumId
         )
         val bmp = try {
-            BitmapFactory.decodeStream(contentResolver.openInputStream(artUri))?.let {
-                Bitmap.createScaledBitmap(it, 128, 128, true)
-            }
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(artUri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            options.inJustDecodeBounds = false
+            options.inSampleSize = 1
+            while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 512) options.inSampleSize *= 2
+            contentResolver.openInputStream(artUri)?.use { BitmapFactory.decodeStream(it, null, options) }
         } catch (e: Exception) {
-            android.util.Log.w("LibraryActivity", "Failed to load album art", e)
             null
         }
         coverCache[albumId] = bmp

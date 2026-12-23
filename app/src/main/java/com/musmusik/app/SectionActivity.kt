@@ -188,7 +188,7 @@ class SectionActivity : AppCompatActivity() {
                 val uris = ArrayList(avail.map { it.uri })
                 val index = uris.indexOf(e.uri)
                 PlayerEngine.setQueue(uris, index)
-                PlayerEngine.playAt(index)
+                PlayerEngine.playAt(PlayerEngine.queuePos)
                 markPlayed(e.uri)
                 updateNowPlayingBar()
             }

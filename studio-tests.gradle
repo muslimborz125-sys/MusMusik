@@ -1,0 +1,12 @@
+// Optional native-graphics checks. No change to app builds or APK dependencies.
+// gradle --init-script studio-tests.gradle testDebugUnitTest --tests '*StudioRenderTest*'
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.android.sourceSets.test.java.srcDir('src/studioTest/java')
+        project.android.testOptions.unitTests.includeAndroidResources = true
+        project.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.13')
+        project.tasks.withType(Test).configureEach {
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        }
+    }
+}

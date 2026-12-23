@@ -29,14 +29,25 @@ class NewFeaturesTest {
     )
 
     @Test
-    fun themeCatalogHasFiftyPresetsInTenCategories() {
-        assertEquals(50, ThemeCatalog.presets.size)
-        assertEquals(10, ThemeCatalog.categories.size)
-        assertEquals(50, ThemeCatalog.presets.map { it.id }.toSet().size)
+    fun themeCatalogRetainsLegacyIdsAndAddsStudioScenes() {
+        val catalog = ThemeCatalog.presets
+        assertEquals(54, catalog.size)
+        assertEquals(13, ThemeCatalog.categories.size)
+        assertEquals(54, catalog.map { it.id }.toSet().size)
+        for (i in 1..50) assertNotNull(ThemeCatalog.byId("p" + i.toString().padStart(2, '0')))
         for (category in ThemeCatalog.categories) {
-            assertEquals("category=$category", 5, ThemeCatalog.inCategory(category).size)
+            assertTrue("category=$category", ThemeCatalog.inCategory(category).isNotEmpty())
         }
-        assertTrue(ThemeCatalog.categories.containsAll(listOf("Природа", "Музыка", "Неон")))
+        assertEquals(4, ThemeCatalog.inCategory("Аниме").size)
+        assertTrue(ThemeCatalog.categories.containsAll(listOf("Природа", "Ретро", "Неон")))
+        for (t in catalog) {
+            assertTrue(ThemeChoices.playerLayouts.any { it.first == t.playerLayout })
+            assertTrue(ThemeChoices.visualizers.any { it.first == t.visualizer })
+            assertTrue(ThemeChoices.coverStyles.any { it.first == t.coverStyle })
+            assertTrue(ThemeChoices.progressStyles.any { it.first == t.progressStyle })
+            assertTrue(ThemeChoices.backgrounds.any { it.first == t.backgroundStyle })
+            assertEquals(t, ThemeJson.fromJson(t.toJson()))
+        }
         val first = ThemeCatalog.presets.first()
         assertNotNull(ThemeCatalog.byId(first.id))
         assertNotNull(ThemeCatalog.byId(first.id)?.playing)

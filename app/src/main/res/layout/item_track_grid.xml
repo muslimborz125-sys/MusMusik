@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/trackItemRoot" android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:id="@+id/trackRow" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical">
+        <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <ImageView android:id="@+id/albumArt" android:layout_width="match_parent"
+                android:layout_height="148dp" android:scaleType="centerCrop" android:importantForAccessibility="no"/>
+            <ImageView android:id="@+id/selCheck" android:layout_width="30dp" android:layout_height="30dp"
+                android:layout_gravity="top|end" android:layout_margin="6dp" android:background="#99000000"
+                android:src="@drawable/ic_circle_outline" android:visibility="gone" android:contentDescription="Выбор"/>
+            <View android:id="@+id/playingBar" android:layout_width="match_parent"
+                android:layout_height="3dp" android:layout_gravity="bottom" android:visibility="gone"/>
+        </FrameLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:paddingStart="6dp">
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:id="@+id/text1" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"/>
+                <TextView android:id="@+id/text2" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"/>
+            </LinearLayout>
+            <ImageView android:id="@+id/menuMore" android:layout_width="36dp" android:layout_height="46dp"
+                android:padding="7dp" android:src="@drawable/ic_more_vert" android:contentDescription="Меню"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
