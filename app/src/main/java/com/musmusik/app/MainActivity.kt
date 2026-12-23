@@ -29,9 +29,6 @@ import androidx.core.content.ContextCompat
 import com.musmusik.app.extensions.cover.setCoverStyleExtended
 import com.musmusik.app.extensions.progress.setProgressStyleExtended
 import com.musmusik.app.extensions.visualizer.setModeExtended
-import java.io.File
-import java.io.PrintWriter
-import java.io.StringWriter
 
 class MainActivity : AppCompatActivity() {
 
@@ -143,7 +140,6 @@ class MainActivity : AppCompatActivity() {
     private fun isNarrow(): Boolean = screenWidthDp() < 360f
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installCrashHandler()
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
         PlayerEngine.init(this)
@@ -1070,68 +1066,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         applyTheme(t)
-    }
-
-    private fun installCrashHandler() {
-        val appContext = applicationContext
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val trace = buildCrashTrace(thread, throwable)
-            var crashFile: File? = null
-            try {
-                val file = File(appContext.filesDir, CrashActivity.CRASH_FILE)
-                file.writeText(trace)
-                crashFile = file
-            } catch (error: Throwable) {
-                Log.e(TAG, "Failed to save crash stacktrace", error)
-            }
-            try {
-                appContext.getSharedPreferences("musmusik", MODE_PRIVATE)
-                    .edit()
-                    .putString("last_crash", trace)
-                    .commit()
-            } catch (error: Throwable) {
-                Log.e(TAG, "Failed to persist crash report", error)
-            }
-            try {
-                val intent = Intent(appContext, CrashActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                            Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-                    )
-                    putExtra(CrashActivity.EXTRA_TRACE_FILE, crashFile?.absolutePath.orEmpty())
-                }
-                appContext.startActivity(intent)
-            } catch (error: Throwable) {
-                Log.e(TAG, "Failed to open crash screen", error)
-            }
-            try {
-                // Give the system a moment to start the separate :crash process.
-                Thread.sleep(150L)
-            } catch (_: Throwable) {
-            }
-            try {
-                android.os.Process.killProcess(android.os.Process.myPid())
-            } catch (_: Throwable) {
-            }
-            Runtime.getRuntime().halt(1)
-        }
-    }
-
-    private fun buildCrashTrace(thread: Thread, throwable: Throwable): String {
-        val writer = StringWriter()
-        val printer = PrintWriter(writer)
-        printer.println("MusMusik crash report")
-        printer.println("Time: ${java.util.Date()}")
-        printer.println("Thread: ${thread.name} (id=${thread.id})")
-        printer.println(
-            "Device: ${Build.MANUFACTURER} ${Build.MODEL}, " +
-                "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-        )
-        printer.println()
-        throwable.printStackTrace(printer)
-        printer.flush()
-        return writer.toString()
     }
 
     private fun applyCoverStyleSafely(t: AppTheme) {

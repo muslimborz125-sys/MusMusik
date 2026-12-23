@@ -252,7 +252,11 @@ class LibraryActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_library)
 
-        PlayerEngine.init(this)
+        try {
+            PlayerEngine.init(this)
+        } catch (error: Throwable) {
+            android.util.Log.e("LibraryActivity", "PlayerEngine initialization failed", error)
+        }
         seenMetadataRevision = MetadataStore.revision
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -262,9 +266,9 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
-        sortMode = prefs.getInt("sort_mode", 0)
+        sortMode = prefs.getInt("sort_mode", 0).coerceIn(0, sortNames.size - 1)
         sortReverse = prefs.getBoolean("sort_reverse", false)
-        cardSort = prefs.getInt("cards_sort", 0)
+        cardSort = prefs.getInt("cards_sort", 0).coerceIn(0, cardSortNames.size - 1)
         cardSortReverse = prefs.getBoolean("cards_reverse", false)
         addToPlaylist = intent.getStringExtra("add_to_playlist")
         showCrashReportIfExists()
@@ -957,7 +961,7 @@ class LibraryActivity : AppCompatActivity() {
         currentTab = index
         val theme = ThemeManager.current(this)
         for (i in tabIds.indices) {
-            val tv = findViewById<TextView>(tabIds[i])
+            val tv = findViewById<TextView>(tabIds[i]) ?: continue
             ThemeUi.styleTab(tv, theme, i == index)
         }
 

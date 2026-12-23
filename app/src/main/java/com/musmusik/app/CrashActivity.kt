@@ -26,6 +26,7 @@ class CrashActivity : Activity() {
     companion object {
         const val CRASH_FILE = "last_crash.txt"
         const val EXTRA_TRACE_FILE = "trace_file"
+        const val EXTRA_TRACE_TEXT = "trace_text"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,7 +89,8 @@ class CrashActivity : Activity() {
             gravity = Gravity.CENTER
             setOnClickListener {
                 try {
-                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+                        ?: throw IllegalStateException("Clipboard is unavailable")
                     clipboard.setPrimaryClip(ClipData.newPlainText("MusMusik crash", trace))
                     Toast.makeText(this@CrashActivity, "Стектрейс скопирован", Toast.LENGTH_SHORT).show()
                 } catch (e: Throwable) {
@@ -135,12 +137,28 @@ class CrashActivity : Activity() {
     }
 
     private fun loadTrace(): String {
-        val path = intent.getStringExtra(EXTRA_TRACE_FILE).orEmpty()
-        val candidates = listOfNotNull(
-            path.takeIf { it.isNotBlank() }?.let { File(it) },
-            File(filesDir, CRASH_FILE),
-            File(applicationContext.filesDir, CRASH_FILE)
-        )
+        val path = try {
+            intent?.getStringExtra(EXTRA_TRACE_FILE).orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+        val inlineTrace = try {
+            intent?.getStringExtra(EXTRA_TRACE_TEXT).orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+        if (inlineTrace.isNotBlank()) return inlineTrace
+
+        val candidates = ArrayList<File>()
+        if (path.isNotBlank()) candidates.add(File(path))
+        try {
+            candidates.add(File(filesDir, CRASH_FILE))
+        } catch (_: Throwable) {
+        }
+        try {
+            candidates.add(File(applicationContext.filesDir, CRASH_FILE))
+        } catch (_: Throwable) {
+        }
         for (file in candidates) {
             try {
                 if (file.exists()) {

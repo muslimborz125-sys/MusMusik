@@ -64,7 +64,7 @@ object PlayerEngine {
         MetadataStore.init(context)
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     fun onMetadataUpdated(uri: String) {
         if (uri.isBlank()) return

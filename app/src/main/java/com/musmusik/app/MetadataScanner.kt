@@ -170,7 +170,9 @@ object MetadataScanner {
     private const val AI_WORKERS = 2
 
     private val listeners = CopyOnWriteArrayList<(Progress) -> Unit>()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Initialized lazily so merely loading MetadataScanner during startup never
+    // triggers coroutine dispatcher / thread-pool initialization.
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
     @Volatile var currentProgress = Progress(false, 0, 0, "")
         private set

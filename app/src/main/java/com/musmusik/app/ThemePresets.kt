@@ -539,7 +539,35 @@ object ThemeCatalog {
         "Винтаж", "Эксперимент"
     )
 
-    val presets: List<AppTheme> = buildPresets()
+    private fun fallbackPreset(): AppTheme = AppTheme(
+        id = "fallback",
+        name = "MusMusik",
+        category = "Luxury",
+        background = 0xFF0B0C11.toInt(),
+        backgroundEnd = 0xFF171922.toInt(),
+        surface = 0xFF222532.toInt(),
+        textPrimary = 0xFFF3F4F8.toInt(),
+        textSecondary = 0xFFB8BCC8.toInt(),
+        accent = 0xFF9B6CFF.toInt(),
+        accentSecondary = 0xFFFF4FD8.toInt(),
+        playing = 0xFFD6B8FF.toInt(),
+        buttonBg = 0xFF9B6CFF.toInt(),
+        buttonIcon = 0xFF0D0F14.toInt(),
+        playerBackground = 0xFF0B0C11.toInt(),
+        playerBackgroundEnd = 0xFF171922.toInt()
+    )
+
+    // Static theme construction must never be able to kill the process with
+    // ExceptionInInitializerError because of one bad preset value.
+    val presets: List<AppTheme> = try {
+        buildPresets().ifEmpty { listOf(fallbackPreset()) }
+    } catch (error: Throwable) {
+        System.err.println(
+            "MusMusik ThemeCatalog: preset initialization failed " +
+                "(${error.javaClass.simpleName}: ${error.message}); using fallback theme"
+        )
+        listOf(fallbackPreset())
+    }
 
     val custom: List<AppTheme> = emptyList()
 
