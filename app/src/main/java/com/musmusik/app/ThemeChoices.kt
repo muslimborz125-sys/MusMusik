@@ -3,7 +3,7 @@ package com.musmusik.app
 /** Human readable labels for every selectable theme component. */
 object ThemeChoices {
 
-    val playerLayouts: List<Pair<String, String>> = listOf(
+    val playerLayouts: List<Pair<String, String>> = StudioCollection.layouts + listOf(
         AppTheme.LAYOUT_CLASSIC to "Классика",
         AppTheme.LAYOUT_MINIMAL to "Минимализм",
         AppTheme.LAYOUT_HERO to "Крупная обложка",
@@ -30,7 +30,7 @@ object ThemeChoices {
         AppTheme.PROGRESS_BLOCKS to "Блоки",
         AppTheme.PROGRESS_NEON to "Неон",
         AppTheme.PROGRESS_GLASS to "Стекло",
-        AppTheme.PROGRESS_GRADIENT_TWO to "Градиент two-tone",
+        AppTheme.PROGRESS_GRADIENT_TWO to "Два тона",
         AppTheme.PROGRESS_PULSE to "Пульсация",
         AppTheme.PROGRESS_BLOCKS_DYNAMIC to "Блоки динамические",
         AppTheme.PROGRESS_RING_DUAL to "Кольца двойные",
@@ -40,6 +40,7 @@ object ThemeChoices {
     )
 
     val visualizers: List<Pair<String, String>> = listOf(
+        "meter" to "Стрелочные индикаторы",
         AppTheme.VIS_BARS to "Столбики",
         AppTheme.VIS_MIRROR to "Зеркальные столбики",
         AppTheme.VIS_CIRCLE to "Круг",
@@ -58,8 +59,8 @@ object ThemeChoices {
         AppTheme.VIS_FREQUENCY_BAND to "Частотный ряд",
         AppTheme.VIS_SPATIAL_3D to "3D Спектр",
         AppTheme.VIS_WAVE_PARTICLE to "Волна-Частица",
-        AppTheme.VIS_GRADIENT_RIPPLES to "Градиентные риппли",
-        AppTheme.VIS_DIAMOND_PATTERN to "Диамантный паттерн",
+        AppTheme.VIS_GRADIENT_RIPPLES to "Круги на воде",
+        AppTheme.VIS_DIAMOND_PATTERN to "Ромбы",
         AppTheme.VIS_HEART_BEAT to "Удар сердца"
     )
 
@@ -86,7 +87,7 @@ object ThemeChoices {
         AppTheme.COVER_STYLE_ART_GLASS_BLOCK to "Стекло-мозаика",
         AppTheme.COVER_STYLE_ART_MOSAIC to "Мозаика",
         AppTheme.COVER_STYLE_ART_BLUR to "Размытие",
-        AppTheme.COVER_STYLE_ART_GRAD_OVERLAY to "Градиентный наложение"
+        AppTheme.COVER_STYLE_ART_GRAD_OVERLAY to "Тонирование"
     )
 
     val animations: List<Pair<String, String>> = listOf(
@@ -121,7 +122,7 @@ object ThemeChoices {
         AppTheme.FONT_ROUNDED to "Rounded"
     )
 
-    val backgrounds: List<Pair<String, String>> = listOf(
+    val backgrounds: List<Pair<String, String>> = StudioCollection.scenes + listOf(
         AppTheme.BG_GRADIENT to "Градиент",
         AppTheme.BG_MESH to "Меш",
         AppTheme.BG_NEBULA to "Туманность",

@@ -1,0 +1,121 @@
+package com.musmusik.app
+
+import android.content.Context
+import android.graphics.*
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+internal object SceneArt {
+    private val sheets = intArrayOf(R.drawable.scene_a, R.drawable.scene_b, R.drawable.scene_c,
+        R.drawable.scene_d, R.drawable.scene_e, R.drawable.scene_f, R.drawable.scene_g)
+    private val worker = Executors.newSingleThreadExecutor()
+    private val ui = Handler(Looper.getMainLooper())
+
+    // Each request keeps only an application context during decoding. A stale
+    // request cannot replace an edited scene, even after recycling a grid cell.
+    fun request(context: Context, t: AppTheme, w: Int, h: Int, ready: (Bitmap) -> Unit): Future<*> {
+        val app = context.applicationContext
+        return worker.submit {
+            val bitmap = runCatching { ArtRenderer.getBitmap(app, t, w, h) }.getOrNull()
+            if (bitmap != null) ui.post { ready(bitmap) }
+        }
+    }
+
+    fun paint(canvas: Canvas, context: Context, t: AppTheme, w: Float, h: Float): Boolean {
+        val key = t.backgroundStyle
+        if (!key.startsWith("scene_") || key.length != 8) return false
+        val sheet = key[6] - 'a'
+        val index = key[7] - '0'
+        val cols = if (sheet < 3) 3 else 4
+        val rows = if (sheet < 3) 1 else 2
+        if (sheet !in sheets.indices || index !in 0 until (cols * rows)) return false
+        return try {
+            context.resources.openRawResource(sheets[sheet]).use { stream ->
+                @Suppress("DEPRECATION")
+                val decoder = BitmapRegionDecoder.newInstance(stream, false) ?: return false
+                val image = try {
+                    val dx = decoder.width.toFloat() / cols
+                    val dy = decoder.height.toFloat() / rows
+                    val x = index % cols
+                    val y = index / cols
+                    val crop = Rect((x * dx).roundToInt() + 4, (y * dy).roundToInt() + 3,
+                        ((x + 1) * dx).roundToInt() - 4, ((y + 1) * dy).roundToInt() - 3)
+                    val opts = BitmapFactory.Options().apply {
+                        if (w < dx * .5f && h < dy * .5f) inSampleSize = 2
+                    }
+                    decoder.decodeRegion(crop, opts) ?: return false
+                } finally { decoder.recycle() }
+                drawPhoto(canvas, image, w, h, t)
+            }
+            true
+        } catch (_: Exception) { false }
+    }
+
+    fun drawPhoto(c: Canvas, image: Bitmap, w: Float, h: Float, theme: AppTheme) {
+        val scale = max(w / image.width, h / image.height)
+        val left = (w - image.width * scale) / 2f
+        val top = (h - image.height * scale) * .34f
+        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        c.drawBitmap(image, null, RectF(left, top, left + image.width * scale, top + image.height * scale), p)
+        val light = ThemeCustomization.luminance(theme.textPrimary) < .48
+        val shade = if (light) ThemeUi.blend(theme.background, Color.WHITE, .48f)
+            else ThemeUi.blend(theme.background, Color.BLACK, .38f)
+        fun tint(a: Int) = ThemeUi.withAlpha(shade, a)
+        p.shader = LinearGradient(0f, 0f, 0f, h,
+            intArrayOf(tint(212), tint(100), tint(12), tint(30), tint(207), tint(250)),
+            floatArrayOf(0f, .103f, .20f, .433f, .668f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
+    }
+}
+
+/** Per-view frame kept outside the global LRU so animation never decodes a background. */
+internal class SceneFrame(private val view: android.view.View) {
+    private var frame: Bitmap? = null
+    private var work: Future<*>? = null
+    private var token = 0
+    private var spec: AppTheme? = null
+    private var reqW = 0
+    private var reqH = 0
+    private val target = RectF()
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    fun clear() {
+        token++
+        work?.cancel(false)
+        work = null
+        frame = null
+        spec = null
+    }
+
+    fun draw(canvas: Canvas, t: AppTheme, w: Int, h: Int, limit: Int) {
+        if (w <= 0 || h <= 0) return
+        val scale = min(1f, limit.toFloat() / max(w, h))
+        val rw = max(1, (w * scale).roundToInt())
+        val rh = max(1, (h * scale).roundToInt())
+        if (spec != t || reqW != rw || reqH != rh) {
+            clear()
+            reqW = rw
+            reqH = rh
+            spec = t
+            val generation = token
+            work = SceneArt.request(view.context, t, rw, rh) {
+                if (token == generation) {
+                    frame = it
+                    view.invalidate()
+                }
+            }
+        }
+        target.set(0f, 0f, w.toFloat(), h.toFloat())
+        val bitmap = frame
+        if (bitmap != null) canvas.drawBitmap(bitmap, null, target, paint)
+        else {
+            paint.color = t.background
+            canvas.drawRect(target, paint)
+        }
+    }
+}

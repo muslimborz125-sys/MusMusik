@@ -94,7 +94,6 @@ class ThemeSettingsActivity : AppCompatActivity() {
 
         buildLayout()
         hasBuilt = true
-        renderAll()
     }
 
     override fun onResume() {
@@ -125,7 +124,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
         }
         headerSubtitle = TextView(this).apply {
-            text = "50 тем · живые превью · свой редактор"
+            text = "54 темы  /  Студия"
             textSize = 12f
         }
         titleCol.addView(headerTitle)

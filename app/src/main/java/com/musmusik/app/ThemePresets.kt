@@ -352,7 +352,7 @@ data class AppTheme(
         LAYOUT_POSTER -> "Постер"
         LAYOUT_MAGAZINE -> "Журнал"
         LAYOUT_CASSETTE -> "Кассета"
-        else -> "Классика"
+        else -> StudioCollection.layouts.firstOrNull { it.first == playerLayout }?.second ?: "Классика"
     }
 }
 
@@ -402,9 +402,9 @@ object ThemeJson {
             typography = str("typography", AppTheme.FONT_SANS),
             cornerScale = o.optDouble("cornerScale", 1.0).toFloat().coerceIn(0f, 3f),
             density = str("density", AppTheme.DENSITY_COMFORTABLE),
-            darken = o.optDouble("darken", 0.0).toFloat().coerceIn(0f, 0.85f),
+            darken = o.optDouble("darken", 0.0).toFloat().coerceIn(0f, 1f),
             imageUri = o.optString("imageUri", ""),
-            imageBlur = o.optDouble("imageBlur", 0.0).toFloat().coerceIn(0f, 30f),
+            imageBlur = o.optDouble("imageBlur", 0.0).toFloat().coerceIn(0f, 40f),
             coverSize = str("coverSize", AppTheme.COVER_SIZE_AUTO),
             showDecorations = o.optBoolean("showDecorations", true),
             showParticles = o.optBoolean("showParticles", true),
@@ -534,7 +534,7 @@ object ThemeCatalog {
     const val FAVORITES_CATEGORY = "Избранные"
 
     val categories: List<String> = listOf(
-        "Luxury", "Минимализм", "Природа", "Космос", "Искусство",
+        "Аниме", "Luxury", "Минимализм", "Природа", "Космос", "Искусство",
         "Архитектура", "Ретро", "Неон", "Кино", "Абстракция",
         "Винтаж", "Эксперимент"
     )
@@ -560,7 +560,7 @@ object ThemeCatalog {
     // Static theme construction must never be able to kill the process with
     // ExceptionInInitializerError because of one bad preset value.
     val presets: List<AppTheme> = try {
-        buildPresets().ifEmpty { listOf(fallbackPreset()) }
+        StudioCollection.arrange(buildPresets()).ifEmpty { listOf(fallbackPreset()) }
     } catch (error: Throwable) {
         System.err.println(
             "MusMusik ThemeCatalog: preset initialization failed " +

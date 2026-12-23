@@ -32,11 +32,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Procedural, cache-backed art direction for every theme.
- *
- * All backgrounds are drawn with Canvas primitives (no external assets), cached
- * as bitmaps per size and theme, so every screen gets rich art with almost no
- * runtime cost and zero extra APK weight.
+ * Bounded, shared cache for the procedural art, offline WebP scenes and user photos.
  */
 object ArtRenderer {
     // Size is measured in kilobytes, not entries, so memory stays bounded.
@@ -55,10 +51,11 @@ object ArtRenderer {
     }
 
     fun getBitmap(context: Context?, theme: AppTheme, w: Int, h: Int): Bitmap {
-        val width = w.coerceAtLeast(1)
-        val height = h.coerceAtLeast(1)
+        val scale = min(1f, 1600f / max(w, h).coerceAtLeast(1))
+        val width = (w * scale).toInt().coerceAtLeast(1)
+        val height = (h * scale).toInt().coerceAtLeast(1)
         val key = buildString {
-            append(theme.id).append('|').append(theme.backgroundStyle).append('|')
+            append(context != null).append('|').append(theme.id).append('|').append(theme.backgroundStyle).append('|')
             append(theme.texture).append('|').append(theme.decoration).append('|')
             append(theme.background).append('|').append(theme.backgroundEnd).append('|')
             append(theme.surface).append('|').append(theme.accent).append('|')
@@ -82,8 +79,9 @@ object ArtRenderer {
         val imageDrawn = if (theme.imageUri.isNotBlank() && context != null) {
             drawUserImage(canvas, context, theme, w, h)
         } else false
+        val isScene = !imageDrawn && context != null && SceneArt.paint(canvas, context, theme, w, h)
         if (!imageDrawn) {
-            drawBase(canvas, theme, w, h)
+            if (!isScene) drawBase(canvas, theme, w, h)
         } else {
             // Blend a tinted gradient over the photo so the theme stays cohesive.
             val p = Paint()
@@ -98,6 +96,10 @@ object ArtRenderer {
         if (theme.showDecorations) drawDecoration(canvas, theme, w, h)
         if (theme.darken > 0f) {
             canvas.drawColor(Color.argb((theme.darken * 255).toInt().coerceIn(0, 230), 0, 0, 0))
+        }
+        if (isScene || ThemeCustomization.luminance(theme.textPrimary) < .48) {
+            canvas.restore()
+            return
         }
         // Soft readability scrim + vignette.
         val scrim = Paint()
@@ -119,11 +121,15 @@ object ArtRenderer {
     private fun drawUserImage(canvas: Canvas, context: Context, theme: AppTheme, w: Float, h: Float): Boolean {
         return try {
             val uri = Uri.parse(theme.imageUri)
-            val blur = theme.imageBlur.coerceAtMost(24f)
+            val blur = theme.imageBlur.coerceIn(0f, 40f)
             val key = theme.imageUri + "|" + blur
             var bmp = imageCache.get(key)
             if (bmp == null || bmp.isRecycled) {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                opts.inJustDecodeBounds = false
+                opts.inSampleSize = 1
+                while (max(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1800) opts.inSampleSize *= 2
                 bmp = context.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it, null, opts)
                 } ?: return false
@@ -146,16 +152,10 @@ object ArtRenderer {
     }
 
     private fun fastBlur(source: Bitmap, radius: Float): Bitmap {
-        val scale = 0.2f
+        val scale = 1f / (1f + radius * .62f)
         val sw = (source.width * scale).toInt().coerceAtLeast(2)
         val sh = (source.height * scale).toInt().coerceAtLeast(2)
-        val small = Bitmap.createScaledBitmap(source, sw, sh, true)
-        val out = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
-        val c = Canvas(out)
-        val p = Paint(Paint.FILTER_BITMAP_FLAG)
-        p.maskFilter = BlurMaskFilter(radius * scale * 2f, BlurMaskFilter.Blur.NORMAL)
-        c.drawBitmap(small, 0f, 0f, p)
-        return Bitmap.createScaledBitmap(out, source.width, source.height, true)
+        return Bitmap.createScaledBitmap(source, sw, sh, true)
     }
 
     private fun drawBase(c: Canvas, t: AppTheme, w: Float, h: Float) {
@@ -1807,6 +1807,15 @@ class BackgroundView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
     private var theme: AppTheme = defaultTheme()
+    private val sceneFrame = SceneFrame(this)
+    private var resolution = 1440
+    private var backdrop: Bitmap? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun setAlbumBackground(bitmap: Bitmap?) {
+        if (backdrop === bitmap) return
+        backdrop = bitmap
+        invalidate()
+    }
     private var dynamicAccent: Int? = null
     private var dynamicBg: Int? = null
     private var dynamicBgEnd: Int? = null
@@ -1819,7 +1828,7 @@ class BackgroundView @JvmOverloads constructor(
     private val ticker = object : Runnable {
         override fun run() {
             if (!attached || !windowVisible || !animateAllowed || !needsTicker()) return
-            timeMs = System.currentTimeMillis()
+            timeMs = android.os.SystemClock.uptimeMillis()
             invalidate()
             handler.postDelayed(this, 50)
         }
@@ -1836,18 +1845,19 @@ class BackgroundView @JvmOverloads constructor(
     }
 
     private fun needsTicker(): Boolean =
-        animateAllowed && theme.showParticles && ambientKind(theme).isNotEmpty()
+        animateAllowed && playing && isShown && theme.showParticles && ambientKind(theme).isNotEmpty()
 
     private fun updateTicker() {
         handler.removeCallbacks(ticker)
         if (attached && windowVisible && visibility == View.VISIBLE && needsTicker()) {
-            timeMs = System.currentTimeMillis()
+            timeMs = android.os.SystemClock.uptimeMillis()
             handler.post(ticker)
         }
     }
 
     fun setTheme(t: AppTheme) {
         theme = t
+        resolution = if (AppearanceSettings.performanceMode(context)) 960 else 1440
         updateTicker()
         invalidate()
     }
@@ -1861,7 +1871,9 @@ class BackgroundView @JvmOverloads constructor(
     }
 
     fun setPlaying(playing: Boolean) {
+        if (this.playing == playing) return
         this.playing = playing
+        updateTicker()
         invalidate()
     }
 
@@ -1899,6 +1911,7 @@ class BackgroundView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         attached = false
+        sceneFrame.clear()
         handler.removeCallbacks(ticker)
         super.onDetachedFromWindow()
     }
@@ -1908,15 +1921,16 @@ class BackgroundView @JvmOverloads constructor(
         val h = height
         if (w <= 0 || h <= 0) return
         val t = effectiveTheme()
-        val bmp = ArtRenderer.getBitmap(context, t, w, h)
-        canvas.drawBitmap(bmp, 0f, 0f, null)
-        if (!animateAllowed) return
+        val album = backdrop
+        if (album != null && !album.isRecycled) SceneArt.drawPhoto(canvas, album, w.toFloat(), h.toFloat(), t)
+        else sceneFrame.draw(canvas, t, w, h, resolution)
+        if (!animateAllowed || !playing) return
         // Decorative ambient motion (not audio-driven).
-        val time = (timeMs.takeIf { it > 0 } ?: System.currentTimeMillis()) / 1000f
+        val time = (timeMs % 3600000L) / 1000f
         val kind = ambientKind(t)
         if (kind.isEmpty() || !t.showParticles) return
         val rnd = Random((t.id.hashCode() * 17L + 3).toLong())
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val p = paint
         when (kind) {
             AppTheme.DECO_STARS -> {
                 for (i in 0 until 34) {
@@ -1976,48 +1990,60 @@ class PlaceholderArtDrawable(
         if (w <= 0 || h <= 0) return
         canvas.save()
         canvas.translate(b.left.toFloat(), b.top.toFloat())
-        val rnd = Random(seedText.hashCode().toLong())
+        canvas.clipRect(0f, 0f, w, h)
+        val seed = (seedText.hashCode() xor theme.accent) and Int.MAX_VALUE
+        val rnd = Random(seed.toLong())
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.shader = LinearGradient(0f, 0f, w, h,
             intArrayOf(theme.accent, theme.accentSecondary, theme.backgroundEnd),
             floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         paint.alpha = alphaValue
         canvas.drawRect(0f, 0f, w, h, paint)
-        // geometric motif seeded by title
-        val motif = Paint(Paint.ANTI_ALIAS_FLAG)
-        motif.color = withAlpha(0xFFFFFFFF.toInt(), 42)
-        motif.alpha = (42 * alphaValue / 255)
-        val cx = w * (0.3f + rnd.nextFloat() * 0.4f)
-        val cy = h * (0.3f + rnd.nextFloat() * 0.4f)
-        for (i in 0 until 3) {
-            when ((rnd.nextInt(3) + seedText.length) % 3) {
-                0 -> canvas.drawCircle(cx, cy, w * (0.18f + i * 0.10f), motif)
-                1 -> canvas.drawRect(cx - w * 0.25f, cy - w * 0.25f, cx + w * 0.25f, cy + w * 0.25f, motif)
-                else -> {
-                    val path = Path()
-                    path.moveTo(cx, cy - w * 0.25f)
-                    path.lineTo(cx + w * 0.25f, cy + w * 0.22f)
-                    path.lineTo(cx - w * 0.25f, cy + w * 0.22f)
-                    path.close()
-                    canvas.drawPath(path, motif)
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cx = w * (.12f + rnd.nextFloat() * .76f)
+        val cy = h * (.22f + rnd.nextFloat() * .47f)
+        when (seed % 4) {
+            0 -> { // Screen-printed, layered landscape
+                ink.color = withAlpha(theme.textPrimary, 200)
+                canvas.drawCircle(cx, cy, w * .18f, ink)
+                for (j in 0..3) {
+                    val hill = Path()
+                    hill.moveTo(0f, h)
+                    for (i in 0..14) {
+                        val y = .4f + .12f * j + .09f * sin(i * .49f + j) - rnd.nextFloat() * .06f
+                        hill.lineTo(w * i / 14, h * y)
+                    }
+                    hill.lineTo(w, h)
+                    hill.close()
+                    ink.color = ThemeUi.blend(theme.accentSecondary, theme.background, .37f + j * .2f)
+                    canvas.drawPath(hill, ink)
                 }
             }
-            motif.color = withAlpha(0xFFFFFFFF.toInt(), 22)
+            1 -> {
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = w * .014f
+                for (i in 1..16) {
+                    ink.color = withAlpha(if (i % 3 == 0) theme.background else theme.textPrimary, 148)
+                    canvas.drawCircle(cx, cy, w * i * .058f, ink)
+                }
+            }
+            2 -> {
+                ink.color = withAlpha(theme.background, 160)
+                canvas.rotate(if (seed % 8 == 2) 28f else -28f, cx, cy)
+                for (i in -3..11) canvas.drawRect(w * i * .135f, -h, w * (i * .135f + .08f), cy, ink)
+                ink.color = withAlpha(theme.textPrimary, 194)
+                canvas.drawCircle(cx, cy, w * .21f, ink)
+            }
+            else -> {
+                ink.color = withAlpha(theme.background, 148)
+                canvas.drawOval(-w * .25f, cy, w * 1.3f, cy + h, ink)
+                ink.typeface = ThemeUi.typeface(theme, true)
+                ink.textSize = h * .72f
+                ink.textAlign = Paint.Align.CENTER
+                ink.color = withAlpha(theme.textPrimary, 230)
+                canvas.drawText(seedText.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "M", w / 2f, h * .75f, ink)
+            }
         }
-        // music note glyph
-        val note = Paint(Paint.ANTI_ALIAS_FLAG)
-        note.color = withAlpha(0xFFFFFFFF.toInt(), 215)
-        note.alpha = (215 * alphaValue / 255)
-        val nx = w * 0.5f
-        val ny = h * 0.5f
-        val s = min(w, h) * 0.20f
-        canvas.drawOval(RectF(nx - s * 0.55f, ny + s * 0.28f, nx - s * 0.05f, ny + s * 0.62f), note)
-        canvas.drawOval(RectF(nx + s * 0.05f, ny + s * 0.10f, nx + s * 0.55f, ny + s * 0.44f), note)
-        note.strokeWidth = s * 0.16f
-        note.style = Paint.Style.STROKE
-        canvas.drawLine(nx - s * 0.08f, ny + s * 0.45f, nx - s * 0.08f, ny - s * 0.35f, note)
-        canvas.drawLine(nx + s * 0.52f, ny + s * 0.27f, nx + s * 0.52f, ny - s * 0.55f, note)
-        canvas.drawLine(nx - s * 0.08f, ny - s * 0.35f, nx + s * 0.52f, ny - s * 0.55f, note)
         canvas.restore()
     }
 
