@@ -136,7 +136,7 @@ private fun VisualizerView.setBassHitReaction(theme: AppTheme, timeMs: Long) {
         // inner pulse
         val innerR = min(w, h) * 0.15f * intensity
         p.strokeWidth = max(1f, min(w, h) * 0.015f)
-        p.color = theme.accentSecondary.withAlpha((120 + intensity * 80).coerceAtLeast(0).coerceAtMost(255))
+        p.color = withAlpha(theme.accentSecondary, (120 + intensity * 80).coerceAtLeast(0).coerceAtMost(255))
         canvas.drawCircle(cx, cy, innerR, p)
         
         // frequency bars reacting to bass
@@ -282,7 +282,7 @@ private fun VisualizerView.setSpatial3DVisualization(theme: AppTheme, timeMs: Lo
         // Draw central point
         if (layer == layerCount - 1) {
             val centerR = min(w, h) * 0.05f
-            p.color = theme.playing.withAlpha(200)
+            p.color = withAlpha(theme.playing, 200)
             p.style = Paint.Style.FILL
             canvas.drawCircle(cx, cy, centerR, p)
         }
@@ -290,7 +290,7 @@ private fun VisualizerView.setSpatial3DVisualization(theme: AppTheme, timeMs: Lo
     
     // Add depth perception with subtle shadow
     val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.BLACK.withAlpha(50)
+        color = withAlpha(Color.BLACK, 50)
         style = Paint.Style.FILL
     }
     canvas.drawCircle(cx, cy, min(w, h) * 0.3f, shadowP)
@@ -401,7 +401,7 @@ private fun VisualizerView.setGradientRipples(theme: AppTheme, timeMs: Long) {
         p.shader = RadialGradient(cx, cy, radius,
             intArrayOf(
                 withAlpha(theme.accent, (180 * intensity).coerceAtLeast(0).coerceAtMost(255)),
-                theme.accentSecondary.withAlpha((100 * intensity).coerceAtLeast(0).coerceAtMost(255)),
+                withAlpha(theme.accentSecondary, (100 * intensity).coerceAtLeast(0).coerceAtMost(255)),
                 Color.TRANSPARENT
             ),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
@@ -516,7 +516,7 @@ private fun VisualizerView.setHeartBeatVisualization(theme: AppTheme, timeMs: Lo
     val heartColor = withAlpha(theme.accent, (180 + level * 70).coerceAtLeast(0).coerceAtMost(255))
     p.color = heartColor
     p.style = Paint.Style.FILL
-    p.setShadowLayer(8f, 0f, 0f, android.graphics.Color.BLACK.withAlpha(100))
+    p.setShadowLayer(8f, 0f, 0f, withAlpha(Color.BLACK, 100))
     canvas.drawPath(heartPath, p)
     
     // Remove shadow
