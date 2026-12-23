@@ -88,8 +88,8 @@ object PlayerEngine {
             }
             if (!changed) return@post
             if (queuePos >= 0 && queuePos < queueTitles.size) queueTitles[queuePos] = title
-            originalTitles.clear()
-            originalTitles.addAll(queueTitles)
+            val original = originalQueue.indexOf(uri)
+            if (original in originalTitles.indices) originalTitles[original] = title
             prefs()?.edit()?.putString("last_title", title)?.apply()
             notifyUpdated()
         }
@@ -135,9 +135,9 @@ object PlayerEngine {
             val curPos = queuePos
             val currentUri = queue.getOrNull(curPos)
             val currentTitle = queueTitles.getOrNull(curPos)
-            val othersU = queue.filterIndexed { i, _ -> i != curPos }.toMutableList()
-            val othersT = queueTitles.filterIndexed { i, _ -> i != curPos }.toMutableList()
-            othersU.shuffle()
+            val order = queue.indices.filter { it != curPos }.shuffled()
+            val othersU = order.map { queue[it] }
+            val othersT = order.map { queueTitleAt(it) }
             queue.clear()
             queueTitles.clear()
             if (currentUri != null) { queue.add(currentUri); queueTitles.add(currentTitle ?: "Текущий трек") }
@@ -165,19 +165,19 @@ object PlayerEngine {
         queue.clear()
         queue.addAll(uris)
         queueTitles.clear()
-        if (titles != null) queueTitles.addAll(titles)
+        queueTitles.addAll(uris.indices.map { titles?.getOrNull(it) ?: "Трек ${it + 1}" })
         originalQueue.clear()
         originalQueue.addAll(uris)
         originalTitles.clear()
-        if (titles != null) originalTitles.addAll(titles)
+        originalTitles.addAll(queueTitles)
         queuePos = if (uris.isEmpty()) -1 else startIndex.coerceIn(0, uris.size - 1)
         if (isShuffled() && queue.size > 1) {
             val cur = queuePos
             val currentUri = queue[cur]
             val currentTitle = queueTitles.getOrNull(cur)
-            val othersU = queue.filterIndexed { i, _ -> i != cur }.toMutableList()
-            val othersT = queueTitles.filterIndexed { i, _ -> i != cur }.toMutableList()
-            othersU.shuffle()
+            val order = queue.indices.filter { it != cur }.shuffled()
+            val othersU = order.map { queue[it] }
+            val othersT = order.map { queueTitleAt(it) }
             queue.clear()
             queueTitles.clear()
             queue.add(currentUri)
@@ -236,6 +236,22 @@ object PlayerEngine {
         play(Uri.parse(queue[index]), 0)
     }
 
+    fun canAdvance(): Boolean = queuePos in queue.indices &&
+        (queuePos < queue.lastIndex || repeatMode() == REPEAT_QUEUE)
+
+    fun isFavorite(): Boolean = currentUri()?.let { prefs()?.getBoolean("fav_$it", false) } == true
+
+    fun toggleFavorite() {
+        val uri = currentUri() ?: return
+        val editor = prefs()?.edit() ?: return
+        val selected = !isFavorite()
+        editor.putBoolean("fav_$uri", selected)
+        if (selected) editor.putLong("favtime_$uri", System.currentTimeMillis())
+        else editor.remove("favtime_$uri")
+        editor.apply()
+        notifyUpdated()
+    }
+
     fun playNext(): Boolean {
         if (queue.isEmpty() || queuePos < 0) return false
         if (queuePos < queue.size - 1) {
@@ -276,6 +292,7 @@ object PlayerEngine {
         prefs.edit()
             .putInt("play_$uri", prefs.getInt("play_$uri", 0) + 1)
             .putString("last_uri", uri.toString())
+            .putInt("last_pos", startAt)
             .putBoolean("last_dismissed", false)
             .apply()
         val uriStr = uri.toString()
@@ -297,10 +314,8 @@ object PlayerEngine {
                 ?: FileNameParser.sanitize(a.orEmpty()).takeIf { it.isNotBlank() }
             if (queuePos >= 0 && queuePos < queueTitles.size) {
                 queueTitles[queuePos] = title
-                originalQueue.clear()
-                originalQueue.addAll(queue)
-                originalTitles.clear()
-                originalTitles.addAll(queueTitles)
+                val original = originalQueue.indexOf(uriStr)
+                if (original in originalTitles.indices) originalTitles[original] = title
             }
             prefs.edit().putString("last_title", title).apply()
         } catch (e: Exception) {
@@ -365,6 +380,7 @@ object PlayerEngine {
     fun pause() {
         try {
             player?.pause()
+            if (isPrepared) prefs()?.edit()?.putInt("last_pos", position())?.apply()
         } catch (e: Exception) {
             Log.w("PlayerEngine", "Pause failed", e)
         }
@@ -397,6 +413,7 @@ object PlayerEngine {
 
     fun stop() {
         val context = appContext ?: return
+        if (isPrepared) prefs()?.edit()?.putInt("last_pos", position())?.apply()
         release()
         title = ""
         artist = null

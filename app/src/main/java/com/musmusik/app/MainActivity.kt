@@ -291,7 +291,7 @@ class MainActivity : AppCompatActivity() {
     private fun toggleFavorite() {
         val uri = PlayerEngine.currentUri() ?: return
         val fav = isFav(uri)
-        prefs.edit().putBoolean("fav_$uri", !fav).apply()
+        PlayerEngine.toggleFavorite()
         updateHeart()
         Toast.makeText(
             this,

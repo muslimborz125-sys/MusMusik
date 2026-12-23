@@ -1,6 +1,5 @@
 package com.musmusik.app
 
-import android.content.Context
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -19,13 +18,19 @@ abstract class PlayerTileService : TileService() {
     protected open fun isTileActive(): Boolean = PlayerEngine.isPrepared
     protected abstract fun performAction()
 
+    private val listener: () -> Unit = { updateTile() }
+
     private fun updateTile() {
         val tile: Tile = qsTile ?: return
         try {
             val active = isTileActive()
             tile.label = tileLabel()
             tile.icon = Icon.createWithResource(this, tileIcon(active))
-            tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            tile.state = when {
+                !PlayerEngine.isPrepared || (this is NextTileService && !PlayerEngine.canAdvance()) -> Tile.STATE_UNAVAILABLE
+                active -> Tile.STATE_ACTIVE
+                else -> Tile.STATE_INACTIVE
+            }
             tile.updateTile()
         } catch (_: Exception) {
         }
@@ -33,7 +38,18 @@ abstract class PlayerTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        PlayerEngine.addListener(listener)
         updateTile()
+    }
+
+    override fun onStopListening() {
+        PlayerEngine.removeListener(listener)
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        PlayerEngine.removeListener(listener)
+        super.onDestroy()
     }
 
     override fun onClick() {
@@ -50,7 +66,7 @@ class NextTileService : PlayerTileService() {
     override fun tileLabel(): String = "Вперёд"
     override fun tileIcon(active: Boolean): Int = R.drawable.ic_next
     override fun isTileActive(): Boolean =
-        PlayerEngine.isPrepared && PlayerEngine.queuePos < PlayerEngine.queueSize() - 1
+        PlayerEngine.isPrepared && PlayerEngine.canAdvance()
     override fun performAction() { PlayerEngine.playNext() }
 }
 
@@ -58,41 +74,29 @@ class PrevTileService : PlayerTileService() {
     override fun tileLabel(): String = "Назад"
     override fun tileIcon(active: Boolean): Int = R.drawable.ic_prev
     override fun isTileActive(): Boolean =
-        PlayerEngine.isPrepared && (PlayerEngine.queuePos > 0 || PlayerEngine.position() > 3000)
+        PlayerEngine.isPrepared
     override fun performAction() { PlayerEngine.playPrev() }
 }
 
 class StopTileService : PlayerTileService() {
     override fun tileLabel(): String = "Остановить"
     override fun tileIcon(active: Boolean): Int = R.drawable.ic_close
-    override fun isTileActive(): Boolean = PlayerEngine.isPlaying()
+    override fun performAction() = PlayerEngine.stop()
+}
+
+class PlayPauseTileService : PlayerTileService() {
+    override fun tileLabel() = if (PlayerEngine.isPlaying()) "Пауза" else "Играть"
+    override fun tileIcon(active: Boolean) = if (active) R.drawable.ic_pause else R.drawable.ic_play
+    override fun isTileActive() = PlayerEngine.isPlaying()
     override fun performAction() {
-        val ctx = applicationContext
-        val uri = PlayerEngine.currentUri()
-        if (uri != null) {
-            ctx.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
-                .edit().putInt("last_pos", PlayerEngine.position()).apply()
-        }
-        PlayerEngine.stop()
+        if (PlayerEngine.isPlaying()) PlayerEngine.pause() else PlayerEngine.resume()
     }
 }
 
 class FavoriteTileService : PlayerTileService() {
-    override fun tileLabel(): String = "В избранное"
-    override fun tileIcon(active: Boolean): Int =
+    override fun tileLabel() = if (isTileActive()) "Убрать из избранного" else "В избранное"
+    override fun tileIcon(active: Boolean) =
         if (active) R.drawable.heart_filled else R.drawable.heart_empty
-    override fun isTileActive(): Boolean {
-        val uri = PlayerEngine.currentUri() ?: return false
-        return applicationContext.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
-            .getBoolean("fav_$uri", false)
-    }
-    override fun performAction() {
-        val uri = PlayerEngine.currentUri() ?: return
-        val prefs = applicationContext.getSharedPreferences("musmusik", Context.MODE_PRIVATE)
-        val fav = prefs.getBoolean("fav_$uri", false)
-        val edit = prefs.edit().putBoolean("fav_$uri", !fav)
-        if (!fav) edit.putLong("favtime_$uri", System.currentTimeMillis())
-        else edit.remove("favtime_$uri")
-        edit.apply()
-    }
+    override fun isTileActive() = PlayerEngine.isFavorite()
+    override fun performAction() = PlayerEngine.toggleFavorite()
 }

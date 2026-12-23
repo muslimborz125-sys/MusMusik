@@ -13,6 +13,8 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -26,6 +28,10 @@ class PlaybackService : Service() {
         private const val ACTION_PLAY = "com.musmusik.app.action.PLAY"
         private const val ACTION_PAUSE = "com.musmusik.app.action.PAUSE"
         private const val ACTION_STOP = "com.musmusik.app.action.STOP"
+
+        private const val ACTION_NEXT = "com.musmusik.app.action.NEXT"
+        private const val ACTION_PREVIOUS = "com.musmusik.app.action.PREVIOUS"
+        private const val ACTION_FAVORITE = "com.musmusik.app.action.FAVORITE"
 
         fun startFor(context: Context) {
             val intent = Intent(context, PlaybackService::class.java)
@@ -48,8 +54,16 @@ class PlaybackService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val refresh = Runnable {
+        if (PlayerEngine.isPrepared) updateSessionAndNotification()
+        else stopSelf()
+    }
     private val engineListener: () -> Unit = {
-        mainHandler.post { updateSessionAndNotification() }
+        mainHandler.removeCallbacks(refresh)
+        mainHandler.post(refresh)
+    }
+    private val favoritesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "fav_" + PlayerEngine.currentUri()) engineListener()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -59,12 +73,15 @@ class PlaybackService : Service() {
         createChannel()
         setupSession()
         PlayerEngine.addListener(engineListener)
+        ThemeManager.prefs(this).registerOnSharedPreferenceChangeListener(favoritesListener)
         startInForeground()
-        updateSessionAndNotification()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_NEXT -> PlayerEngine.playNext()
+            ACTION_PREVIOUS -> PlayerEngine.playPrev()
+            ACTION_FAVORITE -> PlayerEngine.toggleFavorite()
             ACTION_PLAY -> PlayerEngine.resume()
             ACTION_PAUSE -> PlayerEngine.pause()
             ACTION_STOP -> {
@@ -73,8 +90,8 @@ class PlaybackService : Service() {
                 return START_NOT_STICKY
             }
         }
-        updateSessionAndNotification()
-        return START_STICKY
+        engineListener()
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -86,6 +103,9 @@ class PlaybackService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         PlayerEngine.removeListener(engineListener)
+        ThemeManager.prefs(this).unregisterOnSharedPreferenceChangeListener(favoritesListener)
+        mainHandler.removeCallbacks(refresh)
+        stopForeground(STOP_FOREGROUND_REMOVE)
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
@@ -116,21 +136,19 @@ class PlaybackService : Service() {
     private fun setupSession() {
         val session = MediaSession(this, "MusMusik")
         session.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() {
-                PlayerEngine.resume()
-                updateSessionAndNotification()
-            }
-            override fun onPause() {
-                PlayerEngine.pause()
-                updateSessionAndNotification()
-            }
-            override fun onStop() {
-                PlayerEngine.stop()
-                stopSelf()
-            }
+            override fun onPlay() = PlayerEngine.resume()
+            override fun onPause() = PlayerEngine.pause()
+            override fun onStop() = PlayerEngine.stop()
+            override fun onSkipToPrevious() { PlayerEngine.playPrev() }
+            override fun onSkipToNext() { PlayerEngine.playNext() }
             override fun onSeekTo(pos: Long) {
-                PlayerEngine.seekTo(pos.toInt())
-                updateSessionAndNotification()
+                PlayerEngine.seekTo(pos.coerceIn(0L, PlayerEngine.duration().toLong().coerceAtLeast(0L)).toInt())
+            }
+            override fun onCustomAction(action: String?, extras: Bundle?) {
+                when (action) {
+                    ACTION_FAVORITE -> PlayerEngine.toggleFavorite()
+                    ACTION_STOP -> PlayerEngine.stop()
+                }
             }
         })
         session.isActive = true
@@ -143,12 +161,19 @@ class PlaybackService : Service() {
         val duration = PlayerEngine.duration().toLong()
         val position = PlayerEngine.position().toLong()
         val state = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val favorite = PlayerEngine.isFavorite()
+        var commands = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+            PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        if (PlayerEngine.canAdvance()) commands = commands or PlaybackState.ACTION_SKIP_TO_NEXT
         session.setPlaybackState(
             PlaybackState.Builder()
-                .setActions(
-                    PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
-                            PlaybackState.ACTION_STOP or PlaybackState.ACTION_SEEK_TO
-                )
+                .setActions(commands)
+                .setExtras(Bundle().apply {
+                    putBoolean("android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT", true)
+                })
+                .addCustomAction(ACTION_FAVORITE, favoriteLabel(favorite), heart(favorite))
+                .addCustomAction(ACTION_STOP, "Остановить", R.drawable.ic_stop)
                 .setState(state, position, if (playing) 1f else 0f)
                 .build()
         )
@@ -157,6 +182,7 @@ class PlaybackService : Service() {
         val artwork = PlayerEngine.cover ?: placeholderArtwork(theme, title)
         session.setMetadata(
             MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, PlayerEngine.currentUri())
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, PlayerEngine.artist ?: "")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, duration.toLong())
@@ -187,6 +213,9 @@ class PlaybackService : Service() {
         }
     }
 
+    private fun heart(active: Boolean) = if (active) R.drawable.heart_filled else R.drawable.heart_empty
+    private fun favoriteLabel(active: Boolean) = if (active) "Убрать из избранного" else "В избранное"
+
     private fun buildNotification(): Notification {
         val openApp = PendingIntent.getActivity(
             this, 0,
@@ -207,34 +236,28 @@ class PlaybackService : Service() {
             .setOngoing(true)
         (PlayerEngine.cover ?: placeholderArtwork(theme, title))?.let { builder = builder.setLargeIcon(it) }
 
-        val piPlay = PendingIntent.getService(
-            this, 1,
-            Intent(this, PlaybackService::class.java).setAction(ACTION_PLAY),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val piPause = PendingIntent.getService(
-            this, 2,
-            Intent(this, PlaybackService::class.java).setAction(ACTION_PAUSE),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val piStop = PendingIntent.getService(
-            this, 3,
-            Intent(this, PlaybackService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (PlayerEngine.isPlaying()) {
-            builder.addAction(0, "Пауза", piPause)
-        } else {
-            builder.addAction(0, "Играть", piPlay)
+        fun add(icon: Int, label: String, action: String) {
+            val command = PendingIntent.getService(
+                this, 0, Intent(this, PlaybackService::class.java).setAction(action),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(icon, label, command)
         }
-        builder.addAction(0, "Стоп", piStop)
+        val favorite = PlayerEngine.isFavorite()
+        val hasNext = PlayerEngine.canAdvance()
+        add(R.drawable.ic_prev, "Назад", ACTION_PREVIOUS)
+        if (PlayerEngine.isPlaying()) add(R.drawable.ic_pause, "Пауза", ACTION_PAUSE)
+        else add(R.drawable.ic_play, "Играть", ACTION_PLAY)
+        if (hasNext) add(R.drawable.ic_next, "Вперёд", ACTION_NEXT)
+        add(heart(favorite), favoriteLabel(favorite), ACTION_FAVORITE)
+        add(R.drawable.ic_stop, "Стоп", ACTION_STOP)
         builder = builder.setStyle(
             androidx.media.app.NotificationCompat.MediaStyle()
                 .setMediaSession(
                     android.support.v4.media.session.MediaSessionCompat.Token
                         .fromToken(mediaSession!!.sessionToken)
                 )
-                .setShowActionsInCompactView(0, 1)
+                .setShowActionsInCompactView(0, 1, 2)
         )
         return builder.build()
     }
