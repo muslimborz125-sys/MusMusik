@@ -1,6 +1,10 @@
 package com.musmusik.app.extensions.player
 
 import com.musmusik.app.AppTheme
+import com.musmusik.app.ArtworkView
+import com.musmusik.app.R
+import com.musmusik.app.VisualizerView
+import com.musmusik.app.WaveSeekBar
 import com.musmusik.app.ThemeUi
 import android.content.Context
 import android.graphics.drawable.Drawable
@@ -11,7 +15,42 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import kotlin.runExtensions.isNotBlank
+
+private val MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT
+private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+private fun seekHeightDp(context: Context, style: String): Int {
+    val h = when (style) {
+        AppTheme.PROGRESS_THIN, AppTheme.PROGRESS_MINIMAL_LINE -> 6
+        AppTheme.PROGRESS_THICK, AppTheme.PROGRESS_RING, AppTheme.PROGRESS_RING_DUAL -> 14
+        AppTheme.PROGRESS_SPECTRUM, AppTheme.PROGRESS_SPECTRUM_RADAR -> 12
+        else -> 10
+    }
+    return ThemeUi.dp(context, h)
+}
+
+private fun progressBlock(context: Context, theme: AppTheme): LinearLayout {
+    return LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        setPadding(
+            ThemeUi.dp(context, 12),
+            ThemeUi.dp(context, 8),
+            ThemeUi.dp(context, 12),
+            ThemeUi.dp(context, 4)
+        )
+        addView(
+            WaveSeekBar(context).apply { id = R.id.seekBar },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ThemeUi.dp(context, 10)
+            )
+        )
+    }
+}
 
 /**
  * Extensions for player layout compositions.
@@ -30,7 +69,7 @@ fun FrameLayout.playerStage(
             layoutParams = FrameLayout.LayoutParams(coverSize, coverSize, android.view.Gravity.CENTER)
         })
         addView(VisualizerView(context).apply {
-            id = R.id.stageVisualizer
+            id = android.view.View.generateViewId()
             layoutParams = FrameLayout.LayoutParams(coverSize, coverSize, android.view.Gravity.CENTER)
         })
     }
@@ -73,7 +112,7 @@ fun LinearLayout.heroLayout(
     // Add cover + visualizer stage
     coverArea.apply {
         addView(
-            ThemeUi.playerStage(context, theme, coverSize) { /* cover click */ },
+            FrameLayout(context).playerStage(context, theme, coverSize) { /* cover click */ },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
         )
     }
@@ -84,7 +123,7 @@ fun LinearLayout.heroLayout(
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            ThemeUi.seekHeightDp(theme.progressStyle)
+            seekHeightDp(context, theme.progressStyle)
         )
         setPadding(
             ThemeUi.dp(context, 12),
@@ -95,7 +134,7 @@ fun LinearLayout.heroLayout(
     }
     progressBar.addView(
         com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-        LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+        LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
     )
     // Add times row
     progressBar.addView(
@@ -110,7 +149,7 @@ fun LinearLayout.heroLayout(
                     id = R.id.timeText
                     text = "0:00"
                     textSize = 12f
-                    textColor = theme.textSecondary
+                    setTextColor(theme.textSecondary)
                 },
                 LinearLayout.LayoutParams(0, WRAP, 1f)
             )
@@ -118,7 +157,7 @@ fun LinearLayout.heroLayout(
                 TextView(context).apply {
                     id = R.id.counterText
                     textSize = 12f
-                    textColor = theme.textSecondary
+                    setTextColor(theme.textSecondary)
                     gravity = android.view.Gravity.CENTER
                 },
                 LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -128,7 +167,7 @@ fun LinearLayout.heroLayout(
                     id = R.id.durationText
                     text = "0:00"
                     textSize = 12f
-                    textColor = theme.textSecondary
+                    setTextColor(theme.textSecondary)
                 },
                 LinearLayout.LayoutParams(WRAP, WRAP)
             )
@@ -269,7 +308,7 @@ fun LinearLayout.vinylLayout(
     }
     stage.apply {
         addView(
-            ThemeUi.playerStage(context, theme, coverSize) { /* cover click */ },
+            FrameLayout(context).playerStage(context, theme, coverSize) { /* cover click */ },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
         )
     }
@@ -277,7 +316,7 @@ fun LinearLayout.vinylLayout(
     
     // Progress block
     deck.addView(
-        com.musmusik.app.ThemeUi.progressBlock(), // this needs adjustment
+        progressBlock(context, theme),
         LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
     )
     
@@ -395,7 +434,7 @@ fun LinearLayout.circularLayout(
     }
     stage.apply {
         addView(
-            ThemeUi.playerStage(context, theme, coverSize) { /* cover click */ },
+            FrameLayout(context).playerStage(context, theme, coverSize) { /* cover click */ },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
         )
     }
@@ -409,7 +448,7 @@ fun LinearLayout.circularLayout(
             setPadding(ThemeUi.dp(context, 12), ThemeUi.dp(context, 8), ThemeUi.dp(context, 12), ThemeUi.dp(context, 4))
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -419,7 +458,7 @@ fun LinearLayout.circularLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -427,7 +466,7 @@ fun LinearLayout.circularLayout(
                         TextView(context).apply {
                             id = R.id.counterText
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                             gravity = android.view.Gravity.CENTER
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -436,7 +475,7 @@ fun LinearLayout.circularLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )
@@ -585,7 +624,6 @@ fun LinearLayout.compactLayout(
         com.musmusik.app.ArtworkView(context).apply {
             id = R.id.coverImage
             layoutParams = LinearLayout.LayoutParams(coverSize, coverSize)
-            setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER)
         },
         LinearLayout.LayoutParams(0, WRAP, 1f)
     )
@@ -598,7 +636,7 @@ fun LinearLayout.compactLayout(
             setPadding(ThemeUi.dp(context, 8), 0, 0, 0)
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -608,7 +646,7 @@ fun LinearLayout.compactLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 11f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -616,7 +654,7 @@ fun LinearLayout.compactLayout(
                         TextView(context).apply {
                             id = R.id.counterText
                             textSize = 11f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                             gravity = android.view.Gravity.CENTER
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -625,7 +663,7 @@ fun LinearLayout.compactLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 11f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )
@@ -756,7 +794,7 @@ fun LinearLayout.splitLayout(
     }
     leftStage.apply {
         addView(
-            ThemeUi.playerStage(context, theme, coverSize) { /* cover click */ },
+            FrameLayout(context).playerStage(context, theme, coverSize) { /* cover click */ },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
         )
     }
@@ -784,7 +822,7 @@ fun LinearLayout.splitLayout(
             text = "Исполнитель"
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
-            textColor = android.graphics.Color.GRAY
+            setTextColor(android.graphics.Color.GRAY)
         },
         LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
     )
@@ -797,7 +835,7 @@ fun LinearLayout.splitLayout(
             setPadding(ThemeUi.dp(context, 8), ThemeUi.dp(context, 4), ThemeUi.dp(context, 8), ThemeUi.dp(context, 4))
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -807,7 +845,7 @@ fun LinearLayout.splitLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -815,7 +853,7 @@ fun LinearLayout.splitLayout(
                         TextView(context).apply {
                             id = R.id.counterText
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                             gravity = android.view.Gravity.CENTER
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -824,7 +862,7 @@ fun LinearLayout.splitLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )
@@ -951,7 +989,7 @@ fun LinearLayout.magazineLayout(
             textSize = 24f
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
             setTypeface(null, android.graphics.Typeface.BOLD)
-            textColor = theme.textPrimary
+            setTextColor(theme.textPrimary)
         },
         LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
     )
@@ -960,7 +998,7 @@ fun LinearLayout.magazineLayout(
             text = "Исполнитель"
             textSize = 16f
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
-            textColor = theme.textSecondary
+            setTextColor(theme.textSecondary)
         },
         LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
     )
@@ -973,9 +1011,8 @@ fun LinearLayout.magazineLayout(
         com.musmusik.app.ArtworkView(context).apply {
             id = R.id.coverImage
             layoutParams = LinearLayout.LayoutParams(coverSize, coverSize)
-            setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER)
         },
-        LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
+        FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
     )
     
     // Add progress bar below cover
@@ -983,11 +1020,11 @@ fun LinearLayout.magazineLayout(
     panel.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             setPadding(ThemeUi.dp(context, 12), ThemeUi.dp(context, 8), ThemeUi.dp(context, 12), ThemeUi.dp(context, 4))
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -997,7 +1034,7 @@ fun LinearLayout.magazineLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -1005,7 +1042,7 @@ fun LinearLayout.magazineLayout(
                         TextView(context).apply {
                             id = R.id.counterText
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                             gravity = android.view.Gravity.CENTER
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -1014,7 +1051,7 @@ fun LinearLayout.magazineLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )
@@ -1139,7 +1176,7 @@ fun LinearLayout.glassLayout(
         setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
     }
     stage.addView(
-        ThemeUi.playerStage(context, theme, coverSize) { /* cover click */ },
+        FrameLayout(context).playerStage(context, theme, coverSize) { /* cover click */ },
         FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
     )
     // Apply glass styling
@@ -1150,11 +1187,11 @@ fun LinearLayout.glassLayout(
     panel.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             setPadding(ThemeUi.dp(context, 12), ThemeUi.dp(context, 4), ThemeUi.dp(context, 12), ThemeUi.dp(context, 4))
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -1164,7 +1201,7 @@ fun LinearLayout.glassLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -1172,7 +1209,7 @@ fun LinearLayout.glassLayout(
                         TextView(context).apply {
                             id = R.id.counterText
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                             gravity = android.view.Gravity.CENTER
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -1181,7 +1218,7 @@ fun LinearLayout.glassLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )
@@ -1311,13 +1348,13 @@ fun LinearLayout.posterLayout(
                 textSize = 18f
                 layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                textColor = theme.textPrimary
+                setTextColor(theme.textPrimary)
             },
             LinearLayout.LayoutParams(0, WRAP, 1f)
         )
         addView(
             ImageView(context).apply {
-                id = R.id.btnMore
+                id = android.view.View.generateViewId()
                 setImageResource(R.drawable.ic_more_vert)
                 layoutParams = LinearLayout.LayoutParams(ThemeUi.dp(context, 40), ThemeUi.dp(context, 40))
             },
@@ -1328,15 +1365,14 @@ fun LinearLayout.posterLayout(
     
     // Cover area
     val coverArea = FrameLayout(context).apply {
-        layoutParams = LinearLayout.LayoutParams(coverSize, coverSize, android.view.Gravity.CENTER)
+        layoutParams = FrameLayout.LayoutParams(coverSize, coverSize, android.view.Gravity.CENTER)
     }
     coverArea.addView(
         com.musmusik.app.ArtworkView(context).apply {
             id = R.id.coverImage
             layoutParams = LinearLayout.LayoutParams(coverSize, coverSize)
-            setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER)
         },
-        LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
+        FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
     )
     frame.addView(coverArea)
     
@@ -1344,11 +1380,11 @@ fun LinearLayout.posterLayout(
     frame.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             setPadding(ThemeUi.dp(context, 16), ThemeUi.dp(context, 8), ThemeUi.dp(context, 16), ThemeUi.dp(context, 4))
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -1358,7 +1394,7 @@ fun LinearLayout.posterLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -1366,7 +1402,7 @@ fun LinearLayout.posterLayout(
                         TextView(context).apply {
                             id = R.id.counterText
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                             gravity = android.view.Gravity.CENTER
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -1375,7 +1411,7 @@ fun LinearLayout.posterLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )
@@ -1468,7 +1504,11 @@ fun LinearLayout.posterLayout(
         LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
     )
     
-    return frame
+    return LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP)
+        addView(frame, LinearLayout.LayoutParams(MATCH_PARENT, WRAP))
+    }
 }
 
 /**
@@ -1501,18 +1541,18 @@ fun LinearLayout.cassetteLayout(
     stage.apply {
         // Add cassette body decoration
         val body = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(coverSize * 0.8f, coverSize * 0.2f)
+            layoutParams = LinearLayout.LayoutParams((coverSize * 0.8f).toInt(), (coverSize * 0.2f).toInt())
             setBackground(ThemeUi.glassCard(theme, 16f, 40, strong = false))
             setPadding(0, 0, 0, ThemeUi.dp(context, 4))
         }
         addView(
-            ThemeUi.playerStage(context, theme, coverSize.toInt()) { /* cover click */ },
+            FrameLayout(context).playerStage(context, theme, coverSize.toInt()) { /* cover click */ },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
         )
         // Add cassette housing
-        addView(body, LinearLayout.LayoutParams(coverSize * 0.8f, coverSize * 0.2f).apply {
+        addView(body, LinearLayout.LayoutParams((coverSize * 0.8f).toInt(), (coverSize * 0.2f).toInt()).apply {
             gravity = android.view.Gravity.CENTER
-            topMargin = -coverSize * 0.1f
+            topMargin = -(coverSize * 0.1f).toInt()
         })
     }
     deck.addView(stage, LinearLayout.LayoutParams(MATCH_PARENT, coverSize + 40))
@@ -1525,7 +1565,7 @@ fun LinearLayout.cassetteLayout(
             setPadding(ThemeUi.dp(context, 12), ThemeUi.dp(context, 8), ThemeUi.dp(context, 12), ThemeUi.dp(context, 4))
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -1535,7 +1575,7 @@ fun LinearLayout.cassetteLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -1543,7 +1583,7 @@ fun LinearLayout.cassetteLayout(
                         TextView(context).apply {
                             id = R.id.counterText
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                             gravity = android.view.Gravity.CENTER
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -1552,7 +1592,7 @@ fun LinearLayout.cassetteLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 12f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )
@@ -1679,9 +1719,8 @@ fun LinearLayout.minimalLayout(
                 com.musmusik.app.ArtworkView(context).apply {
                     id = R.id.coverImage
                     layoutParams = LinearLayout.LayoutParams(coverSize, coverSize)
-                    setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
                 },
-                LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
+                FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, android.view.Gravity.CENTER)
             )
         },
         LinearLayout.LayoutParams(MATCH_PARENT, coverSize)
@@ -1691,11 +1730,11 @@ fun LinearLayout.minimalLayout(
     panel.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             setPadding(ThemeUi.dp(context, 8), ThemeUi.dp(context, 4), ThemeUi.dp(context, 8), ThemeUi.dp(context, 2))
             addView(
                 com.musmusik.app.WaveSeekBar(context).apply { id = R.id.seekBar },
-                LinearLayout.LayoutParams(MATCH_PARENT, ThemeUi.seekHeightDp(theme.progressStyle))
+                LinearLayout.LayoutParams(MATCH_PARENT, seekHeightDp(context, theme.progressStyle))
             )
             addView(
                 LinearLayout(context).apply {
@@ -1705,7 +1744,7 @@ fun LinearLayout.minimalLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 10f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(0, WRAP, 1f)
                     )
@@ -1713,7 +1752,7 @@ fun LinearLayout.minimalLayout(
                         TextView(context).apply {
                             text = "0:00"
                             textSize = 10f
-                            textColor = theme.textSecondary
+                            setTextColor(theme.textSecondary)
                         },
                         LinearLayout.LayoutParams(WRAP, WRAP)
                     )

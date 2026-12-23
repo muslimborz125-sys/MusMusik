@@ -2,6 +2,9 @@ package com.musmusik.app.extensions.cover
 
 import com.musmusik.app.AppTheme
 import com.musmusik.app.ThemeUi
+import com.musmusik.app.ArtworkView
+import android.widget.ImageView
+import kotlin.math.min
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -32,26 +35,47 @@ fun ImageView.setCoverStyleExtended(style: String, theme: AppTheme, context: Con
         AppTheme.COVER_STYLE_CINEMA -> setCoverCinema(theme, context)
         AppTheme.COVER_STYLE_HEX -> setCoverHex(theme, context)
         AppTheme.COVER_STYLE_GEM -> setCoverGem(theme, context)
-        else -> {
-            // New cover styles added by extensions
-            when (style) {
-                "cover_art_deco" -> setCoverArtDeco(theme, context)
-                "cover_art_organic" -> setCoverArtOrganic(theme, context)
-                "cover_art_stained" -> setCoverArtStained(theme, context)
-                "cover_art_geometric" -> setCoverArtGeometric(theme, context)
-                "cover_art_watercolor" -> setCoverArtWatercolor(theme, context)
-                "cover_art_oil" -> setCoverArtOil(theme, context)
-                "cover_art_pixel" -> setCoverArtPixel(theme, context)
-                "cover_art_glass_block" -> setCoverArtGlassBlock(theme, context)
-                "cover_art_mosaic" -> setCoverArtMosaic(theme, context)
-                "cover_art_blur" -> setCoverArtBlur(theme, context)
-                "cover_art_grad_overlay" -> setCoverArtGradOverlay(theme, context)
-                else -> setCoverRounded(theme, context)
-            }
-        }
+        AppTheme.COVER_STYLE_ART_DECO, "cover_art_deco" -> setCoverArtDeco(theme, context)
+        AppTheme.COVER_STYLE_ART_ORGANIC, "cover_art_organic" -> setCoverArtOrganic(theme, context)
+        AppTheme.COVER_STYLE_ART_STAINED, "cover_art_stained" -> setCoverArtStained(theme, context)
+        AppTheme.COVER_STYLE_ART_GEOMETRIC, "cover_art_geometric" -> setCoverArtGeometric(theme, context)
+        AppTheme.COVER_STYLE_ART_WATERCOLOR, "cover_art_watercolor" -> setCoverArtWatercolor(theme, context)
+        AppTheme.COVER_STYLE_ART_OIL, "cover_art_oil" -> setCoverArtOil(theme, context)
+        AppTheme.COVER_STYLE_ART_PIXEL, "cover_art_pixel" -> setCoverArtPixel(theme, context)
+        AppTheme.COVER_STYLE_ART_GLASS_BLOCK, "cover_art_glass_block" -> setCoverArtGlassBlock(theme, context)
+        AppTheme.COVER_STYLE_ART_MOSAIC, "cover_art_mosaic" -> setCoverArtMosaic(theme, context)
+        AppTheme.COVER_STYLE_ART_BLUR, "cover_art_blur" -> setCoverArtBlur(theme, context)
+        AppTheme.COVER_STYLE_ART_GRAD_OVERLAY, "cover_art_grad_overlay" -> setCoverArtGradOverlay(theme, context)
+        else -> setCoverRounded(theme, context)
     }
     invalidate()
 }
+
+private const val PI = 3.1415927f
+private fun cos(angle: Float): Float = kotlin.math.cos(angle.toDouble()).toFloat()
+private fun cos(angle: Double): Float = kotlin.math.cos(angle).toFloat()
+private fun sin(angle: Float): Float = kotlin.math.sin(angle.toDouble()).toFloat()
+private fun sin(angle: Double): Float = kotlin.math.sin(angle).toFloat()
+
+private fun android.graphics.Outline.setRoundRectF(left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
+    setRoundRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt(), radius)
+}
+
+private fun android.graphics.Outline.setOvalF(left: Float, top: Float, right: Float, bottom: Float) {
+    setOval(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+}
+
+/** Compat overload for the custom artwork view used by the player. */
+fun ArtworkView.setCoverStyleExtended(style: String, theme: AppTheme) {
+    setForcedStyle(style)
+}
+
+/** Compat overload matching the original three-argument extension signature. */
+fun ImageView.setCoverStyleExtended(style: String, theme: AppTheme) {
+    setCoverStyleExtended(style, theme, context)
+}
+
+private fun ImageView.dp(value: Float): Float = value * resources.displayMetrics.density
 
 /** Plain cover style (legacy). */
 private fun ImageView.setCoverPlain(theme: AppTheme, context: Context) {
@@ -62,10 +86,10 @@ private fun ImageView.setCoverPlain(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
-            outline.setRoundRect(0f, 0f, v.width.toFloat(), v.height.toFloat(), r)
+            outline.setRoundRectF(0f, 0f, v.width.toFloat(), v.height.toFloat(), r)
         }
     }
 }
@@ -78,10 +102,10 @@ private fun ImageView.setCoverRounded(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
-            outline.setRoundRect(0f, 0f, v.width.toFloat(), v.height.toFloat(), r)
+            outline.setRoundRectF(0f, 0f, v.width.toFloat(), v.height.toFloat(), r)
         }
     }
 }
@@ -94,12 +118,12 @@ private fun ImageView.setCoverCircle(theme: AppTheme, context: Context) {
         in 0.4f..0.7f -> dp(8f)
         else -> dp(12f)
     }
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
             val h = v.height.toFloat()
-            outline.setOval(0f, 0f, w, h)
+            outline.setOvalF(0f, 0f, w, h)
         }
     }
 }
@@ -112,7 +136,7 @@ private fun ImageView.setCoverVinyl(theme: AppTheme, context: Context) {
         in 0.4f..0.7f -> dp(8f)
         else -> dp(12f)
     }
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -120,8 +144,7 @@ private fun ImageView.setCoverVinyl(theme: AppTheme, context: Context) {
             // Vinyl record shape - wider than tall with label
             val labelRatio = 0.34f
             val labelR = min(w, h) * labelRatio * 0.2f
-            outline.addCircle(w / 2f, h / 2f + h * 0.12f, labelR + w * 0.15f, Path.Direction.CW)
-            outline.setRoundRect(0f, 0f - h * 0.05f, w, h + h * 0.1f, r)
+            outline.setRoundRectF(0f, 0f - h * 0.05f, w, h + h * 0.1f, r)
         }
     }
     
@@ -137,13 +160,13 @@ private fun ImageView.setCoverFrame(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
             val h = v.height.toFloat()
             val frameWidth = w * 0.10f
-            outline.setRoundRect(frameWidth, frameWidth, w - frameWidth, h - frameWidth, r + frameWidth)
+            outline.setRoundRectF(frameWidth, frameWidth, w - frameWidth, h - frameWidth, r + frameWidth)
         }
     }
 }
@@ -156,7 +179,7 @@ private fun ImageView.setCoverMetal(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -166,7 +189,7 @@ private fun ImageView.setCoverMetal(theme: AppTheme, context: Context) {
                 in 0.4f..0.7f -> dp(12f)
                 else -> dp(16f)
             }
-            outline.setRoundRect(0f, 0f, w, h, cr)
+            outline.setRoundRectF(0f, 0f, w, h, cr)
         }
     }
     
@@ -182,13 +205,13 @@ private fun ImageView.setCoverGlass(theme: AppTheme, context: Context) {
         else -> dp(14f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
             val h = v.height.toFloat()
             val cr = w * 0.18f
-            outline.setRoundRect(0f, 0f, w, h, cr)
+            outline.setRoundRectF(0f, 0f, w, h, cr)
         }
     }
 }
@@ -201,29 +224,29 @@ private fun ImageView.setCoverFloating(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
             val h = v.height.toFloat()
             val cr = w * 0.20f
-            outline.setRoundRect(0f, 0f, w, h, cr)
+            outline.setRoundRectF(0f, 0f, w, h, cr)
             
             // Floating shadow - larger outer outline
-            outline.setRoundRect(-cr * 0.5f, -cr * 0.5f, w + cr * 0.5f, h + cr * 0.5f, cr * 1.5f)
+            outline.setRoundRectF(-cr * 0.5f, -cr * 0.5f, w + cr * 0.5f, h + cr * 0.5f, cr * 1.5f)
         }
     }
 }
 
 /** Mask cover style. */
-private fun ImageView.setCoverMask(theme: AppHex, context: Context) {
+private fun ImageView.setCoverMask(theme: AppTheme, context: Context) {
     val r = when (theme.cornerScale) {
         in 0f..0.3f -> dp(5f)
         in 0.4f..0.7f -> dp(9f)
         else -> dp(14f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -238,7 +261,7 @@ private fun ImageView.setCoverMask(theme: AppHex, context: Context) {
                 lineTo(0f, cut)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -251,7 +274,7 @@ private fun ImageView.setCoverCinema(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -268,7 +291,7 @@ private fun ImageView.setCoverCinema(theme: AppTheme, context: Context) {
                 lineTo(0f, h * 0.11f)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -281,7 +304,7 @@ private fun ImageView.setCoverHex(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -301,7 +324,7 @@ private fun ImageView.setCoverHex(theme: AppTheme, context: Context) {
                 }
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -314,7 +337,7 @@ private fun ImageView.setCoverGem(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -334,7 +357,7 @@ private fun ImageView.setCoverGem(theme: AppTheme, context: Context) {
                 }
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -347,7 +370,7 @@ private fun ImageView.setCoverArtDeco(theme: AppTheme, context: Context) {
         else -> dp(14f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -375,7 +398,7 @@ private fun ImageView.setCoverArtDeco(theme: AppTheme, context: Context) {
                 lineTo(step * 4, 0f)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
     
@@ -390,7 +413,7 @@ private fun ImageView.setCoverArtOrganic(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -400,7 +423,7 @@ private fun ImageView.setCoverArtOrganic(theme: AppTheme, context: Context) {
             val cy = h / 2f
             val points = mutableListOf<Pair<Float, Float>>()
             val seed = theme.id.hashCode()
-            val rnd = java.util.Random(seed)
+            val rnd = java.util.Random(seed.toLong())
             
             val pointCount = 32
             for (i in 0 until pointCount) {
@@ -415,7 +438,7 @@ private fun ImageView.setCoverArtOrganic(theme: AppTheme, context: Context) {
                 points.forEach { if (it == points.first()) moveTo(it.first, it.second) else lineTo(it.first, it.second) }
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -428,7 +451,7 @@ private fun ImageView.setCoverArtStained(theme: AppTheme, context: Context) {
         else -> dp(14f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -447,7 +470,7 @@ private fun ImageView.setCoverArtStained(theme: AppTheme, context: Context) {
                 lineTo(0f, h - paneHeight)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -460,7 +483,7 @@ private fun ImageView.setCoverArtGeometric(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -499,7 +522,7 @@ private fun ImageView.setCoverArtGeometric(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -512,14 +535,14 @@ private fun ImageView.setCoverArtWatercolor(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
             val h = v.height.toFloat()
             // Soft rounded rectangle for watercolor
             val cr = w * 0.14f
-            outline.setRoundRect(0f, 0f, w, h, cr)
+            outline.setRoundRectF(0f, 0f, w, h, cr)
         }
     }
 }
@@ -532,7 +555,7 @@ private fun ImageView.setCoverArtOil(theme: AppTheme, context: Context) {
         else -> dp(14f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -549,7 +572,7 @@ private fun ImageView.setCoverArtOil(theme: AppTheme, context: Context) {
                 lineTo(offset, h - offset)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -562,7 +585,7 @@ private fun ImageView.setCoverArtPixel(theme: AppTheme, context: Context) {
         else -> dp(8f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -590,7 +613,7 @@ private fun ImageView.setCoverArtPixel(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -603,7 +626,7 @@ private fun ImageView.setCoverArtGlassBlock(theme: AppTheme, context: Context) {
         else -> dp(14f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -626,7 +649,7 @@ private fun ImageView.setCoverArtGlassBlock(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -639,7 +662,7 @@ private fun ImageView.setCoverArtMosaic(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
@@ -647,8 +670,8 @@ private fun ImageView.setCoverArtMosaic(theme: AppTheme, context: Context) {
             // Mosaic - grid of irregular squares
             val cols = 6
             val rows = 6
-            val blockW = w / cols.floatValue()
-            val blockH = h / rows.floatValue()
+            val blockW = w / cols.toFloat()
+            val blockH = h / rows.toFloat()
             val path = Path().apply {
                 for (row in 0 until rows) {
                     for (col in 0 until cols) {
@@ -668,7 +691,7 @@ private fun ImageView.setCoverArtMosaic(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path, null)
+            outline.setPath(path)
         }
     }
 }
@@ -681,14 +704,14 @@ private fun ImageView.setCoverArtBlur(theme: AppTheme, context: Context) {
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
             val h = v.height.toFloat()
             // Soft rounded rectangle indicating blur
             val cr = w * 0.18f
-            outline.setRoundRect(0f, 0f, w, h, cr)
+            outline.setRoundRectF(0f, 0f, w, h, cr)
         }
     }
 }
@@ -701,14 +724,14 @@ private fun ImageView.setCoverArtGradOverlay(theme: AppTheme, context: Context) 
         else -> dp(12f)
     }
     setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP)
-    setClipToOutline = true
+    setClipToOutline(true)
     outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(v: View, outline: android.graphics.Outline) {
             val w = v.width.toFloat()
             val h = v.height.toFloat()
             // Rounded rectangle with gradient overlay indication
             val cr = w * 0.14f
-            outline.setRoundRect(0f, 0f, w, h, cr)
+            outline.setRoundRectF(0f, 0f, w, h, cr)
         }
     }
 }

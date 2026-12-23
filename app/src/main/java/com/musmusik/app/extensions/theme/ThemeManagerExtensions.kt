@@ -1,21 +1,18 @@
 package com.musmusik.app.extensions.theme
 
-import com.musmusik.app.ThemeManager
+import android.animation.ObjectAnimator
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.View
+import android.widget.TextView
 import com.musmusik.app.AppTheme
 import com.musmusik.app.ThemeCatalog
-import com.musmusik.app.AppearanceSettings
-import android.content.Context
-import android.graphics.drawable.Drawable
-import androidx.core.content.ContextCompat
-import android.graphics.Color
-import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
-import kotlin.runExtensions.isNotBlank
-import kotlin.runExtensions.isNullOrBlank
+import com.musmusik.app.ThemeManager
+import com.musmusik.app.ThemeUi
 
 /**
  * Extensions for ThemeManager that add new theme mixing, creation, and management
@@ -30,11 +27,11 @@ fun ThemeManager.applyMix(context: Context, mixSpec: Map<String, String>): AppTh
  * Creates a theme from a design specification map.
  * Useful for the visual theme editor.
  */
-fun ThemeManager.themeFromSpec(spec: ThemeSpec): AppTheme {
-    val id = spec.id.isBlank() ? "custom_${System.currentTimeMillis()}" : spec.id
-    val name = spec.name.isBlank() ? "Своя тема" : spec.name
-    val category = spec.category.isBlank() ? ThemeCatalog.CUSTOM_CATEGORY : spec.category
-    
+fun ThemeManager.themeFromSpec(spec: ThemeSpec, context: Context? = null): AppTheme {
+    val id = if (spec.id.isBlank()) "custom_${System.currentTimeMillis()}" else spec.id
+    val name = if (spec.name.isBlank()) "Своя тема" else spec.name
+    val category = if (spec.category.isBlank()) ThemeCatalog.CUSTOM_CATEGORY else spec.category
+
     // Build the theme from spec components
     var theme = AppTheme(
         id = id,
@@ -82,15 +79,17 @@ fun ThemeManager.themeFromSpec(spec: ThemeSpec): AppTheme {
         dynamicCover = spec.dynamicCover,
         libraryLayout = spec.libraryLayout
     )
-    
+
     // Apply overrides if any
     if (spec.overrides.isNotEmpty()) {
         theme = applyOverrides(theme, spec.overrides)
     }
-    
-    // Save the custom theme
-    saveCustom(context, theme)
-    
+
+    // Save the custom theme when a context is available
+    if (context != null) {
+        theme = saveCustom(context, theme)
+    }
+
     return theme
 }
 
@@ -100,18 +99,18 @@ data class ThemeSpec(
     val name: String = "",
     val category: String = ThemeCatalog.CUSTOM_CATEGORY,
     // Colors
-    val backgroundColor: Int = 0xFF000000,
-    val backgroundEndColor: Int = 0xFF000000,
-    val surfaceColor: Int = 0xFFFFFFFF,
-    val textPrimaryColor: Int = 0xFF000000,
-    val textSecondaryColor: Int = 0xFF666666,
-    val accentColor: Int = 0xFFFFFFFF,
-    val accentSecondaryColor: Int = 0xFFBBBBBB,
-    val playingColor: Int = 0xFFFFFFFF,
-    val buttonBgColor: Int = 0xFFFFFFFF,
-    val buttonIconColor: Int = 0xFFFFFFFF,
-    val playerBgColor: Int = 0xFFFFFFFF,
-    val playerBgEndColor: Int = 0xFF000000,
+    val backgroundColor: Int = 0xFF000000.toInt(),
+    val backgroundEndColor: Int = 0xFF000000.toInt(),
+    val surfaceColor: Int = 0xFFFFFFFF.toInt(),
+    val textPrimaryColor: Int = 0xFF000000.toInt(),
+    val textSecondaryColor: Int = 0xFF666666.toInt(),
+    val accentColor: Int = 0xFFFFFFFF.toInt(),
+    val accentSecondaryColor: Int = 0xFFBBBBBB.toInt(),
+    val playingColor: Int = 0xFFFFFFFF.toInt(),
+    val buttonBgColor: Int = 0xFFFFFFFF.toInt(),
+    val buttonIconColor: Int = 0xFFFFFFFF.toInt(),
+    val playerBgColor: Int = 0xFFFFFFFF.toInt(),
+    val playerBgEndColor: Int = 0xFF000000.toInt(),
     // Layout
     val buttonShape: String = "rounded",
     val controlsAlign: String = "center",
@@ -144,14 +143,14 @@ data class ThemeSpec(
     val libraryLayout: String = "list",
     // Overrides map (for mix & match)
     val overrides: Map<String, String> = emptyMap()
-}
+)
 
 /**
  * Applies a theme specification, saving it as a custom theme.
  * This is the main entry point for the visual editor.
  */
 fun ThemeManager.applyAndSaveSpec(context: Context, spec: ThemeSpec): AppTheme {
-    val theme = themeFromSpec(spec)
+    val theme = themeFromSpec(spec, context)
     setActive(context, theme.id)
     return theme
 }
@@ -160,7 +159,7 @@ fun ThemeManager.applyAndSaveSpec(context: Context, spec: ThemeSpec): AppTheme {
  * Mixes the active theme with independent component overrides.
  * This enables the "visual mix & match" system described in the TZ.
  */
-fun ThemeManager.applyComponentMix(context: Context, components: Pair<String, String>*): AppTheme {
+fun ThemeManager.applyComponentMix(context: Context, vararg components: Pair<String, String>): AppTheme {
     val map = mutableMapOf<String, String>()
     for ((key, value) in components) {
         if (value.isNotBlank()) map[key] = value
@@ -174,7 +173,7 @@ fun ThemeManager.applyComponentMix(context: Context, components: Pair<String, St
  */
 fun ThemeManager.toggleComponentOverride(context: Context, key: String, value: String?): AppTheme {
     val current = ThemeManager.current(context)
-    var map = ThemeManager.overrides(context).toMutableMap()
+    val map = ThemeManager.overrides(context).toMutableMap()
     if (value.isNullOrBlank()) {
         map.remove(key)
     } else {
@@ -187,7 +186,8 @@ fun ThemeManager.toggleComponentOverride(context: Context, key: String, value: S
 }
 
 /** Convenience extension: get a themed color with alpha. */
-fun Int.themifiedAlpha(alpha: Int): Int = Color.argb(alpha.coerceIn(0, 255), Color.red(this), Color.green(this), Color.blue(this))
+fun Int.themifiedAlpha(alpha: Int): Int =
+    Color.argb(alpha.coerceIn(0, 255), Color.red(this), Color.green(this), Color.blue(this))
 
 /** Convenience extension: check if theme has a specific player layout. */
 fun AppTheme.hasLayout(layout: String): Boolean = playerLayout == layout
@@ -202,47 +202,81 @@ fun AppTheme.hasVisualizer(mode: String): Boolean = visualizer == mode
 fun AppTheme.hasCardStyle(style: String): Boolean = cardStyle == style
 
 /** Convenience extension: get the effective progress style with overrides considered. */
-fun AppTheme.effectiveProgressStyle(overrides: Map<String, String> = ThemeManager.overrides(context?.applicationContext)): String {
+fun AppTheme.effectiveProgressStyle(overrides: Map<String, String> = emptyMap()): String {
     return overrides["progressStyle"] ?: progressStyle
 }
 
 /** Convenience extension: get the effective visualizer mode with overrides considered. */
-fun AppTheme.effectiveVisualizer(overrides: Map<String, String> = ThemeManager.overrides(context?.applicationContext)): String {
+fun AppTheme.effectiveVisualizer(overrides: Map<String, String> = emptyMap()): String {
     return overrides["visualizer"] ?: visualizer
 }
 
 /** Convenience extension: get the effective player layout with overrides considered. */
-fun AppTheme.effectivePlayerLayout(overrides: Map<String, String> = ThemeManager.overrides(context?.applicationContext)): String {
+fun AppTheme.effectivePlayerLayout(overrides: Map<String, String> = emptyMap()): String {
     return overrides["playerLayout"] ?: playerLayout
 }
 
 /** Convenience extension: get the effective cover style with overrides considered. */
-fun AppTheme.effectiveCoverStyle(overrides: Map<String, String> = ThemeManager.overrides(context?.applicationContext)): String {
+fun AppTheme.effectiveCoverStyle(overrides: Map<String, String> = emptyMap()): String {
     return overrides["coverStyle"] ?: coverStyle
 }
 
 /** Convenience extension: animate a view based on theme animation style. */
 fun View.animateByStyle(style: String, duration: Long = 300L): Unit {
     when (style) {
-        "energetic" -> alpha.animateToFloat(1f, android.animation.ObjectAnimator.ofFloat(this, "alpha", 0f, 1f).setDuration(duration))
-        "cinematic" -> scaleBy(1.05f, duration).alpha.animateToFloat(0.95f, duration)
+        "energetic" -> {
+            alpha = 0f
+            ObjectAnimator.ofFloat(this, "alpha", 0f, 1f).apply {
+                this.duration = duration
+                start()
+            }
+        }
+        "cinematic" -> {
+            scaleBy(1.05f, duration)
+            ObjectAnimator.ofFloat(this, "alpha", 1f, 0.95f).apply {
+                this.duration = duration
+                start()
+            }
+        }
         "dynamic" -> translateBy(dp(10f), duration)
-        "minimal" -> alpha.animateToFloat(1f, duration)
-        else -> alpha.animateToFloat(1f, duration)
+        "minimal" -> {
+            ObjectAnimator.ofFloat(this, "alpha", 0f, 1f).apply {
+                this.duration = duration
+                start()
+            }
+        }
+        else -> {
+            ObjectAnimator.ofFloat(this, "alpha", 0f, 1f).apply {
+                this.duration = duration
+                start()
+            }
+        }
     }
 }
 
 /** Convenience extension: scale a view with animation. */
 fun View.scaleBy(factor: Float, duration: Long = 300L): View {
-    scaleX.animateToFloat(factor).setDuration(duration)
-    scaleY.animateToFloat(factor).setDuration(duration)
+    ObjectAnimator.ofFloat(this, "scaleX", scaleX, factor).apply {
+        this.duration = duration
+        start()
+    }
+    ObjectAnimator.ofFloat(this, "scaleY", scaleY, factor).apply {
+        this.duration = duration
+        start()
+    }
     return this
 }
 
 /** Convenience extension: translate a view with animation. */
 fun View.translateBy(offset: Float, duration: Long = 300L): View {
-    translationX.animateToFloat(offset).setDuration(duration)
-    translationY.animateToFloat(0f).setDuration(duration)
+    ObjectAnimator.ofFloat(this, "translationX", translationX, offset).apply {
+        this.duration = duration
+        start()
+    }
+    ObjectAnimator.ofFloat(this, "translationY", translationY, 0f).apply {
+        this.duration = duration
+        start()
+    }
     return this
 }
 
@@ -253,101 +287,109 @@ fun View.applyThemedRipple(theme: AppTheme, centerY: Float = 0f): RippleDrawable
         setColor(theme.surface)
     }
     return RippleDrawable(
-        android.content.res.ColorStateList.valueOf(theme.accent.withAlpha(110)),
+        ColorStateList.valueOf(ThemeUi.withAlpha(theme.accent, 110)),
         base,
         null
     )
 }
 
 /** Convenience extension: parse a hex color string safely. */
-fun String?.parseHexColor(): Int = try { android.graphics.Color.parseColor(this) } catch (e: Exception) { 0xFFFFFFFF }
+fun String?.parseHexColor(): Int = try {
+    if (this == null) 0xFFFFFFFF.toInt() else Color.parseColor(this)
+} catch (e: Exception) {
+    0xFFFFFFFF.toInt()
+}
 
 /** Convenience extension: build a gradient drawable thematically. */
-fun GradientDrawable.themedGradient(theme: AppTheme, orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM): GradientDrawable {
-    return GradientDrawable(orientation).apply {
+fun GradientDrawable.themedGradient(
+    theme: AppTheme,
+    orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM
+): GradientDrawable {
+    return GradientDrawable().apply {
+        this.orientation = orientation
         setColors(intArrayOf(theme.accent, theme.accentSecondary))
     }
 }
 
 /** Convenience extension: apply a themed card style to a view. */
 fun View.applyThemedCard(view: View, theme: AppTheme, radiusDp: Float = 22f, strong: Boolean = false): Unit {
-    val radius = (radiusDp * theme.cornerScale).coerceAtLeast(4f).toInt()
+    view.applyThemedCard(theme, radiusDp, strong)
+}
+
+fun View.applyThemedCard(theme: AppTheme, radiusDp: Float = 22f, strong: Boolean = false): Unit {
     when (theme.cardStyle) {
-        "glass" -> view.background = com.musmusik.app.ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
+        "glass" -> background = ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
         "outline" -> {
-            view.background = com.musmusik.app.ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
-            view.setBackgroundResource(0)
-            view.setPadding(0, 0, 0, 0)
+            background = ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
         }
-        "solid" -> view.background = com.musmusik.app.ThemeUi.rounded(theme.surface, radiusDp)
-        "flat" -> view.background = com.musmusik.app.ThemeUi.glassCard(theme, radiusDp, 0, false)
+        "solid" -> background = ThemeUi.rounded(theme.surface, radiusDp)
+        "flat" -> background = ThemeUi.glassCard(theme, radiusDp, 0, false)
         "elevated" -> {
-            view.background = com.musmusik.app.ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
-            view.elevation = if (theme.glow && theme.cardStyle != "flat") 6f else 0f
+            background = ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
+            elevation = if (theme.glow && theme.cardStyle != "flat") 6f else 0f
         }
         "ticket" -> {
-            view.background = com.musmusik.app.ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
-            view.setBackgroundResource(0)
+            background = ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
         }
         "pill" -> {
-            view.background = com.musmusik.app.ThemeUi.rounded(theme.surface, radiusDp)
-            view.setMinimumHeight(dp(56f))
+            background = ThemeUi.rounded(theme.surface, radiusDp)
+            minimumHeight = dp(56f).toInt()
         }
         "sharp" -> {
-            view.background = com.musmusik.app.ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
-            // sharp corners handled by cornerScale
+            background = ThemeUi.glassCard(theme, radiusDp, if (strong) 68 else 42, strong)
         }
-        else -> view.background = com.musmusik.app.ThemeUi.glassCard(theme, radiusDp, 42, false)
+        else -> background = ThemeUi.glassCard(theme, radiusDp, 42, false)
     }
-    view.clipToOutline = true
-    view.elevation = if (theme.glow && theme.cardStyle != "flat") 3f else 0f
+    clipToOutline = true
+    elevation = if (theme.glow && theme.cardStyle != "flat") 3f else 0f
 }
 
 /** Convenience extension: apply themed button style. */
 fun View.applyThemedButton(view: View, theme: AppTheme, primary: Boolean = true): Unit {
-    val isPrimary = primary
+    view.applyThemedButton(theme, primary)
+}
+
+fun View.applyThemedButton(theme: AppTheme, primary: Boolean = true): Unit {
     when (theme.buttonShape) {
         "circle" -> {
-            view.background = com.musmusik.app.ThemeUi.iconButtonBackground(theme, view.context, true)
-            view.setMinWidth(dp(56f))
-            view.setMinHeight(dp(56f))
+            background = ThemeUi.iconButtonBackground(theme, context, true)
+            minimumWidth = dp(56f).toInt()
+            minimumHeight = dp(56f).toInt()
         }
         "square" -> {
-            view.background = com.musmusik.app.ThemeUi.buttonBackground(theme, view.context, primary)
+            background = ThemeUi.buttonBackground(theme, context, primary)
         }
         else -> { // rounded
-            view.background = com.musmusik.app.ThemeUi.buttonBackground(theme, view.context, primary)
-            view.setMinWidth(dp(48f))
-            view.setMinHeight(dp(48f))
+            background = ThemeUi.buttonBackground(theme, context, primary)
+            minimumWidth = dp(48f).toInt()
+            minimumHeight = dp(48f).toInt()
         }
     }
-    if (primary && isPrimary) {
-        view.setTextColor(theme.accent)
-        view.typeface = android.graphics.Typeface.DEFAULT_BOLD
-    } else {
-        view.setTextColor(theme.textSecondary)
+    if (this is TextView) {
+        setTextColor(if (primary) theme.accent else theme.textSecondary)
+        typeface = if (primary) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
 }
 
 /** Convenience extension: apply themed text style. */
 fun View.applyThemedText(view: TextView, theme: AppTheme, color: Int? = null): Unit {
-    val textColor = color ?: theme.textPrimary
-    view.setTextColor(textColor)
-    view.typeface = com.musmusik.app.ThemeUi.typeface(theme, false)
-    if (theme.typography == "mono") {
-        view.setTypeface(android.graphics.Typeface.MONOSPACE)
-    } else if (theme.typography == "serif") {
-        view.setTypeface(android.graphics.Typeface.SERIF)
-    } else if (theme.typography == "display") {
-        view.setTypeface(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
-    } else if (theme.typography == "rounded") {
-        view.setTypeface(android.graphics.Typeface.SANS_SERIF)
+    view.applyThemedText(theme, color)
+}
+
+fun TextView.applyThemedText(theme: AppTheme, color: Int? = null): Unit {
+    setTextColor(color ?: theme.textPrimary)
+    typeface = when (theme.typography) {
+        "mono" -> Typeface.MONOSPACE
+        "serif" -> Typeface.SERIF
+        "display" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        "rounded" -> Typeface.SANS_SERIF
+        else -> ThemeUi.typeface(theme, false)
     }
 }
 
 /** Convenience extension: check if theme is dark. */
 fun AppTheme.isDarkTheme(): Boolean {
-    return luminance(background) > 0.6
+    return luminance(background) < 0.5
 }
 
 /** Convenience extension: compute luminance for dark detection. */
@@ -357,3 +399,5 @@ fun AppTheme.luminance(color: Int): Double {
     val b = color and 0xFF
     return 0.2126 * r / 255.0 + 0.7152 * g / 255.0 + 0.0722 * b / 255.0
 }
+
+private fun View.dp(value: Float): Float = value * resources.displayMetrics.density

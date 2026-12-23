@@ -1,17 +1,21 @@
 package com.musmusik.app.extensions.animation
 
-import com.musmusik.app.AppTheme
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.content.res.Resources
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.View
-import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.Animation
-import android.view.animation.AnswerAnimation
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.AnticipateInterpolator
+import android.view.animation.AnticipateOvershootInterpolator
+import android.view.animation.Interpolator
+import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
-import android.view.animation.RotateAnimation
-import android.view.animation.ScaleAnimation
-import android.view.animation.TranslateAnimation
+import android.widget.SeekBar
+import android.widget.TextView
+import com.musmusik.app.AppearanceSettings
+import com.musmusik.app.AppTheme
 
 /**
  * Extensions for animation styles and systems.
@@ -20,7 +24,7 @@ import android.view.animation.TranslateAnimation
  */
 
 /** Extends View with themed animation operations. */
-fun View.animateByStyle(style: String, duration: Long = 300L, interpolator: android.view.animation.Interpolator = null): ObjectAnimator {
+fun View.animateByStyle(style: String, duration: Long = 300L, interpolator: Interpolator? = null): ObjectAnimator {
     val anim = ObjectAnimator.ofFloat(this, "alpha", 0f, 1f)
     when (style) {
         "minimal" -> {
@@ -51,6 +55,9 @@ fun View.animateByStyle(style: String, duration: Long = 300L, interpolator: andr
             anim.interpolator = AccelerateDecelerateInterpolator()
         }
     }
+    if (interpolator != null) {
+        anim.interpolator = interpolator
+    }
     return anim
 }
 
@@ -60,66 +67,73 @@ fun View.fadeIn(duration: Long = 300L): ObjectAnimator =
 
 /** Convenience extension: fade out. */
 fun View.fadeOut(duration: Long = 300L): ObjectAnimator =
-    animateByStyle("minimal", duration).apply { reverse = true }
+    ObjectAnimator.ofFloat(this, "alpha", 1f, 0f).apply {
+        this.duration = duration
+        interpolator = AccelerateDecelerateInterpolator()
+    }
 
 /** Convenience extension: slide up. */
 fun View.slideUp(distance: Float = 0f, duration: Long = 300L): ObjectAnimator {
-    val d = if (distance == 0f) dp(20f) else distance
+    val d = if (distance == 0f) 20f.dp() else distance
     return ObjectAnimator.ofFloat(this, "translationY", d, 0f).apply {
-        duration = duration
+        this.duration = duration
         interpolator = AccelerateDecelerateInterpolator()
     }
 }
 
 /** Convenience extension: slide down. */
 fun View.slideDown(distance: Float = 0f, duration: Long = 300L): ObjectAnimator {
-    val d = if (distance == 0f) dp(20f) else distance
+    val d = if (distance == 0f) 20f.dp() else distance
     return ObjectAnimator.ofFloat(this, "translationY", 0f, d).apply {
-        duration = duration
+        this.duration = duration
         interpolator = AccelerateDecelerateInterpolator()
     }
 }
 
 /** Convenience extension: slide left. */
 fun View.slideLeft(distance: Float = 0f, duration: Long = 300L): ObjectAnimator {
-    val d = if (distance == 0f) dp(20f) else distance
+    val d = if (distance == 0f) 20f.dp() else distance
     return ObjectAnimator.ofFloat(this, "translationX", d, 0f).apply {
-        duration = duration
+        this.duration = duration
         interpolator = AccelerateDecelerateInterpolator()
     }
 }
 
 /** Convenience extension: slide right. */
 fun View.slideRight(distance: Float = 0f, duration: Long = 300L): ObjectAnimator {
-    val d = if (distance == 0f) dp(20f) else distance
+    val d = if (distance == 0f) 20f.dp() else distance
     return ObjectAnimator.ofFloat(this, "translationX", 0f, d).apply {
-        duration = duration
+        this.duration = duration
         interpolator = AccelerateDecelerateInterpolator()
     }
 }
 
 /** Convenience extension: scale pop. */
 fun View.scalePop(duration: Long = 200L): ObjectAnimator {
-    return ObjectAnimator.ofFloat(this, "scaleX", 1.2f, 1f).apply {
-        duration = duration
+    val scaleXAnim = ObjectAnimator.ofFloat(this, "scaleX", 1.2f, 1f).apply {
+        this.duration = duration
         interpolator = AnticipateOvershootInterpolator()
-    }.also {
-        ObjectAnimator.ofFloat(this, "scaleY", 1.2f, 1f).also { it.duration = duration; it.interpolator = AnticipateOvershootInterpolator(); it.start() }
     }
+    ObjectAnimator.ofFloat(this, "scaleY", 1.2f, 1f).apply {
+        this.duration = duration
+        interpolator = AnticipateOvershootInterpolator()
+        start()
+    }
+    return scaleXAnim
 }
 
 /** Convenience extension: rotate. */
 fun View.rotateBy(angle: Float, duration: Long = 300L): ObjectAnimator {
     return ObjectAnimator.ofFloat(this, "rotation", 0f, angle).apply {
-        duration = duration
+        this.duration = duration
         interpolator = AccelerateDecelerateInterpolator()
     }
 }
 
 /** Convenience extension: pulse glow. */
 fun View.pulseGlow(theme: AppTheme, baseDuration: Long = 2000L): ObjectAnimator {
-    return ObjectAnimator.ofInt(this, "alpha", theme.accent.alpha, 0).apply {
-        duration = baseDuration
+    return ObjectAnimator.ofInt(this, "alpha", Color.alpha(theme.accent), 0).apply {
+        this.duration = baseDuration
         repeatCount = ObjectAnimator.INFINITE
         repeatMode = ObjectAnimator.REVERSE
         interpolator = LinearInterpolator()
@@ -128,20 +142,17 @@ fun View.pulseGlow(theme: AppTheme, baseDuration: Long = 2000L): ObjectAnimator 
 
 /** Convenience extension: color transition. */
 fun View.colorTransition(toColor: Int, duration: Long = 300L): ObjectAnimator {
-    return ObjectAnimator.ofInt(this, "backgroundColor", android.graphics.Color.toColor(background as? Int ?: 0), toColor).apply {
-        duration = duration
-        evaluator = android.animation.TypeEvaluator<Int> { start, end ->
-            start.coerceAtMost(end).coerceAtLeast(start) // simple evaluator
-        }
+    val fromColor = (background as? ColorDrawable)?.color ?: 0
+    return ObjectAnimator.ofArgb(this, "backgroundColor", fromColor, toColor).apply {
+        this.duration = duration
     }
 }
 
 /** Convenience extension: spring animation. */
-fun View.springBy(distance: Float, springConfig: android.animation.SpringForce.SpringConfig = null): ObjectAnimator {
-    val config = springConfig ?: android.animation.SpringForce.SpringConfig(150.0, 15.0)
+fun View.springBy(distance: Float, tension: Float = 2f): ObjectAnimator {
     return ObjectAnimator.ofFloat(this, "translationX", 0f, distance).apply {
-        it.force = android.animation.SpringForce()
-        it.spring = config
+        this.duration = 400L
+        interpolator = OvershootInterpolator(tension)
     }
 }
 
@@ -167,13 +178,13 @@ object AnimationBuilder {
         staggerAmount: Long = 50L
     ): Unit = views.forEachIndexed { index, view ->
         val delay = index * staggerAmount
-        view.animateByStyle("minimal", baseDuration).setStartDelay(delay).start()
+        view.animateByStyle("minimal", baseDuration).apply { startDelay = delay }.start()
     }
 
     /** Bounce entrance. */
     fun bounceEntrance(view: View, duration: Long = 500L): ObjectAnimator {
-        return ObjectAnimator.ofFloat(view, "translationY", dp(40f), 0f).apply {
-            duration = duration
+        return ObjectAnimator.ofFloat(view, "translationY", 40f.dp(), 0f).apply {
+            this.duration = duration
             interpolator = OvershootInterpolator(2f)
         }
     }
@@ -182,27 +193,30 @@ object AnimationBuilder {
     fun cardFlip(view: View, reverse: Boolean = false): ObjectAnimator {
         val start = if (reverse) 180f else 0f
         val end = if (reverse) 0f else 180f
+        view.cameraDistance = 800f * view.context.resources.displayMetrics.density
         return ObjectAnimator.ofFloat(view, "rotationY", start, end).apply {
             duration = 400L
-            perspectiveY = 800f
         }
     }
 
     /** Text typewriter effect. */
     fun typewriter(textView: TextView, fullText: String, speed: Long = 50L): ObjectAnimator {
         textView.text = ""
-        return ObjectAnimator.ofInt(textView, "textLength", 0, fullText.length).apply {
+        return ObjectAnimator.ofFloat(textView, "alpha", 1f, 1f).apply {
             duration = fullText.length * speed
             repeatCount = 0
-            evaluator = android.animation.ObjectAnimator.IntEvaluator()
-            updateListener = { textView.text = fullText.substring(0, it.intValue) }
+            addUpdateListener { anim ->
+                val count = (fullText.length * anim.animatedFraction).toInt()
+                    .coerceIn(0, fullText.length)
+                textView.text = fullText.substring(0, count)
+            }
         }
     }
 
     /** Progress bar animated reveal. */
     fun progressReveal(view: SeekBar, fromProgress: Int, toProgress: Int, duration: Long = 300L): ObjectAnimator {
         return ObjectAnimator.ofInt(view, "progress", fromProgress, toProgress).apply {
-            duration = duration
+            this.duration = duration
             if (view is android.widget.SeekBar) {
                 view.isIndeterminate = false
             }
@@ -219,16 +233,16 @@ fun Int.sp(): Int = (this * Resources.getSystem().displayMetrics.scaledDensity).
 /** Theme-aware animation starter. */
 fun View.startThemedAnimation(theme: AppTheme, animation: String, duration: Long = 300L): ObjectAnimator {
     return when (animation) {
-        "fade" -> fadeIn(duration).also { start() }
-        "fade_out" -> fadeOut(duration).also { start() }
-        "slide_up" -> slideUp(dp(20f), duration).also { start() }
-        "slide_down" -> slideDown(dp(20f), duration).also { start() }
-        "scale_pop" -> scalePop(duration).also { start() }
-        "rotate" -> rotateBy(90f, duration).also { start() }
-        "pulse_glow" -> pulseGlow(theme, duration).also { start() }
-        "color_transition" -> colorTransition(theme.accent, duration).also { start() }
-        "spring" -> springBy(dp(20f)).also { start() }
-        else -> fadeIn(duration).also { start() }
+        "fade" -> fadeIn(duration).also { it.start() }
+        "fade_out" -> fadeOut(duration).also { it.start() }
+        "slide_up" -> slideUp(20f.dp(), duration).also { it.start() }
+        "slide_down" -> slideDown(20f.dp(), duration).also { it.start() }
+        "scale_pop" -> scalePop(duration).also { it.start() }
+        "rotate" -> rotateBy(90f, duration).also { it.start() }
+        "pulse_glow" -> pulseGlow(theme, duration).also { it.start() }
+        "color_transition" -> colorTransition(theme.accent, duration).also { it.start() }
+        "spring" -> springBy(20f.dp()).also { it.start() }
+        else -> fadeIn(duration).also { it.start() }
     }
 }
 
@@ -251,17 +265,17 @@ fun AnticipateOvershootInterpolator.themed(theme: AppTheme): AnticipateOvershoot
 
 /** Reduce motion compatibility extension. */
 fun View.reduceMotionAnimation(theme: AppTheme, normalAnim: ObjectAnimator, reducedMotionAnim: ObjectAnimator): ObjectAnimator {
-    val shouldReduce = com.musmusik.app.AppearanceSettings.reduceMotion(theme.context)
+    val shouldReduce = AppearanceSettings.reduceMotion(context)
     return if (shouldReduce) reducedMotionAnim else normalAnim
 }
 
 /** Animation cancellation with themed easing. */
 fun View.cancelAndReverse(normal: ObjectAnimator, reduced: ObjectAnimator, theme: AppTheme): Unit {
-    val target = if (AppearanceSettings.reduceMotion(theme.context)) reversed else normal
+    val target = if (AppearanceSettings.reduceMotion(context)) reduced else normal
     target.cancel()
     target.reverse()
     target.start()
 }
 
 // Helper extension for dp in animations
-private fun Int.dp(): Float = (this * Resources.getSystem().displayMetrics.density).coerceAtLeast(1f).toFloat()
+private fun Float.dp(): Float = (this * Resources.getSystem().displayMetrics.density).coerceAtLeast(1f)
