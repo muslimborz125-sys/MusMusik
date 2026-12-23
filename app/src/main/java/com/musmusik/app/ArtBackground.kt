@@ -20,6 +20,7 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.AttributeSet
 import android.util.LruCache
 import android.view.View
 import java.util.Random
@@ -1800,7 +1801,11 @@ class ArtBackgroundDrawable(
  * optionally animates ambient particles/rain/light according to the theme and
  * animation preferences. Never fakes audio — particles are purely decorative.
  */
-class BackgroundView(context: Context) : View(context) {
+class BackgroundView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
     private var theme: AppTheme = defaultTheme()
     private var dynamicAccent: Int? = null
     private var dynamicBg: Int? = null

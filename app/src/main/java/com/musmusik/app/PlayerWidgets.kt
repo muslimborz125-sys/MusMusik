@@ -14,6 +14,7 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.os.Handler
 import android.os.Looper
+import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -136,7 +137,11 @@ object CoverPalette {
  * true touch seeking. Wave/spectrum styles use real waveform/FFT data when a
  * visualizer is attached; otherwise they stay calm instead of simulating audio.
  */
-class WaveSeekBar(context: Context) : View(context) {
+class WaveSeekBar @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
 
     interface OnSeekListener {
         fun onSeek(progress: Int, fromUser: Boolean)
@@ -605,7 +610,11 @@ class WaveSeekBar(context: Context) : View(context) {
  * geometric mask, cinema, hexagon and gem facets. Falls back to a unique
  * generated placeholder when artwork is missing.
  */
-class ArtworkView(context: Context) : View(context) {
+class ArtworkView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
     private var theme: AppTheme = defaultTheme()
     private var cover: Bitmap? = null
     private var seedText: String = "MusMusik"

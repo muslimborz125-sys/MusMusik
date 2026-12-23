@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.media.audiofx.Visualizer
 import android.os.Handler
 import android.os.Looper
+import android.util.AttributeSet
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.abs
@@ -228,7 +229,11 @@ object AudioVisualizerEngine {
  * Audio-reactive visualizer with many genuinely different render modes.
  * Every shape is driven by real FFT/waveform data from [AudioVisualizerEngine].
  */
-class VisualizerView(context: Context) : View(context) {
+class VisualizerView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
     private var theme: AppTheme = defaultTheme()
     private var mode: String = AppTheme.VIS_BARS
     private var playing = false
