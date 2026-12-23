@@ -255,6 +255,7 @@ class SectionActivity : AppCompatActivity() {
             PlayerEngine.playNext()
             updateNowPlayingBar()
         }
+        nowPlayingBar.setOnClickListener { startActivity(Intent(this, MainActivity::class.java)) }
         nowPlayingText.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))
         }
@@ -341,7 +342,7 @@ class SectionActivity : AppCompatActivity() {
         for (id in smallButtons) {
             findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
         }
-        ThemeUi.styleCard(nowPlayingBar, theme, 22f, strong = true, elevated = true)
+        ThemeUi.styleMini(nowPlayingBar, nowPlayingCover, nowPlayingText, theme)
         nowPlayingText.setTextColor(theme.textPrimary)
         ThemeUi.styleIconButton(barPlay, theme, true)
         ThemeUi.styleIconButton(findViewById(R.id.barPrev), theme, false)

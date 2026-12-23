@@ -112,13 +112,22 @@ object StudioCollection {
                 accent = accent, buttonBg = accent, playing = accent, accentSecondary = 0xffadbfff.toInt(),
                 buttonIcon = ThemeCustomization.contrastText(accent), cardStyle = "flat"
             ).scene(art, layout, vis, bar, cover, "list", font, particles)
-        val new = listOf(
+        val additions = listOf(
             anime("lofi", "Tokyo Lo-Fi", "a1", 0xffffba7b.toInt(), STATION, "wave", "thin", "vinyl", "serif", "rain"),
             anime("coast", "Blue Line", "e3", 0xff92e4ff.toInt(), SCENE, "wave_particle", "gradient", "rounded", "sans"),
             anime("summer", "Sunflower", "g6", 0xffffda63.toInt(), GALLERY, "mirror", "thin", "art_organic", "display"),
             anime("matsuri", "Matsuri", "g7", 0xffff907f.toInt(), ORBIT, "ambient_nova", "moving", "circle", "serif", "stars")
         )
         val order = listOf("lofi", "p11", "p32", "p17", "p28", "p06", "p01", "p30", "coast", "p40", "p13", "p16")
-        return (catalog + new).sortedBy { order.indexOf(it.id).let { i -> if (i < 0) 100 else i } }
+        return (catalog + additions).map { theme ->
+            val mini = when (theme.playerLayout) {
+                TYPE, "minimal", DECK -> "strip"
+                STATION, ORBIT, "glass" -> "glass"
+                GALLERY, SLEEVE, "hero" -> "sleeve"
+                REACTOR, IMMERSIVE -> "gradient"
+                else -> "float"
+            }
+            theme.copy(miniStyle = mini)
+        }.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) 100 else i } }
     }
 }

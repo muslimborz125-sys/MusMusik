@@ -55,8 +55,8 @@ object ThemeManager {
     fun baseTheme(context: Context): AppTheme {
         val id = activeId(context)
         if (id.isNotBlank()) {
-            customThemes(context).firstOrNull { it.id == id }?.let { return it }
             ThemeCatalog.byId(id)?.let { return it }
+            customThemes(context).firstOrNull { it.id == id }?.let { return it }
         }
         return ThemeCatalog.presets.first()
     }
@@ -105,11 +105,13 @@ object ThemeManager {
         map["visualizer"]?.let { t = t.copy(visualizer = it) }
         map["coverStyle"]?.let { t = t.copy(coverStyle = it) }
         map["animationStyle"]?.let { t = t.copy(animationStyle = it) }
-        map["backgroundStyle"]?.let { t = t.copy(backgroundStyle = it) }
+        map["backgroundStyle"]?.let { t = t.copy(backgroundStyle = it, imageUri = "") }
         map["cardStyle"]?.let { t = t.copy(cardStyle = it) }
         map["libraryLayout"]?.let { t = t.copy(libraryLayout = it) }
         map["typography"]?.let { t = t.copy(typography = it) }
-        map["decoration"]?.let { t = t.copy(decoration = it) }
+        map["controlsPosition"]?.let { t = t.copy(controlsPosition = it) }
+        map["miniStyle"]?.let { t = t.copy(miniStyle = it) }
+        map["decoration"]?.let { t = t.copy(decoration = it, showDecorations = true) }
         map["texture"]?.let { t = t.copy(texture = it) }
         return t
     }
@@ -279,11 +281,12 @@ object ThemeUi {
             AppTheme.FONT_SERIF -> Typeface.SERIF
             AppTheme.FONT_MONO -> Typeface.MONOSPACE
             AppTheme.FONT_CONDENSED -> Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-            AppTheme.FONT_DISPLAY -> Typeface.create("serif", Typeface.BOLD)
-            AppTheme.FONT_ROUNDED -> Typeface.create("sans-serif", Typeface.NORMAL)
+            AppTheme.FONT_DISPLAY -> Typeface.create("serif", Typeface.ITALIC)
+            AppTheme.FONT_ROUNDED -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
             else -> Typeface.SANS_SERIF
         }
-        return Typeface.create(base, if (bold) Typeface.BOLD else Typeface.NORMAL)
+        val style = if (bold) Typeface.BOLD else Typeface.NORMAL
+        return Typeface.create(base, if (theme.typography == AppTheme.FONT_DISPLAY) style or Typeface.ITALIC else style)
     }
 
     fun applyTypeface(view: TextView, theme: AppTheme, bold: Boolean = false) {
@@ -450,23 +453,40 @@ object ThemeUi {
         }
 
     fun playingRowBackground(theme: AppTheme, context: Context): Drawable =
-        threeColor(
-            intArrayOf(
-                blend(theme.surface, theme.playing, if (theme.glow) 0.30f else 0.20f),
-                blend(theme.surface, theme.surface, 0.5f),
-                blend(theme.surface, theme.accentSecondary, 0.14f)
-            ),
-            GradientDrawable.Orientation.LEFT_RIGHT
-        ).apply {
-            cornerRadius = cornerRadius(theme, 20f) * globalDensity()
-            setStroke(
-                dpF(context, if (theme.glow) 1.6f else 1f).toInt().coerceAtLeast(1),
-                withAlpha(theme.playing, if (theme.glow) 220 else 150)
-            )
-        }
+        rounded(blend(theme.surface, theme.accent, .115f), cornerRadius(theme, 15f))
 
     fun normalRowBackground(theme: AppTheme, context: Context): Drawable =
-        glassCard(theme, 20f, 28)
+        rounded(withAlpha(theme.surface, if (theme.libraryLayout == "minimal") 178 else 210), cornerRadius(theme, 13f))
+
+    fun styleMini(bar: View, image: ImageView, name: TextView, t: AppTheme) {
+        val style = t.miniStyle
+        val size = when (style) {
+            "strip" -> 34
+            "sleeve" -> 56
+            else -> 44
+        }
+        val pad = when (style) {
+            "strip" -> 4
+            "sleeve" -> 6
+            else -> 9
+        }
+        bar.setPadding(dp(bar.context, pad), dp(bar.context, pad), dp(bar.context, pad), dp(bar.context, pad))
+        image.layoutParams = image.layoutParams.apply {
+            width = dp(bar.context, size)
+            height = width
+        }
+        name.textSize = if (style == "strip") 13f else 15f
+        val radius = if (style == "strip") 2f else cornerRadius(t, if (style == "float") 34f else 19f)
+        bar.background = when (style) {
+            "glass" -> rounded(withAlpha(t.surface, 204), radius, withAlpha(t.textPrimary, 34), .8f)
+            "gradient" -> gradient(blend(t.surface, t.accent, .20f), blend(t.surface, t.accentSecondary, .10f),
+                GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = radius * globalDensity() }
+            "float" -> rounded(blend(t.surface, t.background, .3f), radius, withAlpha(t.textPrimary, 30), 1f)
+            else -> rounded(t.surface, radius)
+        }
+        bar.elevation = if (style == "float") dpF(bar.context, 8f) else 0f
+        bar.clipToOutline = true
+    }
 
     fun rowWithHeader(theme: AppTheme, context: Context): Drawable =
         glassCard(theme, 18f, 26)
@@ -515,23 +535,26 @@ object ThemeUi {
             }
         }
         if (accentFill) {
-            base.setColors(intArrayOf(theme.accent, theme.accentSecondary))
+            val control = theme.buttonBg
+            val finish = when (theme.playerLayout) {
+                StudioCollection.DECK -> intArrayOf(blend(control, Color.WHITE, .52f), control, blend(control, Color.BLACK, .22f))
+                StudioCollection.REACTOR -> intArrayOf(control, blend(control, theme.accentSecondary, .42f))
+                StudioCollection.TYPE -> intArrayOf(control, control)
+                else -> intArrayOf(control, blend(control, theme.accentSecondary, .19f))
+            }
+            base.setColors(finish)
             base.orientation = GradientDrawable.Orientation.TL_BR
             base.setStroke(
                 dpF(context, 1f).toInt().coerceAtLeast(1),
                 withAlpha(0xFFFFFFFF.toInt(), 55)
             )
         } else {
-            base.setColors(
-                intArrayOf(
-                    blend(theme.surface, 0xFFFFFFFF.toInt(), 0.12f),
-                    theme.surface
-                )
-            )
-            base.setStroke(
-                dpF(context, 1f).toInt().coerceAtLeast(1),
-                withAlpha(theme.accent, 62)
-            )
+            if (theme.playerLayout == StudioCollection.DECK) {
+                base.setColors(intArrayOf(blend(theme.surface, theme.textPrimary, .16f), theme.surface))
+                base.setStroke(1, withAlpha(theme.textPrimary, 55))
+            } else {
+                base.setColor(Color.TRANSPARENT)
+            }
         }
         return RippleDrawable(ColorStateList.valueOf(withAlpha(theme.accent, 100)), base, null)
     }
@@ -559,9 +582,12 @@ object ThemeUi {
         iconTint: Int? = null
     ) {
         button.background = iconButtonBackground(theme, button.context, accentFill)
-        val tint = iconTint ?: if (accentFill) ThemeCustomization.contrastText(theme.accent) else theme.buttonIcon
+        val tint = iconTint ?: if (!accentFill) theme.textPrimary else {
+            val delta = kotlin.math.abs(ThemeCustomization.luminance(theme.buttonIcon) - ThemeCustomization.luminance(theme.buttonBg))
+            if (delta >= .42) theme.buttonIcon else ThemeCustomization.contrastText(theme.buttonBg)
+        }
         button.imageTintList = ColorStateList.valueOf(tint)
-        button.elevation = if (theme.glow) dpF(button.context, if (accentFill) 5f else 1f) else 0f
+        button.elevation = if (theme.glow && accentFill) dpF(button.context, 3f) else 0f
     }
 
     fun chipBackground(theme: AppTheme, selected: Boolean): Drawable =
@@ -578,12 +604,12 @@ object ThemeUi {
     }
 
     fun styleTab(view: TextView, theme: AppTheme, selected: Boolean) {
-        view.background = if (selected) primaryGradient(theme, 100f) else glassCard(theme, 100f, 30)
-        view.setTextColor(
-            if (selected) ThemeCustomization.contrastText(theme.accent) else theme.textSecondary
-        )
-        view.typeface = typeface(theme, true)
-        view.elevation = if (selected && theme.glow) dpF(view.context, 3f) else 0f
+        view.background = if (selected) rounded(withAlpha(theme.accent, 36), cornerRadius(theme, 14f)) else null
+        view.setTextColor(if (selected) theme.textPrimary else theme.textSecondary)
+        view.typeface = typeface(theme, selected)
+        view.isSelected = selected
+        view.letterSpacing = .01f
+        view.elevation = 0f
     }
 
     fun styleScreen(root: View, theme: AppTheme) {
@@ -701,7 +727,11 @@ object ThemeUi {
     }
 
     fun applyCoverShape(view: ImageView, theme: AppTheme, cornerDp: Float = 22f) {
-        val shape = theme.coverShape
+        val shape = when (theme.coverStyle) {
+            AppTheme.COVER_STYLE_CIRCLE, AppTheme.COVER_STYLE_VINYL -> AppTheme.COVER_CIRCLE
+            AppTheme.COVER_STYLE_PLAIN, AppTheme.COVER_STYLE_CINEMA, AppTheme.COVER_STYLE_ART_PIXEL -> AppTheme.COVER_SQUARE
+            else -> AppTheme.COVER_ROUNDED
+        }
         view.clipToOutline = true
         view.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: View, outline: android.graphics.Outline) {

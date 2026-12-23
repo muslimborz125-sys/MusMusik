@@ -211,6 +211,10 @@ object ThemeChoices {
         AppTheme.LIB_MINIMAL to "Минимализм"
     )
 
+    val miniStyles = listOf("float" to "Плавающая", "glass" to "Стекло",
+        "strip" to "Полоса", "sleeve" to "Крупная обложка", "gradient" to "Градиент")
+    val positions = listOf("bottom" to "Внизу", "top" to "Наверху")
+
     val coverSizes: List<Pair<String, String>> = listOf(
         AppTheme.COVER_SIZE_AUTO to "Авто",
         AppTheme.COVER_SIZE_SMALL to "Маленькая",

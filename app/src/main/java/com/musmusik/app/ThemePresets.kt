@@ -63,6 +63,7 @@ data class AppTheme(
     val showDecorations: Boolean = true,
     val showParticles: Boolean = true,
     val dynamicCover: Boolean = false,
+    val miniStyle: String = "float",
     val libraryLayout: String = LIB_LIST
 ) {
     companion object {
@@ -337,6 +338,7 @@ data class AppTheme(
         put("showDecorations", showDecorations)
         put("showParticles", showParticles)
         put("dynamicCover", dynamicCover)
+        put("miniStyle", miniStyle)
         put("libraryLayout", libraryLayout)
     }
 
@@ -409,6 +411,7 @@ object ThemeJson {
             showDecorations = o.optBoolean("showDecorations", true),
             showParticles = o.optBoolean("showParticles", true),
             dynamicCover = o.optBoolean("dynamicCover", false),
+            miniStyle = str("miniStyle", "float"),
             libraryLayout = str("libraryLayout", AppTheme.LIB_LIST)
         )
     }
@@ -473,7 +476,7 @@ object ThemeCustomization {
     }
 
     fun contrastText(background: Int): Int =
-        if (luminance(background) > 0.62) 0xFF0D0F14.toInt() else 0xFFFFFFFF.toInt()
+        if (luminance(background) > 0.52) 0xFF0D0F14.toInt() else 0xFFFFFFFF.toInt()
 
     val accents: List<AccentSwatch> = listOf(
         AccentSwatch("violet", "Виолет", 0xFF9B6CFF.toInt(), 0xFFFF4FD8.toInt(), 0xFFD6B8FF.toInt()),

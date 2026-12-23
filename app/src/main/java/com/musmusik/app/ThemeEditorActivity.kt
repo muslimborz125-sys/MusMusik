@@ -405,7 +405,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         // Background
         sectionTitle("ФОН И АТМОСФЕРА")
         val bgCard = sectionCard()
-        addChoiceRow(bgCard, "Фоновый рисунок", ThemeChoices.backgrounds, { it.backgroundStyle }) { t, v -> t.copy(backgroundStyle = v) }
+        addChoiceRow(bgCard, "Фоновый рисунок", ThemeChoices.backgrounds, { it.backgroundStyle }) { t, v -> t.copy(backgroundStyle = v, imageUri = "") }
         addChoiceRow(bgCard, "Текстура", ThemeChoices.textures, { it.texture }) { t, v -> t.copy(texture = v) }
         addChoiceRow(bgCard, "Декор", ThemeChoices.decorations, { it.decoration }) { t, v -> t.copy(decoration = v) }
         addSliderRow(bgCard, "Затемнение фона", 100, { (it.darken * 100).toInt().coerceIn(0, 100) },
@@ -487,6 +487,8 @@ class ThemeEditorActivity : AppCompatActivity() {
         addChoiceRow(playerCard, "Форма кнопок", ThemeChoices.buttonShapes, { it.buttonShape }) { t, v -> t.copy(buttonShape = v) }
         addChoiceRow(playerCard, "Выравнивание управления", ThemeChoices.aligns, { it.controlsAlign }) { t, v -> t.copy(controlsAlign = v) }
         addChoiceRow(playerCard, "Плотность", ThemeChoices.densities, { it.density }) { t, v -> t.copy(density = v) }
+        addChoiceRow(playerCard, "Панель управления", ThemeChoices.positions, { it.controlsPosition }) { t, v -> t.copy(controlsPosition = v) }
+        addChoiceRow(playerCard, "Мини-плеер", ThemeChoices.miniStyles, { it.miniStyle }) { t, v -> t.copy(miniStyle = v) }
         addChoiceRow(playerCard, "Макет библиотеки", ThemeChoices.libraryLayouts, { it.libraryLayout }) { t, v -> t.copy(libraryLayout = v) }
         addSliderRow(playerCard, "Скругление углов", 140, { ((it.cornerScale - 0.2f) * 100).toInt().coerceIn(0, 140) },
             { t, v -> t.copy(cornerScale = 0.2f + v / 100f) }, { String.format(java.util.Locale.US, "%.2f×", 0.2f + it / 100f) })

@@ -491,6 +491,7 @@ class LibraryActivity : AppCompatActivity() {
             updateNowPlayingBar()
         }
 
+        nowPlayingBar.setOnClickListener { startActivity(Intent(this, MainActivity::class.java)) }
         nowPlayingText.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))
         }
@@ -596,7 +597,7 @@ class LibraryActivity : AppCompatActivity() {
             findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
         }
         if (::nowPlayingBar.isInitialized) {
-            ThemeUi.styleCard(nowPlayingBar, theme, 22f, strong = true, elevated = true)
+            ThemeUi.styleMini(nowPlayingBar, nowPlayingCover, nowPlayingText, theme)
             nowPlayingText.setTextColor(theme.textPrimary)
         }
         if (::barPlay.isInitialized) {

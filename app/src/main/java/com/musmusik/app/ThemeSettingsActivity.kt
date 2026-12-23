@@ -617,6 +617,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
         MixComponent("playerLayout", "Плеер · макет", ThemeChoices.playerLayouts) { it.playerLayout },
         MixComponent("progressStyle", "Прогресс-бар", ThemeChoices.progressStyles) { it.progressStyle },
         MixComponent("visualizer", "Визуализатор", ThemeChoices.visualizers) { it.visualizer },
+        MixComponent("miniStyle", "Мини-плеер", ThemeChoices.miniStyles) { it.miniStyle },
+        MixComponent("controlsPosition", "Панель управления", ThemeChoices.positions) { it.controlsPosition },
         MixComponent("coverStyle", "Обложка", ThemeChoices.coverStyles) { it.coverStyle },
         MixComponent("animationStyle", "Анимация", ThemeChoices.animations) { it.animationStyle },
         MixComponent("backgroundStyle", "Фон", ThemeChoices.backgrounds) { it.backgroundStyle },
