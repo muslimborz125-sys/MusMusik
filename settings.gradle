@@ -2,7 +2,7 @@ pluginManagement {
 
     repositories {
         maven {
-            url = "https://googleapis.com"
+            url = "https://googleapis.com/maven2/"
         }
         google()
         mavenCentral()
@@ -13,7 +13,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         maven {
-            url = "https://googleapis.com"
+            url = "https://googleapis.com/maven2/"
         }
         google()
         mavenCentral()
