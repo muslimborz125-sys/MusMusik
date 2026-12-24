@@ -212,7 +212,7 @@ object ThemeChoices {
     )
 
     val miniStyles = listOf("float" to "Плавающая", "glass" to "Стекло",
-        "strip" to "Полоса", "sleeve" to "Крупная обложка", "gradient" to "Градиент")
+        "pulse" to "Спектр", "strip" to "Полоса", "sleeve" to "Крупная обложка", "gradient" to "Градиент")
     val positions = listOf("bottom" to "Внизу", "top" to "Наверху")
 
     val coverSizes: List<Pair<String, String>> = listOf(

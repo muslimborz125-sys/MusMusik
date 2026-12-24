@@ -171,6 +171,15 @@ class WaveSeekBar @JvmOverloads constructor(
     private var timeMs = 0L
     private var listener: OnSeekListener? = null
     private var lastTickerTime = 0L
+    private var signalAvailable = false
+
+    fun setSignalAvailable(value: Boolean) {
+        if (signalAvailable == value) return
+        signalAvailable = value
+        updateTicker()
+        invalidate()
+    }
+
     private var ringGesture = false
     private val peaks = FloatArray(36)
     private val samples = FloatArray(64)
@@ -249,9 +258,10 @@ class WaveSeekBar @JvmOverloads constructor(
     private fun updateTicker() {
         val need = attached && windowVisible && visibility == View.VISIBLE && animateAllowed &&
             playing && when (style) {
-                AppTheme.PROGRESS_PULSE, AppTheme.PROGRESS_MOVING, AppTheme.PROGRESS_WAVE,
+                AppTheme.PROGRESS_MOVING -> true
+                AppTheme.PROGRESS_PULSE, AppTheme.PROGRESS_WAVE,
                 AppTheme.PROGRESS_WAVE_ANIMATED, AppTheme.PROGRESS_SPECTRUM,
-                AppTheme.PROGRESS_SPECTRUM_RADAR, AppTheme.PROGRESS_BLOCKS_DYNAMIC -> true
+                AppTheme.PROGRESS_SPECTRUM_RADAR, AppTheme.PROGRESS_BLOCKS_DYNAMIC -> signalAvailable
                 else -> false
             }
         handler.removeCallbacks(ticker)

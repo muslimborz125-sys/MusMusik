@@ -124,7 +124,8 @@ object StudioCollection {
                 TYPE, "minimal", DECK -> "strip"
                 STATION, ORBIT, "glass" -> "glass"
                 GALLERY, SLEEVE, "hero" -> "sleeve"
-                REACTOR, IMMERSIVE -> "gradient"
+                REACTOR -> "pulse"
+                IMMERSIVE -> "gradient"
                 else -> "float"
             }
             theme.copy(miniStyle = mini)

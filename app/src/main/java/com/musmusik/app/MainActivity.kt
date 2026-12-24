@@ -196,7 +196,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(updater)
-        AudioVisualizerEngine.release()
     }
 
     private fun themeSignature(t: AppTheme): String = t.toString() + "|" +
@@ -232,7 +231,8 @@ class MainActivity : AppCompatActivity() {
             askedNotif = true
             missing.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (!askedAudio && PlayerEngine.isPrepared && needsAudioSignal() && !hasAudioPermission()) {
+        if (!askedAudio && PlayerEngine.isPrepared && (needsAudioSignal() ||
+            (theme.miniStyle == "pulse" && AppearanceSettings.visualizerEnabled(this) && Motion.enabled(this, theme))) && !hasAudioPermission()) {
             askedAudio = true
             missing.add(Manifest.permission.RECORD_AUDIO)
         }
@@ -240,13 +240,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun attachVisualizer() {
-        if (!needsAudioSignal() || !PlayerEngine.isPrepared || !PlayerEngine.isPlaying()) {
-            AudioVisualizerEngine.release()
-            return
-        }
-        if (!hasAudioPermission()) return
-        val session = PlayerEngine.audioSessionId()
-        if (session != 0) AudioVisualizerEngine.attach(this, session)
+        val ready = needsAudioSignal() && PlayerEngine.isPrepared && PlayerEngine.isPlaying() && hasAudioPermission()
+        val active = ready && AudioVisualizerEngine.attach(this, PlayerEngine.audioSessionId())
+        if (!ready && AudioVisualizerEngine.isActive) AudioVisualizerEngine.release()
+        stageVis.setPlaying(active)
+        barVis.setPlaying(active)
+        seekBar.setSignalAvailable(active)
     }
 
     // ───────────────────────── playback actions ─────────────────────────
@@ -355,12 +354,15 @@ class MainActivity : AppCompatActivity() {
     private fun applyPlaybackVisualState(playing: Boolean) {
         artwork.setPlaying(playing)
         seekBar.setPlaying(playing)
-        stageVis.setPlaying(playing)
-        barVis.setPlaying(playing)
         backgroundView.setPlaying(playing)
         btnPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         btnPlay.contentDescription = if (playing) "Пауза" else "Играть"
-        if (playing) attachVisualizer() else AudioVisualizerEngine.release()
+        if (playing) attachVisualizer() else {
+            stageVis.setPlaying(false)
+            barVis.setPlaying(false)
+            seekBar.setSignalAvailable(false)
+            AudioVisualizerEngine.release()
+        }
     }
 
     private fun setupLastTrackBar() {
@@ -1343,12 +1345,11 @@ class MainActivity : AppCompatActivity() {
         headerText.setTextColor(t.textPrimary)
         headerText.typeface = ThemeUi.typeface(t, true)
         headerText.letterSpacing = when (t.typography) {
-            AppTheme.FONT_MONO -> 0.12f
-            AppTheme.FONT_SERIF -> 0.10f
-            else -> 0.16f
+            AppTheme.FONT_MONO -> 0.08f
+            AppTheme.FONT_SERIF -> 0.045f
+            else -> 0.06f
         }
         headerText.textSize = if (narrow) 12f else 13f
-        headerText.letterSpacing = .06f
         headerText.isAllCaps = t.typography == AppTheme.FONT_MONO
 
         artwork.setTheme(t)
@@ -1430,13 +1431,13 @@ class MainActivity : AppCompatActivity() {
         applyVisualizerModeSafely(stageVis, t)
         stageVis.setEffectsOff(effectsOff)
         stageVis.setReducedMotion(reduced)
-        stageVis.setPlaying(PlayerEngine.isPlaying())
+        stageVis.setPlaying(false)
         barVis.setTheme(t)
         applyProgressStyleSafely(barVis, t)
         applyVisualizerModeSafely(barVis, t)
         barVis.setEffectsOff(effectsOff)
         barVis.setReducedMotion(reduced)
-        barVis.setPlaying(PlayerEngine.isPlaying())
+        barVis.setPlaying(false)
         stageVis.visibility = if (visAllowed && circularVis(t.visualizer)) View.VISIBLE else View.GONE
         barVis.visibility = if (visAllowed && linearVis(t.visualizer)) View.VISIBLE else View.GONE
 

@@ -141,7 +141,14 @@ class ThemePreviewView @JvmOverloads constructor(
                 }
                 box(8f, top, 344f, mh, if (t.miniStyle == "float") mh * .46f else mh * .15f, fill)
                 art(15f, top + 5, mh - 10)
-                text("Nocturne", mh + 10f, h * .5f + 7, 235f - mh, 23f, true, t.textPrimary)
+                val pulse = t.miniStyle == "pulse"
+                text("Nocturne", mh + 10f, h * .5f + 7, (if (pulse) 170f else 225f) - mh, 23f, true, t.textPrimary)
+                if (pulse) {
+                    analyzer.setTheme(t)
+                    analyzer.setMode("mini")
+                    analyzer.setPreviewSample()
+                    widget(c, analyzer, 188f, h * .5f - 19, 42f, 38f)
+                }
                 icon(R.drawable.ic_prev, 250f, h * .5f, 22f)
                 icon(R.drawable.ic_play, 290f, h * .5f, 27f, t.accent)
                 icon(R.drawable.ic_next, 328f, h * .5f, 22f)

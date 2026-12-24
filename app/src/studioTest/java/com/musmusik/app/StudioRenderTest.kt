@@ -144,7 +144,14 @@ class StudioRenderTest {
         ThemeManager.setActive(screen, "lofi")
         shadowOf(screen.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         a.setup()
+        assertEquals(View.VISIBLE, screen.findViewById<View>(R.id.libraryAccess).visibility)
+        assertTrue(screen.findViewById<View>(R.id.grantMusicAccess).hasOnClickListeners())
         capture(screen, "library")
+        a.pause()
+        shadowOf(screen.application).grantPermissions(android.Manifest.permission.READ_MEDIA_AUDIO)
+        a.resume()
+        assertEquals(View.GONE, screen.findViewById<View>(R.id.libraryAccess).visibility)
+        assertEquals(View.VISIBLE, screen.findViewById<View>(R.id.btnSort).visibility)
         a.pause().stop().destroy()
     }
 
@@ -173,5 +180,102 @@ class StudioRenderTest {
             }
         }
         a.pause().stop().destroy()
+    }
+
+    @Test fun frequencyBandsRejectSilenceAndSeparateBassAndTreble() {
+        val engine = AudioVisualizerEngine
+        engine.release()
+        val frame = ByteArray(1024)
+        engine.processFft(frame, 48_000_000)
+        assertEquals(0f, engine.level, .00001f)
+        // These are analysis bins, never time-domain audio or a playback source.
+        for (i in 1..3) frame[i * 2] = 90
+        engine.processFft(frame, 48_000_000)
+        assertTrue(engine.bass > .45f && engine.treble < .01f)
+        engine.release()
+        frame.fill(0)
+        for (i in 140..310) frame[i * 2] = 90
+        engine.processFft(frame, 48_000_000)
+        assertTrue(engine.treble > .10f && engine.bass < .01f)
+        frame.fill(0)
+        repeat(64) { engine.processFft(frame, 48_000_000) }
+        assertTrue(engine.level < .001f)
+        engine.release()
+        assertTrue(engine.copyBands(64).all { it == 0f })
+    }
+
+    @Test fun seekRespondsToDragAndRing() {
+        val view = WaveSeekBar(org.robolectric.RuntimeEnvironment.getApplication())
+        view.setMaxDuration(10000)
+        fun event(action: Int, x: Float, y: Float) {
+            val touch = android.view.MotionEvent.obtain(0L, 10L, action, x, y, 0)
+            try { assertTrue(view.onTouchEvent(touch)) } finally { touch.recycle() }
+        }
+        for ((key, _) in ThemeChoices.progressStyles) {
+            view.setTheme(defaultTheme().copy(progressStyle = key))
+            view.setProgressMs(0)
+            render(view, 608, 100).recycle()
+            event(android.view.MotionEvent.ACTION_DOWN, 168f, 50f)
+            event(android.view.MotionEvent.ACTION_MOVE, 390f, 50f)
+            assertTrue(key, view.isDragging && view.progress() in 5000..7000)
+            event(android.view.MotionEvent.ACTION_UP, 588f, 50f)
+            assertTrue(key, !view.isDragging && view.progress() == 10000)
+            if (key in listOf("ring", "ring_dual")) {
+                event(android.view.MotionEvent.ACTION_DOWN, 95f, 50f)
+                event(android.view.MotionEvent.ACTION_UP, 95f, 50f)
+                assertEquals(2500, view.progress())
+            }
+        }
+    }
+
+    @Test fun shadeNotificationControlsDriveTheQueue() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as Application
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        PlayerEngine.init(app)
+        val tracks = listOf("content://studio/one", "content://studio/two")
+        for (uri in tracks) {
+            org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+                org.robolectric.shadows.util.DataSource.toDataSource(uri),
+                org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(180000, 0)
+            )
+        }
+        PlayerEngine.setQueue(tracks, listOf("A", "B"), 0)
+        PlayerEngine.playAt(0)
+        assertTrue(PlayerEngine.title, PlayerEngine.isPlaying())
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        val service = controller.get()
+        fun dispatch(command: String) {
+            service.onStartCommand(android.content.Intent("com.musmusik.app.action." + command), 0, 1)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        try {
+            val actions = shadowOf(service).lastForegroundNotification.actions
+            assertEquals(5, actions.size)
+            assertEquals(listOf("PREVIOUS", "PAUSE", "NEXT", "FAVORITE", "STOP"),
+                actions.map { shadowOf(it.actionIntent).savedIntent.action!!.substringAfterLast('.') })
+            dispatch("PAUSE")
+            assertFalse(PlayerEngine.isPlaying())
+            dispatch("PLAY")
+            assertTrue(PlayerEngine.isPlaying())
+            dispatch("NEXT")
+            assertEquals(tracks[1], PlayerEngine.currentUri())
+            assertFalse(PlayerEngine.canAdvance())
+            dispatch("FAVORITE")
+            assertTrue(PlayerEngine.isFavorite())
+            PlayerEngine.seekTo(5000)
+            dispatch("PREVIOUS")
+            assertEquals(tracks[0], PlayerEngine.currentUri())
+            assertFalse(PlayerEngine.isFavorite())
+            dispatch("NEXT")
+            assertTrue(PlayerEngine.isFavorite())
+            dispatch("FAVORITE")
+            assertFalse(PlayerEngine.isFavorite())
+            dispatch("STOP")
+            assertFalse(PlayerEngine.isPrepared)
+            assertNull(PlayerEngine.currentUri())
+        } finally {
+            PlayerEngine.stop()
+            controller.destroy()
+        }
     }
 }

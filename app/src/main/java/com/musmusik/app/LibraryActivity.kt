@@ -233,22 +233,19 @@ class LibraryActivity : AppCompatActivity() {
         runOnUiThread { onMetadataProgress(p) }
     }
 
+    private val musicAccess: String
+        get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun hasMusicAccess() =
+        ContextCompat.checkSelfPermission(this, musicAccess) == PackageManager.PERMISSION_GRANTED
+
     private val requestAudio = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            audioPermissionGranted = true
-            loadTracks()
-            MetadataScanner.startAuto(this)
-        } else {
-            Toast.makeText(this, "Нет доступа к музыке на телефоне", Toast.LENGTH_LONG).show()
-            finish()
-        }
+        prefs.edit().putBoolean("asked_library_access", true).apply()
+        if (granted) enableLibrary() else selectTab(currentTab)
     }
-
-    private val requestNotif = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
 
     private val deleteLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -269,12 +266,6 @@ class LibraryActivity : AppCompatActivity() {
             android.util.Log.e("LibraryActivity", "PlayerEngine initialization failed", error)
         }
         seenMetadataRevision = MetadataStore.revision
-
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED) {
-            requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
 
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
         sortMode = prefs.getInt("sort_mode", 0).coerceIn(0, sortNames.size - 1)
@@ -512,13 +503,28 @@ class LibraryActivity : AppCompatActivity() {
 
         applyTheme()
         selectTab(0)
-        ensurePermission()
+        findViewById<Button>(R.id.grantMusicAccess).setOnClickListener {
+            if (hasMusicAccess()) enableLibrary()
+            else if (needsSettings()) {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)))
+            } else requestAudio.launch(musicAccess)
+        }
+        if (hasMusicAccess()) enableLibrary()
+        else if (!prefs.getBoolean("asked_library_access", false) && savedInstanceState == null) {
+            requestAudio.launch(musicAccess)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         PlayerEngine.addListener(engineListener)
         MetadataScanner.addListener(metadataListener)
+        if (!audioPermissionGranted && hasMusicAccess()) enableLibrary()
+        if (audioPermissionGranted && !hasMusicAccess()) {
+            audioPermissionGranted = false
+            selectTab(currentTab)
+        }
         applyTheme()
         updateNowPlayingBar()
         trackList.invalidateViews()
@@ -608,6 +614,18 @@ class LibraryActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }
+        findViewById<ArtworkView>(R.id.accessRecord).apply {
+            setTheme(theme)
+            setForcedStyle(AppTheme.COVER_STYLE_VINYL)
+            setCover(null, "MusMusik")
+            setAnimateAllowed(false)
+        }
+        findViewById<TextView>(R.id.accessTitle).apply {
+            setTextColor(theme.textPrimary)
+            typeface = ThemeUi.typeface(theme, true)
+        }
+        findViewById<TextView>(R.id.accessDetail).setTextColor(theme.textSecondary)
+        ThemeUi.styleTextButton(findViewById<Button>(R.id.grantMusicAccess), theme, true)
         if (::emptyText.isInitialized) emptyText.setTextColor(theme.textSecondary)
         if (::metadataProgress.isInitialized) metadataProgress.setTextColor(theme.playing)
         if (::btnSort.isInitialized) ThemeUi.styleTextButton(btnSort, theme, false)
@@ -724,6 +742,8 @@ class LibraryActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        updateMiniSpectrum(false)
+        findViewById<BackgroundView>(R.id.libraryBackground)?.setPlaying(false)
         PlayerEngine.removeListener(engineListener)
         MetadataScanner.removeListener(metadataListener)
         if (::trackList.isInitialized) {
@@ -768,13 +788,12 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun refreshLibraryFromStore(force: Boolean = false) {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !audioPermissionGranted) return
         if (!force && isUserScrolling()) {
             pendingRefresh = true
             return
         }
         pendingRefresh = false
-        if (MetadataStore.revision != seenMetadataRevision) thumbnailCache.evictAll()
         if (currentTab == 0) {
             val first = trackList.firstVisiblePosition
             val top = trackList.getChildAt(0)?.top ?: 0
@@ -1016,12 +1035,22 @@ class LibraryActivity : AppCompatActivity() {
         playlistList.visibility = View.GONE
         folderList.visibility = View.GONE
         emptyText.visibility = View.GONE
+        val needsPermission = !audioPermissionGranted && index != 6
+        findViewById<View>(R.id.libraryAccess).visibility = if (needsPermission) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.grantMusicAccess).text =
+            if (needsPermission && needsSettings()) "Открыть настройки" else "Разрешить доступ"
 
         val isTracks = index == 0
         searchField.visibility = if (isTracks) View.VISIBLE else View.GONE
         if (!isTracks && selectionMode) exitSelection()
 
         updateSortButton()
+        btnSort.visibility = if (selectionMode) View.GONE else View.VISIBLE
+        if (needsPermission) {
+            searchField.visibility = View.GONE
+            btnSort.visibility = View.GONE
+            return
+        }
 
         when (index) {
             0 -> { trackList.visibility = View.VISIBLE; rebuildList() }
@@ -1659,7 +1688,29 @@ class LibraryActivity : AppCompatActivity() {
             .show()
     }
 
+    private var spectrumAttached = false
+
+    private fun updateMiniSpectrum(playing: Boolean) {
+        val view = findViewById<VisualizerView>(R.id.miniSpectrum)
+        val enabled = playing && libraryTheme.miniStyle == "pulse" &&
+            AppearanceSettings.visualizerEnabled(this) && Motion.enabled(this, libraryTheme) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (enabled && AudioVisualizerEngine.attach(this, PlayerEngine.audioSessionId())) {
+            spectrumAttached = true
+            view.setTheme(libraryTheme)
+            view.setMode("mini")
+            view.visibility = View.VISIBLE
+            view.setPlaying(true)
+        } else {
+            if (spectrumAttached) AudioVisualizerEngine.release()
+            spectrumAttached = false
+            view.visibility = View.GONE
+            view.setPlaying(false)
+        }
+    }
+
     private fun updateNowPlayingBar() {
+        updateMiniSpectrum(PlayerEngine.isPrepared && PlayerEngine.isPlaying())
         if (PlayerEngine.isPrepared && PlayerEngine.title.isNotEmpty()) {
             val theme = ThemeManager.current(this)
             nowPlayingText.text = PlayerEngine.title
@@ -1675,6 +1726,7 @@ class LibraryActivity : AppCompatActivity() {
             barPlay.setImageResource(
                 if (PlayerEngine.isPlaying()) R.drawable.ic_pause else R.drawable.ic_play
             )
+            barPlay.contentDescription = if (PlayerEngine.isPlaying()) "Пауза" else "Играть"
             nowPlayingBar.visibility = View.VISIBLE
             findViewById<BackgroundView>(R.id.libraryBackground)?.setPlaying(PlayerEngine.isPlaying())
             applyDynamicBackground(theme)
@@ -1686,16 +1738,15 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun playCount(uri: String): Int = prefs.getInt("play_$uri", 0)
 
-    private fun ensurePermission() {
-        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
-        else Manifest.permission.READ_EXTERNAL_STORAGE
-        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
-            audioPermissionGranted = true
-            loadTracks()
-            MetadataScanner.startAuto(this)
-        } else {
-            requestAudio.launch(perm)
-        }
+    private fun needsSettings() = prefs.getBoolean("asked_library_access", false) &&
+        !shouldShowRequestPermissionRationale(musicAccess)
+
+    private fun enableLibrary() {
+        if (audioPermissionGranted) return
+        audioPermissionGranted = true
+        loadTracks()
+        selectTab(currentTab)
+        MetadataScanner.startAuto(this)
     }
 
     private fun loadTracks(preservePosition: Boolean = false) {
@@ -2099,6 +2150,7 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun rebuildList(preservePosition: Boolean = false) {
+        if (!audioPermissionGranted) return
         if (currentTab != 0) return
         val first = if (preservePosition) trackList.firstVisiblePosition else 0
         val top = if (preservePosition) trackList.getChildAt(0)?.top ?: 0 else 0

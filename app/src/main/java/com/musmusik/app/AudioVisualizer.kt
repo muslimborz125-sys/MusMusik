@@ -116,7 +116,7 @@ object AudioVisualizerEngine {
         }
     }
 
-    private fun processFft(fft: ByteArray, samplingRate: Int) {
+    internal fun processFft(fft: ByteArray, samplingRate: Int) {
         val bins = fft.size / 2
         if (bins <= 0) return
         // The callback rate is expressed in milli-Hz. Rebuild only on format change.
@@ -173,15 +173,6 @@ object AudioVisualizerEngine {
         bass = if (newBass > bass) bass + (newBass - bass) * 0.7f else bass + (newBass - bass) * 0.12f
         mid = if (newMid > mid) mid + (newMid - mid) * 0.6f else mid + (newMid - mid) * 0.12f
         treble = if (newTreble > treble) treble + (newTreble - treble) * 0.6f else treble + (newTreble - treble) * 0.15f
-    }
-
-    /** Decays values to zero when playback is paused/stopped. */
-    fun decay() {
-        synchronized(lock) {
-            for (i in 0 until BAND_COUNT) bands[i] *= 0.82f
-            for (i in 0 until waveform.size) waveform[i] *= 0.8f
-        }
-        level *= 0.8f; bass *= 0.8f; mid *= 0.8f; treble *= 0.8f
     }
 
     fun copyBands(count: Int, out: FloatArray = FloatArray(count)): FloatArray {
@@ -261,32 +252,19 @@ class VisualizerView @JvmOverloads constructor(
     private var stageCy = -1f
     private var stageRadius = -1f
     private var timeMs = 0L
-    private var decayTicks = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
             if (!attached || !windowVisible || !shouldTick()) return
-            val now = android.os.SystemClock.uptimeMillis()
-            if (!playing) {
-                if (decayTicks > 0) {
-                    AudioVisualizerEngine.decay()
-                    decayTicks--
-                }
-            }
-            timeMs = now
+            timeMs = android.os.SystemClock.uptimeMillis()
             invalidate()
-            if (playing) {
-                val delay = if (effectsOff) 90L else if (reducedMotion) 66L else 33L
-                handler.postDelayed(this, delay)
-            } else if (decayTicks > 0) {
-                handler.postDelayed(this, 50L)
-            }
+            handler.postDelayed(this, if (reducedMotion || mode == "mini") 66L else 33L)
         }
     }
 
     private fun shouldTick(): Boolean =
-        isShown && !effectsOff && mode != AppTheme.VIS_OFF && (playing || decayTicks > 0)
+        isShown && playing && !effectsOff && mode != AppTheme.VIS_OFF && AudioVisualizerEngine.isActive
 
     private fun updateTicker() {
         handler.removeCallbacks(ticker)
@@ -328,7 +306,6 @@ class VisualizerView @JvmOverloads constructor(
     fun setPlaying(playing: Boolean) {
         if (this.playing == playing) return
         this.playing = playing
-        if (playing) decayTicks = 0 else if (decayTicks == 0) decayTicks = 18
         updateTicker()
         invalidate()
     }
@@ -396,7 +373,8 @@ class VisualizerView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val active = sampleFrame || ((playing || decayTicks > 0) && !effectsOff && AudioVisualizerEngine.isActive)
+        val active = sampleFrame || (playing && !effectsOff && AudioVisualizerEngine.isActive)
+        if (!active && mode != "meter") return
         val bands = if (sampleFrame) bandsBuffer else if (active) AudioVisualizerEngine.copyBands(64, bandsBuffer) else silentBuffer
         val wave = if (sampleFrame) waveBuffer else if (active) AudioVisualizerEngine.copyWaveform(64, waveBuffer) else silentBuffer
         val level = if (sampleFrame) .48f else if (active) AudioVisualizerEngine.level else 0f
@@ -408,6 +386,18 @@ class VisualizerView @JvmOverloads constructor(
         val cy = if (stageCy >= 0f) stageCy else h / 2f
         val baseR = if (stageRadius > 0f) stageRadius else min(w, h) * 0.24f
         when (mode) {
+            "mini" -> {
+                val p = detailPaint
+                p.style = Paint.Style.FILL
+                val dx = w / 8f
+                for (i in 0..7) {
+                    var peak = 0f
+                    for (j in 0..7) peak = max(peak, bands[i*8 + j])
+                    val amp = (0.055f + .43f * peak) * h
+                    p.color = ThemeUi.blend(accent(), secondary(), i / 7f)
+                    canvas.drawRoundRect((i+.16f)*dx, cy-amp, (i+.84f)*dx, cy+amp, dx, dx, p)
+                }
+            }
             AppTheme.VIS_BARS -> drawBars(canvas, w, h, bands, active)
             AppTheme.VIS_MIRROR -> drawMirror(canvas, w, h, bands, active)
             AppTheme.VIS_CIRCLE -> drawCircle(canvas, cx, cy, baseR, bands, t, active)
