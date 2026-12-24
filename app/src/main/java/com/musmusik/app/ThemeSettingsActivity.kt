@@ -59,11 +59,12 @@ class ThemeSettingsActivity : AppCompatActivity() {
     private lateinit var appearanceContainer: LinearLayout
     private lateinit var toolsContainer: LinearLayout
 
-    private var selectedCategory: String = ALL_CATEGORY
+    private var selectedCategory: String = FEATURED
     private var query: String = ""
     private var hasBuilt = false
 
     companion object {
+        private const val FEATURED = "Подборка"
         private const val ALL_CATEGORY = "Все"
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -124,7 +125,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
         }
         headerSubtitle = TextView(this).apply {
-            text = "54 темы  /  Студия"
+            text = ThemeCatalog.presets.size.toString() + " темы   /   Студия MusMusik"
             textSize = 12f
         }
         titleCol.addView(headerTitle)
@@ -227,7 +228,10 @@ class ThemeSettingsActivity : AppCompatActivity() {
         root.addView(catScroll)
 
         hintText = TextView(this).apply {
-            text = "Нажми на тему, чтобы применить её целиком. ⋮ — избранное, копия и экспорт."
+            text = "Настроить плеер, обложки и эффекты   ↓"
+            gravity = Gravity.CENTER
+            minHeight = dp(42)
+            setOnClickListener { scroll.smoothScrollTo(0, mixHeader.let { (it.parent as View).top - dp(28) }) }
             textSize = 11.5f
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
         }
@@ -319,7 +323,9 @@ class ThemeSettingsActivity : AppCompatActivity() {
         ThemeUi.styleTextButton(resetMixButton, theme, false)
         ThemeUi.styleInput(searchInput, theme)
         searchInput.setHintTextColor(ThemeUi.withAlpha(theme.textSecondary, 190))
-        hintText.setTextColor(theme.textSecondary)
+        hintText.setTextColor(theme.textPrimary)
+        hintText.background = ThemeUi.rounded(ThemeUi.withAlpha(theme.surface, 220), 16f)
+        root.setBackgroundColor(ThemeUi.withAlpha(theme.background, 201))
         previewActive.setTextColor(theme.playing)
         previewCategory.setTextColor(theme.textSecondary)
         mixHeader.setTextColor(theme.textSecondary)
@@ -342,7 +348,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
     }
 
     private fun categories(): List<String> =
-        listOf(ALL_CATEGORY, ThemeCatalog.FAVORITES_CATEGORY) + ThemeCatalog.categories + ThemeCatalog.CUSTOM_CATEGORY
+        listOf(FEATURED, ALL_CATEGORY, ThemeCatalog.FAVORITES_CATEGORY) + ThemeCatalog.categories + ThemeCatalog.CUSTOM_CATEGORY
 
     private fun renderCategories(theme: AppTheme) {
         categoryRow.removeAllViews()
@@ -368,6 +374,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
     }
 
     private fun themesForCategory(category: String): List<AppTheme> = when (category) {
+        FEATURED -> ThemeCatalog.presets.take(8)
         ALL_CATEGORY -> ThemeManager.allThemes(this)
         ThemeCatalog.CUSTOM_CATEGORY -> ThemeManager.customThemes(this)
         ThemeCatalog.FAVORITES_CATEGORY -> {
@@ -380,7 +387,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
     private fun renderThemes(activeTheme: AppTheme, keepScroll: Boolean = true) {
         val savedY = scroll.scrollY
         themesContainer.removeAllViews()
-        var list = themesForCategory(selectedCategory)
+        var list = if (query.isNotEmpty() && selectedCategory == FEATURED) ThemeManager.allThemes(this) else themesForCategory(selectedCategory)
         if (query.isNotEmpty()) {
             val q = query.lowercase()
             list = list.filter { it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }
@@ -400,8 +407,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
             themesContainer.addView(empty, LinearLayout.LayoutParams(MATCH, WRAP))
             return
         }
-        val cardH = ((resources.displayMetrics.widthPixels - dp(32) - dp(10)) / 2f * 1.24f)
-            .toInt().coerceIn(dp(150), dp(270))
+        val cardH = ((resources.displayMetrics.widthPixels - dp(32) - dp(10)) / 2f * 1.67f)
+            .toInt().coerceIn(dp(188), dp(346))
         var i = 0
         while (i < list.size) {
             val row = LinearLayout(this).apply {
@@ -427,11 +434,11 @@ class ThemeSettingsActivity : AppCompatActivity() {
     private fun buildThemeCard(theme: AppTheme, active: Boolean, displayTheme: AppTheme, previewH: Int): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(7), dp(7), dp(7), dp(7))
+            setPadding(dp(4), dp(4), dp(4), dp(7))
             background = if (active) ThemeUi.playingRowBackground(displayTheme, this@ThemeSettingsActivity)
             else ThemeUi.glassCard(displayTheme, 20f, 40)
             clipToOutline = true
-            elevation = if (active || theme.glow) dp(3).toFloat() else 0f
+            elevation = 0f
         }
         val previewWrap = FrameLayout(this)
         val preview = ThemePreviewView(this).apply {
@@ -649,7 +656,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(9), dp(2), dp(9))
+                setPadding(dp(2), dp(14), dp(2), dp(14))
                 setOnClickListener { showMixDialog(comp) }
             }
             val title = TextView(this).apply {
@@ -678,21 +685,19 @@ class ThemeSettingsActivity : AppCompatActivity() {
         val base = ThemeManager.baseTheme(this)
         val baseValue = comp.current(base)
         val labels = ArrayList<String>()
-        labels.add("Как в теме: ${ThemeChoices.label(comp.options, baseValue)}")
+        labels.add("Как в теме · ${ThemeChoices.label(comp.options, baseValue)}")
         for ((_, label) in comp.options) labels.add(label)
         val checked = if (ThemeManager.overrides(this).containsKey(comp.key)) {
             ThemeChoices.indexOf(comp.options, comp.current(theme)) + 1
         } else 0
-        AlertDialog.Builder(this)
-            .setTitle(comp.title)
-            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
-                if (which == 0) ThemeManager.setOverride(this, comp.key, null)
-                else ThemeManager.setOverride(this, comp.key, comp.options[which - 1].first)
-                dialog.dismiss()
-                renderAll()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+        StudioPicker.show(this, comp.title, comp.key, labels, checked, sample = { i ->
+            val mix = ThemeManager.overrides(this).toMutableMap()
+            if (i == 0) mix.remove(comp.key) else mix[comp.key] = comp.options[i - 1].first
+            ThemeManager.applyOverrides(base, mix)
+        }) { i ->
+            ThemeManager.setOverride(this, comp.key, if (i == 0) null else comp.options[i - 1].first)
+            renderAll()
+        }
     }
 
     private fun resetMix() {

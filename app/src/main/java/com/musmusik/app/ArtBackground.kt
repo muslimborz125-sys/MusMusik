@@ -46,6 +46,7 @@ object ArtRenderer {
     }
 
     fun clearCache() {
+        SceneArt.clear()
         cache.evictAll()
         imageCache.evictAll()
     }

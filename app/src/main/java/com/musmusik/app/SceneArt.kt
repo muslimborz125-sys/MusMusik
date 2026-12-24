@@ -26,6 +26,28 @@ internal object SceneArt {
         }
     }
 
+    // Keep at most one decoded sheet, independently of the bounded frame cache.
+    private var sheetKey = -1
+    private var sheetBitmap: Bitmap? = null
+
+    @Synchronized private fun readTile(context: Context, sheet: Int, index: Int, cols: Int, rows: Int): Bitmap? {
+        val source = if (sheetKey == sheet && sheetBitmap != null) sheetBitmap!! else {
+            val opts = BitmapFactory.Options().apply { inScaled = false }
+            val decoded = BitmapFactory.decodeResource(context.resources, sheets[sheet], opts) ?: return null
+            sheetBitmap = decoded
+            sheetKey = sheet
+            decoded
+        }
+        val dx = source.width.toFloat() / cols
+        val dy = source.height.toFloat() / rows
+        val x = index % cols
+        val y = index / cols
+        return Bitmap.createBitmap(source, (x * dx).roundToInt() + 4, (y * dy).roundToInt() + 3,
+            dx.toInt() - 8, dy.toInt() - 6)
+    }
+
+    @Synchronized fun clear() { sheetBitmap = null; sheetKey = -1 }
+
     fun paint(canvas: Canvas, context: Context, t: AppTheme, w: Float, h: Float): Boolean {
         val key = t.backgroundStyle
         if (!key.startsWith("scene_") || key.length != 8) return false
@@ -35,23 +57,8 @@ internal object SceneArt {
         val rows = if (sheet < 3) 1 else 2
         if (sheet !in sheets.indices || index !in 0 until (cols * rows)) return false
         return try {
-            context.resources.openRawResource(sheets[sheet]).use { stream ->
-                @Suppress("DEPRECATION")
-                val decoder = BitmapRegionDecoder.newInstance(stream, false) ?: return false
-                val image = try {
-                    val dx = decoder.width.toFloat() / cols
-                    val dy = decoder.height.toFloat() / rows
-                    val x = index % cols
-                    val y = index / cols
-                    val crop = Rect((x * dx).roundToInt() + 4, (y * dy).roundToInt() + 3,
-                        ((x + 1) * dx).roundToInt() - 4, ((y + 1) * dy).roundToInt() - 3)
-                    val opts = BitmapFactory.Options().apply {
-                        if (w < dx * .5f && h < dy * .5f) inSampleSize = 2
-                    }
-                    decoder.decodeRegion(crop, opts) ?: return false
-                } finally { decoder.recycle() }
-                drawPhoto(canvas, image, w, h, t)
-            }
+            val image = readTile(context, sheet, index, cols, rows) ?: return false
+            drawPhoto(canvas, image, w, h, t)
             true
         } catch (_: Exception) { false }
     }

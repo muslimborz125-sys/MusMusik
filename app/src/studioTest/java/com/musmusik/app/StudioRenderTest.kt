@@ -58,6 +58,8 @@ class StudioRenderTest {
                 assertTrue(t.name, SceneArt.paint(Canvas(mini), screen, t, 88f, 176f))
                 mini.recycle()
             }
+            // Drain the single scene renderer before capturing a deterministic still.
+            SceneArt.request(screen, t, 715, 1440) {}.get(15, java.util.concurrent.TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idle()
             val frame = render(root, 780, 1570)
             assertTrue(t.name, title.width > 0 && seek.width > 0)
@@ -69,6 +71,9 @@ class StudioRenderTest {
                 frame.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
             frame.recycle()
+            val preview = ThemePreviewView(screen)
+            preview.setTheme(t)
+            render(preview, 308, 526).recycle()
         }
         activity.pause().stop().destroy()
     }

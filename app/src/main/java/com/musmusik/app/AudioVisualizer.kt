@@ -301,6 +301,17 @@ class VisualizerView @JvmOverloads constructor(
     private val silentBuffer = FloatArray(64)
     private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trace = Path()
+    private var sampleFrame = false
+
+    /** Fixed still for catalog swatches only. Playback never calls this method. */
+    internal fun setPreviewSample() {
+        check(!isAttachedToWindow)
+        sampleFrame = true
+        for (i in bandsBuffer.indices) {
+            bandsBuffer[i] = .12f + .78f * abs(sin(i * .83f) * cos(i * .128f))
+            waveBuffer[i] = sin(i * .38f) * cos(i * .15f)
+        }
+    }
 
     fun setTheme(theme: AppTheme) {
         this.theme = theme
@@ -385,13 +396,13 @@ class VisualizerView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val active = (playing || decayTicks > 0) && !effectsOff && AudioVisualizerEngine.isActive
-        val bands = if (active) AudioVisualizerEngine.copyBands(64, bandsBuffer) else silentBuffer
-        val wave = if (active) AudioVisualizerEngine.copyWaveform(64, waveBuffer) else silentBuffer
-        val level = if (active) AudioVisualizerEngine.level else 0f
-        val bass = if (active) AudioVisualizerEngine.bass else 0f
-        val mid = if (active) AudioVisualizerEngine.mid else 0f
-        val treble = if (active) AudioVisualizerEngine.treble else 0f
+        val active = sampleFrame || ((playing || decayTicks > 0) && !effectsOff && AudioVisualizerEngine.isActive)
+        val bands = if (sampleFrame) bandsBuffer else if (active) AudioVisualizerEngine.copyBands(64, bandsBuffer) else silentBuffer
+        val wave = if (sampleFrame) waveBuffer else if (active) AudioVisualizerEngine.copyWaveform(64, waveBuffer) else silentBuffer
+        val level = if (sampleFrame) .48f else if (active) AudioVisualizerEngine.level else 0f
+        val bass = if (sampleFrame) .68f else if (active) AudioVisualizerEngine.bass else 0f
+        val mid = if (sampleFrame) .42f else if (active) AudioVisualizerEngine.mid else 0f
+        val treble = if (sampleFrame) .26f else if (active) AudioVisualizerEngine.treble else 0f
         val t = if (!active || reducedMotion) 0f else (timeMs % 3600000L) / 1000f
         val cx = if (stageCx >= 0f) stageCx else w / 2f
         val cy = if (stageCy >= 0f) stageCy else h / 2f

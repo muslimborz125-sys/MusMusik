@@ -154,7 +154,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
         }
         previewView = ThemePreviewView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(MATCH, dp(196))
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp((resources.configuration.screenHeightDp / 4).coerceIn(90, 194)))
             setSeedText("Midnight Drive")
         }
         previewCard.addView(previewView)
@@ -225,16 +225,13 @@ class ThemeEditorActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), dp(10), dp(2), dp(10))
             setOnClickListener {
-                val labels = options.map { it.second }.toTypedArray()
                 val checked = ThemeChoices.indexOf(options, getter(theme))
-                AlertDialog.Builder(this@ThemeEditorActivity)
-                    .setTitle(title)
-                    .setSingleChoiceItems(labels, checked) { dialog, which ->
-                        updateTheme(setter(theme, options[which].first))
-                        dialog.dismiss()
-                    }
-                    .setNegativeButton("Отмена", null)
-                    .show()
+                StudioPicker.show(this@ThemeEditorActivity, title, StudioPicker.key(options),
+                    options.map { it.second }, checked, sample = { i -> setter(theme, options[i].first) }) { which ->
+                    val next = setter(theme, options[which].first)
+                    if (next.imageUri != theme.imageUri) imageUriInput.setText(next.imageUri)
+                    updateTheme(next)
+                }
             }
         }
         val titleView = labelText(title)
@@ -597,7 +594,7 @@ class ThemeEditorActivity : AppCompatActivity() {
 
     private fun applyChrome(t: AppTheme) {
         ThemeUi.applyWindow(this, t)
-        backgroundView.setTheme(t)
+        backgroundView.setTheme(t.copy(darken = 0f, imageUri = "", backgroundStyle = "gradient", texture = "none", decoration = "none"))
         backgroundView.setAnimateAllowed(Motion.enabled(this, t) && !AppearanceSettings.effectsOff(this))
         headerTitle.setTextColor(t.textPrimary)
         headerTitle.typeface = ThemeUi.typeface(t, true)
