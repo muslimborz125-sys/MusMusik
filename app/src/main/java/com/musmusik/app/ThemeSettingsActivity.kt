@@ -141,6 +141,10 @@ class ThemeSettingsActivity : AppCompatActivity() {
         previewView = ThemePreviewView(this).apply {
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(236))
             setSeedText("Midnight Drive")
+            contentDescription = "Открыть плеер"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@ThemeSettingsActivity, MainActivity::class.java))
+            }
         }
         previewCard.addView(previewView)
         val previewMeta = LinearLayout(this).apply {

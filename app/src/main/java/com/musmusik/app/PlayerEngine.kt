@@ -69,6 +69,21 @@ object PlayerEngine {
     private var mediaGeneration = 0L
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
+    // Owned by playback, so closing the player or preview cannot cancel a timer.
+    var sleepDeadline = 0L
+        private set
+    private val sleepAction = Runnable {
+        sleepDeadline = 0L
+        if (isPlaying()) pause() else notifyUpdated()
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        mainHandler.removeCallbacks(sleepAction)
+        val delay = minutes.coerceIn(0, 60) * 60000L
+        sleepDeadline = if (delay > 0) android.os.SystemClock.elapsedRealtime() + delay else 0L
+        if (delay > 0) mainHandler.postDelayed(sleepAction, delay)
+    }
+
     fun onMetadataUpdated(uri: String) {
         if (uri.isBlank()) return
         mainHandler.post {
@@ -422,6 +437,7 @@ object PlayerEngine {
     }
 
     fun stop() {
+        setSleepTimer(0)
         val context = appContext ?: return
         if (isPrepared) prefs()?.edit()?.putInt("last_pos", position())?.apply()
         release()

@@ -105,7 +105,12 @@ internal class SceneFrame(private val view: android.view.View) {
         val rw = max(1, (w * scale).roundToInt())
         val rh = max(1, (h * scale).roundToInt())
         if (spec != t || reqW != rw || reqH != rh) {
+            // Keep the last complete frame while adjusting sliders. Never borrow
+            // an image from a different catalog item or a previous album.
+            val keep = if (spec?.id == t.id && spec?.backgroundStyle == t.backgroundStyle &&
+                spec?.imageUri == t.imageUri) frame else null
             clear()
+            frame = keep
             reqW = rw
             reqH = rh
             spec = t

@@ -270,12 +270,35 @@ class StudioRenderTest {
             assertTrue(PlayerEngine.isFavorite())
             dispatch("FAVORITE")
             assertFalse(PlayerEngine.isFavorite())
+            PlayerEngine.setSleepTimer(1)
+            shadowOf(Looper.getMainLooper()).idleFor(60, java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(PlayerEngine.isPlaying())
+            assertEquals(0L, PlayerEngine.sleepDeadline)
+            dispatch("PLAY")
+            PlayerEngine.setSleepTimer(5)
             dispatch("STOP")
+            assertEquals(0L, PlayerEngine.sleepDeadline)
             assertFalse(PlayerEngine.isPrepared)
             assertNull(PlayerEngine.currentUri())
         } finally {
             PlayerEngine.stop()
             controller.destroy()
         }
+    }
+
+    @Test fun tryingAnUnsavedDesignLeavesActiveThemeAlone() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as Application
+        ThemeManager.setActive(app, "lofi")
+        val current = ThemeManager.current(app)
+        val draft = ThemeCatalog.presets.first { it.id == "p30" }.copy(
+            name = "Кассета", motionSpeed = 145, motionIntensity = 65, imageOpacity = 72)
+        val json = draft.toJson().toString()
+        assertEquals(draft, ThemeJson.fromJson(org.json.JSONObject(json)))
+        val intent = android.content.Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_DRAFT, json)
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val screen = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
+        assertTrue(screen.get().findViewById<TextView>(R.id.headerText).text.toString().contains(draft.name))
+        screen.pause().stop().destroy()
+        assertEquals(current, ThemeManager.current(app))
     }
 }

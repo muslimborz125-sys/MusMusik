@@ -80,6 +80,12 @@ class ThemeEditorActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("studioDraft", theme.toJson().toString())
+        outState.putString("studioOriginal", original.toJson().toString())
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val json = intent.getStringExtra(EXTRA_THEME_JSON)
@@ -91,6 +97,12 @@ class ThemeEditorActivity : AppCompatActivity() {
             custom = true
         )
         original = theme
+        savedInstanceState?.getString("studioOriginal")?.let { raw ->
+            ThemeJson.fromJson(org.json.JSONObject(raw))?.let { original = it }
+        }
+        savedInstanceState?.getString("studioDraft")?.let { raw ->
+            ThemeJson.fromJson(org.json.JSONObject(raw))?.let { theme = it }
+        }
         existing = intent.getBooleanExtra(EXTRA_EXISTING, false) ||
             ThemeManager.customThemes(this).any { it.id == theme.id }
 
@@ -133,7 +145,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
         }
         headerSubtitle = TextView(this).apply {
-            text = "Живое превью · сохраните свою тему"
+            text = "Нажмите на превью, чтобы открыть плеер"
             textSize = 10.5f
         }
         titleCol.addView(headerTitle)
@@ -156,6 +168,11 @@ class ThemeEditorActivity : AppCompatActivity() {
         previewView = ThemePreviewView(this).apply {
             layoutParams = LinearLayout.LayoutParams(MATCH, dp((resources.configuration.screenHeightDp / 4).coerceIn(90, 194)))
             setSeedText("Midnight Drive")
+            contentDescription = "Открыть плеер с текущим оформлением"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@ThemeEditorActivity, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_DRAFT, theme.toJson().toString()))
+            }
         }
         previewCard.addView(previewView)
         previewMeta = TextView(this).apply {
@@ -270,10 +287,17 @@ class ThemeEditorActivity : AppCompatActivity() {
         col.addView(seek, LinearLayout.LayoutParams(MATCH, dp(34)))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser && !suppress) updateTheme(setter(theme, progress))
+                if (fromUser && !suppress) {
+                    theme = setter(theme, progress)
+                    valueView.text = format(progress)
+                    previewView.setTheme(theme)
+                }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                updateTheme(theme)
+                if (title == "Скорость переходов" || title == "Амплитуда движения") Motion.animateIn(previewView, theme)
+            }
         })
         parent.addView(col)
         refreshers.add {
@@ -407,6 +431,8 @@ class ThemeEditorActivity : AppCompatActivity() {
         addChoiceRow(bgCard, "Декор", ThemeChoices.decorations, { it.decoration }) { t, v -> t.copy(decoration = v) }
         addSliderRow(bgCard, "Затемнение фона", 100, { (it.darken * 100).toInt().coerceIn(0, 100) },
             { t, v -> t.copy(darken = v / 100f) }, { "$it%" })
+        addSliderRow(bgCard, "Непрозрачность рисунка", 100, { it.imageOpacity },
+            { t, v -> t.copy(imageOpacity = v) }, { "$it%" })
         addSliderRow(bgCard, "Размытие фото", 40, { it.imageBlur.toInt().coerceIn(0, 40) },
             { t, v -> t.copy(imageBlur = v.toFloat()) }, { "$it px" })
 
@@ -492,6 +518,10 @@ class ThemeEditorActivity : AppCompatActivity() {
         divider(playerCard)
         addToggleRow(playerCard, "Свечение и тени", { it.glow }) { t, v -> t.copy(glow = v) }
         addToggleRow(playerCard, "Анимации включены", { it.animate }) { t, v -> t.copy(animate = v) }
+        addSliderRow(playerCard, "Скорость переходов", 150, { it.motionSpeed - 50 },
+            { t, v -> t.copy(motionSpeed = v + 50) }, { (it + 50).toString() + "%" })
+        addSliderRow(playerCard, "Амплитуда движения", 150, { it.motionIntensity },
+            { t, v -> t.copy(motionIntensity = v) }, { "$it%" })
         addToggleRow(playerCard, "Динамические цвета из обложки", { it.dynamicCover }) { t, v -> t.copy(dynamicCover = v) }
 
         // Actions

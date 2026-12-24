@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * Complete visual theme for MusMusik.
  *
- * Pure data + JSON helpers (no Android imports) so all 50 presets and custom
+ * Pure data + JSON helpers (no Android imports) so all presets and custom
  * themes can be serialized and unit-tested on the JVM.
  *
  * Every theme is a full design system: background art direction, decoration,
@@ -63,6 +63,9 @@ data class AppTheme(
     val showDecorations: Boolean = true,
     val showParticles: Boolean = true,
     val dynamicCover: Boolean = false,
+    val motionSpeed: Int = 100,
+    val motionIntensity: Int = 100,
+    val imageOpacity: Int = 100,
     val miniStyle: String = "float",
     val libraryLayout: String = LIB_LIST
 ) {
@@ -338,6 +341,9 @@ data class AppTheme(
         put("showDecorations", showDecorations)
         put("showParticles", showParticles)
         put("dynamicCover", dynamicCover)
+        put("motionSpeed", motionSpeed)
+        put("motionIntensity", motionIntensity)
+        put("imageOpacity", imageOpacity)
         put("miniStyle", miniStyle)
         put("libraryLayout", libraryLayout)
     }
@@ -411,6 +417,9 @@ object ThemeJson {
             showDecorations = o.optBoolean("showDecorations", true),
             showParticles = o.optBoolean("showParticles", true),
             dynamicCover = o.optBoolean("dynamicCover", false),
+            motionSpeed = o.optInt("motionSpeed", 100).coerceIn(50, 200),
+            motionIntensity = o.optInt("motionIntensity", 100).coerceIn(0, 150),
+            imageOpacity = o.optInt("imageOpacity", 100).coerceIn(0, 100),
             miniStyle = str("miniStyle", "float"),
             libraryLayout = str("libraryLayout", AppTheme.LIB_LIST)
         )

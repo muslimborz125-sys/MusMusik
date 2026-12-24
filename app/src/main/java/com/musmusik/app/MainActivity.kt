@@ -76,6 +76,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnLastClose: ImageButton
 
     private var theme: AppTheme = defaultTheme()
+    private val draft by lazy {
+        intent.getStringExtra(EXTRA_DRAFT)?.let { ThemeManager.importTheme(it) }
+    }
     private var builtSignature = ""
     private val styledCards = ArrayList<Pair<View, String>>()
     private var coverSizePx = 0
@@ -84,7 +87,8 @@ class MainActivity : AppCompatActivity() {
     private var displayDuration = 0
     private var wasPlaying = false
     private var shownFav = false
-    private var sleepTimerEndAt = 0L
+    private val sleepTimerEndAt get() = PlayerEngine.sleepDeadline
+    private var displayedSeconds = -1
     private var askedNotif = false
     private var askedAudio = false
 
@@ -126,8 +130,8 @@ class MainActivity : AppCompatActivity() {
                     applyPlaybackVisualState(playing)
                 }
                 if (playing && !AudioVisualizerEngine.isActive) attachVisualizer()
-                updateTimerUi()
             }
+            if (sleepTimerEndAt != 0L || displayedSeconds != 0) updateTimerUi()
             handler.postDelayed(this, 250)
         }
     }
@@ -167,7 +171,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        theme = ThemeManager.current(this)
+        theme = draft ?: ThemeManager.current(this)
         val sig = themeSignature(theme)
         if (sig != builtSignature) {
             builtSignature = sig
@@ -463,38 +467,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setSleepTimer(minutes: Int) {
-        if (minutes <= 0) {
-            sleepTimerEndAt = 0L
-            Toast.makeText(this, "Таймер сна выключен", Toast.LENGTH_SHORT).show()
-        } else {
-            sleepTimerEndAt = SystemClock.elapsedRealtime() + minutes * 60_000L
-            Toast.makeText(this, "Воспроизведение остановится через $minutes мин", Toast.LENGTH_SHORT).show()
-        }
+        PlayerEngine.setSleepTimer(minutes)
+        displayedSeconds = -1
+        val message = if (minutes > 0) "Пауза через " + minutes + " мин" else "Таймер сна выключен"
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         updateTimerUi()
-        ThemeUi.styleChip(timerButton, theme, sleepTimerEndAt > 0)
     }
 
     private fun updateTimerUi() {
         if (!::timerButton.isInitialized) return
-        if (sleepTimerEndAt > 0L) {
-            val left = sleepTimerEndAt - SystemClock.elapsedRealtime()
-            if (left <= 0L) {
-                sleepTimerEndAt = 0L
-                if (PlayerEngine.isPrepared && PlayerEngine.isPlaying()) {
-                    savePosition(PlayerEngine.position())
-                    PlayerEngine.pause()
-                    Toast.makeText(this, "Таймер сна: воспроизведение остановлено", Toast.LENGTH_SHORT).show()
-                    refreshTrackInfo()
-                }
-                timerButton.text = "Таймер"
-                ThemeUi.styleChip(timerButton, theme, false)
-            } else {
-                val sec = (left / 1000).toInt()
-                timerButton.text = String.format(java.util.Locale.US, "Таймер %d:%02d", sec / 60, sec % 60)
-            }
-        } else if (timerButton.text != "Таймер") {
-            timerButton.text = "Таймер"
-        }
+        val left = (sleepTimerEndAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        val seconds = ((left + 999L) / 1000L).toInt()
+        if (displayedSeconds == seconds) return
+        if (displayedSeconds <= 0 || seconds == 0) ThemeUi.styleChip(timerButton, theme, seconds > 0)
+        displayedSeconds = seconds
+        timerButton.text = if (seconds > 0)
+            String.format(java.util.Locale.US, "Таймер %d:%02d", seconds / 60, seconds % 60) else "Таймер"
     }
 
     // ───────────────────────── component setup ─────────────────────────
@@ -524,8 +512,9 @@ class MainActivity : AppCompatActivity() {
         }
         btnBack = makeIcon(R.drawable.ic_arrow_back, "Назад") { finish() }
         btnTheme = makeIcon(R.drawable.ic_palette, "Темы и оформление") {
-            startActivity(Intent(this@MainActivity, ThemeSettingsActivity::class.java))
+            if (draft != null) finish() else startActivity(Intent(this@MainActivity, ThemeSettingsActivity::class.java))
         }
+        if (draft != null) btnTheme.contentDescription = "Вернуться к редактированию"
         btnQueue = makeIcon(R.drawable.ic_queue, "Очередь") {
             startActivity(Intent(this@MainActivity, QueueActivity::class.java))
         }.apply { id = R.id.btnQueue }
@@ -651,6 +640,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun headerLabel(t: AppTheme): String = when {
+        draft != null -> "Примерка · " + t.name
         t.playerLayout == StudioCollection.DECK -> "MUS / HI-FI"
         t.playerLayout == StudioCollection.TYPE -> "MUSMUSIK  /  LP"
         else -> t.name
@@ -1531,6 +1521,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_DRAFT = "com.musmusik.app.DRAFT_THEME"
         private const val TAG = "MainActivity"
         private const val MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

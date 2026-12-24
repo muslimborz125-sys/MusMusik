@@ -43,12 +43,15 @@ object Motion {
             AppTheme.ANIM_ENERGETIC -> 0.8f
             else -> 1f
         }
-        return (baseMs * scale).toLong().coerceAtLeast(1L)
+        return (baseMs * scale * 100f / theme.motionSpeed.coerceIn(50, 200)).toLong().coerceAtLeast(1L)
     }
 
     fun animateIn(view: View, theme: AppTheme, delay: Long = 0L, distanceDp: Float = 16f) {
         val ctx = view.context
         if (!enabled(ctx, theme)) {
+            view.animate().cancel()
+            view.scaleX = 1f
+            view.scaleY = 1f
             view.alpha = 1f
             view.translationY = 0f
             return
@@ -56,12 +59,12 @@ object Motion {
         val d = ctx.resources.displayMetrics.density
         view.animate().cancel()
         view.alpha = 0f
-        view.translationY = distanceDp * d * when (theme.animationStyle) {
+        view.translationY = distanceDp * d * (theme.motionIntensity / 100f) * when (theme.animationStyle) {
             AppTheme.ANIM_MINIMAL -> .1f
             AppTheme.ANIM_CINEMATIC -> 1.8f
             else -> 1f
         }
-        val scale = if (theme.animationStyle == AppTheme.ANIM_PULSE) .9f else 1f
+        val scale = if (theme.animationStyle == AppTheme.ANIM_PULSE) 1f - .001f * theme.motionIntensity else 1f
         view.scaleX = scale
         view.scaleY = scale
         view.animate()
@@ -90,8 +93,8 @@ object Motion {
         if (!enabled(ctx, theme)) return
         view.animate().cancel()
         view.animate()
-            .scaleX(0.92f)
-            .scaleY(0.92f)
+            .scaleX(1f - .0008f * theme.motionIntensity)
+            .scaleY(1f - .0008f * theme.motionIntensity)
             .setDuration(duration(ctx, theme, 90L))
             .withEndAction {
                 view.animate()

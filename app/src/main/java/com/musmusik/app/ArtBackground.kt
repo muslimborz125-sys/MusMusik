@@ -62,7 +62,7 @@ object ArtRenderer {
             append(theme.surface).append('|').append(theme.accent).append('|')
             append(theme.accentSecondary).append('|').append(theme.playing).append('|')
             append(theme.textPrimary).append('|').append(theme.darken).append('|')
-            append(theme.imageUri.hashCode()).append('|').append(theme.imageBlur).append('|')
+            append(theme.imageUri.hashCode()).append('|').append(theme.imageBlur).append('|').append(theme.imageOpacity).append('|')
             append(theme.showDecorations).append('|').append(width).append('x').append(height)
         }
         cache.get(key)?.let { if (!it.isRecycled) return it }
@@ -92,6 +92,13 @@ object ArtRenderer {
                 null, Shader.TileMode.CLAMP
             )
             canvas.drawRect(0f, 0f, w, h, p)
+        }
+        if (theme.imageOpacity < 100) {
+            val a = ((100 - theme.imageOpacity) * 2.55f + .5f).toInt().coerceIn(0, 255)
+            val wash = Paint()
+            wash.shader = LinearGradient(0f, 0f, 0f, h, withAlpha(theme.background, a),
+                withAlpha(theme.backgroundEnd, a), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, h, wash)
         }
         drawTexture(canvas, theme, w, h)
         if (theme.showDecorations) drawDecoration(canvas, theme, w, h)
