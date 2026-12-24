@@ -230,7 +230,7 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private val metadataListener: (MetadataScanner.Progress) -> Unit = { p ->
-        runOnUiThread { thumbnailCache.evictAll(); onMetadataProgress(p) }
+        runOnUiThread { onMetadataProgress(p) }
     }
 
     private val requestAudio = registerForActivityResult(
@@ -774,6 +774,7 @@ class LibraryActivity : AppCompatActivity() {
             return
         }
         pendingRefresh = false
+        if (MetadataStore.revision != seenMetadataRevision) thumbnailCache.evictAll()
         if (currentTab == 0) {
             val first = trackList.firstVisiblePosition
             val top = trackList.getChildAt(0)?.top ?: 0

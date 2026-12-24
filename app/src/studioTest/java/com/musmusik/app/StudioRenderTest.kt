@@ -77,4 +77,101 @@ class StudioRenderTest {
         }
         activity.pause().stop().destroy()
     }
+
+    private fun capture(activity: android.app.Activity, name: String) {
+        val root = activity.findViewById<View>(android.R.id.content)
+        render(root, 780, 1570).recycle()
+        SceneArt.request(activity, ThemeManager.current(activity), 116, 240) {}.get(20, java.util.concurrent.TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idle()
+        val frame = render(root, 780, 1570)
+        val outDir = File("build/studio").apply { mkdirs() }
+        File(outDir, name + ".png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        frame.recycle()
+    }
+
+    @Test fun selectorsEditorAndPersistence() {
+        val a = Robolectric.buildActivity(ThemeSettingsActivity::class.java)
+        val screen = a.get()
+        AppearanceSettings.setReduceMotion(screen, true)
+        ThemeManager.setActive(screen, "lofi")
+        a.setup()
+        capture(screen, "catalog")
+        val sample = ThemePreviewView(screen)
+        val original = ThemeManager.current(screen)
+        for (options in listOf(ThemeChoices.coverStyles, ThemeChoices.progressStyles, ThemeChoices.visualizers,
+            ThemeChoices.coverSizes, ThemeChoices.miniStyles, ThemeChoices.libraryLayouts,
+            ThemeChoices.typography, ThemeChoices.cards, ThemeChoices.aligns, ThemeChoices.buttonShapes,
+            ThemeChoices.positions, ThemeChoices.densities, ThemeChoices.animations, ThemeChoices.playerLayouts)) {
+            val key = StudioPicker.key(options)
+            val full = key in listOf("animationStyle", "playerLayout", "density", "controlsPosition")
+            sample.component = if (full) "" else key
+            for ((value, _) in options) {
+                val theme = ThemeManager.applyOverrides(original, mapOf(key to value))
+                assertEquals(key, value, theme.toJson().getString(key))
+                sample.setTheme(theme)
+                render(sample, 280, if (full) 384 else 190).recycle()
+            }
+        }
+        ThemeManager.setOverride(screen, "playerLayout", StudioCollection.DECK)
+        ThemeManager.setOverride(screen, "coverStyle", "vinyl")
+        ThemeManager.setOverride(screen, "progressStyle", "neon")
+        ThemeManager.setOverride(screen, "visualizer", "meter")
+        ThemeManager.setOverride(screen, "backgroundStyle", "scene_a0")
+        a.pause().stop().destroy()
+        val e = Robolectric.buildActivity(ThemeEditorActivity::class.java).setup()
+        val context = e.get()
+        val edited = ThemeManager.current(context)
+        assertEquals(StudioCollection.DECK, edited.playerLayout)
+        assertEquals("vinyl", edited.coverStyle)
+        assertEquals("neon", edited.progressStyle)
+        assertEquals("meter", edited.visualizer)
+        assertEquals("scene_a0", edited.backgroundStyle)
+        capture(context, "editor")
+        val saved = ThemeManager.saveCustom(context, edited.copy(id = "custom_test", name = "Студия", custom = true))
+        assertTrue(ThemeManager.customThemes(context).any { it.id == saved.id })
+        assertEquals("neon", ThemeManager.importTheme(ThemeManager.exportTheme(saved))?.progressStyle)
+        ThemeManager.deleteCustom(context, saved.id)
+        ThemeManager.clearOverrides(context)
+        ThemeManager.setActive(context, original.id)
+        assertEquals(original, ThemeManager.current(context))
+        e.pause().stop().destroy()
+    }
+
+    @Test fun libraryStartsWithoutStorageAccess() {
+        val a = Robolectric.buildActivity(LibraryActivity::class.java)
+        val screen = a.get()
+        AppearanceSettings.setReduceMotion(screen, true)
+        ThemeManager.setActive(screen, "lofi")
+        shadowOf(screen.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        a.setup()
+        capture(screen, "library")
+        a.pause().stop().destroy()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-port-xhdpi")
+    fun narrowPhoneControlsRemainReachable() {
+        val a = Robolectric.buildActivity(MainActivity::class.java)
+        val screen = a.get()
+        AppearanceSettings.setReduceMotion(screen, true)
+        ThemeManager.setActive(screen, "lofi")
+        shadowOf(screen.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        for ((i, pair) in ThemeChoices.playerLayouts.withIndex()) {
+            val key = pair.first
+            ThemeManager.setOverride(screen, "playerLayout", key)
+            if (i == 0) a.setup() else a.pause().resume()
+            val root = screen.findViewById<android.view.ViewGroup>(android.R.id.content)
+            assertEquals(key, ThemeManager.current(screen).playerLayout)
+            val title = screen.findViewById<TextView>(R.id.trackName)
+            title.text = "Одна очень длинная композиция с длинным названием"
+            render(root, 640, 1160).recycle()
+            for (id in listOf(R.id.btnPrev, R.id.btnNext, R.id.btnPlay, R.id.btnHeart, R.id.btnQueue)) {
+                val v = screen.findViewById<View>(id)
+                val rect = android.graphics.Rect(0, 0, v.width, v.height)
+                root.offsetDescendantRectToMyCoords(v, rect)
+                assertTrue(key + " " + screen.resources.getResourceEntryName(id) + " " + rect,
+                    rect.left >= 0 && rect.right <= root.width && rect.width() >= 64 && v.hasOnClickListeners())
+            }
+        }
+        a.pause().stop().destroy()
+    }
 }

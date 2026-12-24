@@ -103,6 +103,10 @@ object ThemeManager {
         map["playerLayout"]?.let { t = t.copy(playerLayout = it) }
         map["progressStyle"]?.let { t = t.copy(progressStyle = it) }
         map["visualizer"]?.let { t = t.copy(visualizer = it) }
+        map["coverSize"]?.let { t = t.copy(coverSize = it) }
+        map["controlsAlign"]?.let { t = t.copy(controlsAlign = it) }
+        map["buttonShape"]?.let { t = t.copy(buttonShape = it) }
+        map["density"]?.let { t = t.copy(density = it) }
         map["coverStyle"]?.let { t = t.copy(coverStyle = it) }
         map["animationStyle"]?.let { t = t.copy(animationStyle = it) }
         map["backgroundStyle"]?.let { t = t.copy(backgroundStyle = it, imageUri = "") }
@@ -719,6 +723,9 @@ object ThemeUi {
         try {
             activity.window.statusBarColor = blend(theme.background, theme.accent, 0.10f)
             activity.window.navigationBarColor = theme.backgroundEnd
+            val bars = androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            bars.isAppearanceLightStatusBars = ThemeCustomization.luminance(activity.window.statusBarColor) > 0.48
+            bars.isAppearanceLightNavigationBars = ThemeCustomization.luminance(theme.backgroundEnd) > 0.48
             // Screens draw their background with a live BackgroundView; keep the
             // decor layer transparent so art is never rendered twice.
             activity.window.decorView.setBackgroundColor(Color.TRANSPARENT)

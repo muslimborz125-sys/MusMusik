@@ -207,6 +207,19 @@ class MainActivity : AppCompatActivity() {
             AppearanceSettings.visualizerEnabled(this) &&
             !AppearanceSettings.effectsOff(this)
 
+    // A reactive timeline can display the live signal without a second visualizer.
+    private fun needsAudioSignal(): Boolean {
+        if (visualizerAllowed()) return true
+        if (!AppearanceSettings.visualizerEnabled(this) || AppearanceSettings.effectsOff(this) ||
+            !Motion.enabled(this, theme)) return false
+        return when (theme.progressStyle) {
+            AppTheme.PROGRESS_PULSE, AppTheme.PROGRESS_WAVE, AppTheme.PROGRESS_WAVE_ANIMATED,
+            AppTheme.PROGRESS_SPECTRUM, AppTheme.PROGRESS_SPECTRUM_RADAR,
+            AppTheme.PROGRESS_BLOCKS_DYNAMIC -> true
+            else -> false
+        }
+    }
+
     private fun hasAudioPermission(): Boolean =
         Build.VERSION.SDK_INT < 23 ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -219,7 +232,7 @@ class MainActivity : AppCompatActivity() {
             askedNotif = true
             missing.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (!askedAudio && PlayerEngine.isPrepared && visualizerAllowed() && !hasAudioPermission()) {
+        if (!askedAudio && PlayerEngine.isPrepared && needsAudioSignal() && !hasAudioPermission()) {
             askedAudio = true
             missing.add(Manifest.permission.RECORD_AUDIO)
         }
@@ -227,7 +240,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun attachVisualizer() {
-        if (!visualizerAllowed() || !PlayerEngine.isPrepared || !PlayerEngine.isPlaying()) {
+        if (!needsAudioSignal() || !PlayerEngine.isPrepared || !PlayerEngine.isPlaying()) {
             AudioVisualizerEngine.release()
             return
         }

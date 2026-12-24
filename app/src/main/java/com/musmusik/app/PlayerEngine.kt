@@ -64,6 +64,9 @@ object PlayerEngine {
         MetadataStore.init(context)
     }
 
+    private val imageWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var coverWork: java.util.concurrent.Future<*>? = null
+    private var mediaGeneration = 0L
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     fun onMetadataUpdated(uri: String) {
@@ -267,11 +270,6 @@ object PlayerEngine {
 
     fun playPrev(): Boolean {
         if (queue.isEmpty() || queuePos < 0) return false
-        val pos = try { player?.currentPosition ?: 0 } catch (e: Exception) { 0 }
-        if (pos > 3000) {
-            seekTo(0)
-            return true
-        }
         if (queuePos > 0) {
             playAt(queuePos - 1)
             return true
@@ -300,13 +298,14 @@ object PlayerEngine {
         val metaTitle = meta?.title?.takeIf { it.isNotBlank() }
         val metaArtist = meta?.artist?.takeIf { it.isNotBlank() }
         val metaCover = MetadataStore.cover(uriStr)
+        var artwork: ByteArray? = null
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
             val t = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
             val a = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-            val art = retriever.embeddedPicture
-            cover = metaCover ?: if (art != null) scale(BitmapFactory.decodeByteArray(art, 0, art.size)) else null
+            cover = metaCover
+            if (metaCover == null) artwork = retriever.embeddedPicture
             title = metaTitle
                 ?: FileNameParser.cleanDisplayTitle(t.orEmpty()).takeIf { it.isNotBlank() }
                 ?: cleanFileName(getFileName(uri))
@@ -331,6 +330,7 @@ object PlayerEngine {
         }
         try {
             val p = MediaPlayer()
+            player = p
             p.setAudioAttributes(
                 android.media.AudioAttributes.Builder()
                     .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
@@ -365,11 +365,21 @@ object PlayerEngine {
             isPrepared = true
             if (startAt > 0) p.seekTo(startAt)
             p.start()
-            player = p
             PlaybackService.startFor(context)
+            artwork?.let { data ->
+                val request = mediaGeneration
+                coverWork = imageWorker.submit {
+                    val decoded = runCatching { decodeCover(data) }.getOrNull()
+                    if (decoded != null) mainHandler.post {
+                        if (mediaGeneration == request && isPrepared && cover == null) {
+                            cover = decoded
+                            notifyUpdated()
+                        }
+                    }
+                }
+            }
         } catch (e: Exception) {
-            isPrepared = false
-            player = null
+            release()
             title = "Ошибка: ${e.message}"
             artist = null
             cover = null
@@ -428,6 +438,9 @@ object PlayerEngine {
     }
 
     private fun release() {
+        mediaGeneration++
+        coverWork?.cancel(false)
+        coverWork = null
         try {
             player?.release()
         } catch (e: Exception) {
@@ -437,13 +450,20 @@ object PlayerEngine {
         isPrepared = false
     }
 
-    private fun scale(bitmap: Bitmap?): Bitmap? {
-        if (bitmap == null) return null
+    private fun decodeCover(bytes: ByteArray): Bitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (options.outWidth < 1 || options.outHeight < 1) return null
+        options.inJustDecodeBounds = false
+        options.inSampleSize = 1
+        val longest = maxOf(options.outWidth, options.outHeight)
+        while (longest / options.inSampleSize >= 1200) options.inSampleSize *= 2
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         val w = bitmap.width
         val h = bitmap.height
         val ratio = 512f / maxOf(w, h)
         if (ratio >= 1f) return bitmap
-        return Bitmap.createScaledBitmap(bitmap, (w * ratio).toInt(), (h * ratio).toInt(), true)
+        return Bitmap.createScaledBitmap(bitmap, (w * ratio).toInt().coerceAtLeast(1), (h * ratio).toInt().coerceAtLeast(1), true)
     }
 
     private fun getFileName(uri: Uri): String {
