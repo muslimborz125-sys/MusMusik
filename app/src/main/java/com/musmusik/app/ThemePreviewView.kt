@@ -86,7 +86,15 @@ class ThemePreviewView @JvmOverloads constructor(
             cover.setTheme(t)
             cover.setForcedStyle(style)
             cover.setCover(PlayerEngine.cover, seed)
-            widget(c, cover, x, y, side, side)
+            if (t.hasDial && whole && style == t.coverStyle) {
+                val diameter = side * t.dialCoverFraction()
+                val pad = (side - diameter) * .5f
+                widget(c, cover, x + pad, y + pad, diameter, diameter)
+                slider.setTheme(t)
+                slider.setMaxDuration(100)
+                slider.setProgressMs(42)
+                widget(c, slider, x, y, side, side)
+            } else widget(c, cover, x, y, side, side)
         }
         fun seek(x: Float, y: Float, width: Float, height: Float) {
             slider.setTheme(t)
@@ -119,7 +127,12 @@ class ThemePreviewView @JvmOverloads constructor(
                 val side = min(w, h) * when (t.coverSize) { "small" -> .54f; "medium" -> .7f; "large" -> .99f; else -> .89f }
                 art((w - side) * .5f, (h - side) * .5f, side)
             }
-            component == "progressStyle" -> seek(12f, h * .33f, 336f, h * .34f)
+            component == "progressStyle" -> if (t.hasDial) {
+                val side = min(w, h) * .97f
+                val inner = side * t.dialCoverFraction()
+                art((w-inner)/2, (h-inner)/2, inner)
+                seek((w-side)/2, (h-side)/2, side, side)
+            } else seek(12f, h * .33f, 336f, h * .34f)
             component == "visualizer" -> if (t.visualizer == "off") {
                 text("Выкл.", 118f, h * .56f, 190f, 40f, true, t.textPrimary)
             } else vis(12f, 10f, 336f, h - 20)
@@ -202,7 +215,6 @@ class ThemePreviewView @JvmOverloads constructor(
                     wide -> 13f
                     sideText || layout == StudioCollection.GALLERY || reactor -> 18f
                     layout == StudioCollection.TYPE || layout == StudioCollection.SLEEVE -> w - 24 - side
-                    layout == StudioCollection.ORBIT && t.backgroundStyle == "scene_b0" -> w - 18 - side
                     else -> (w-side)/2
                 }
                 val top = when {
@@ -237,7 +249,7 @@ class ThemePreviewView @JvmOverloads constructor(
                     if (reactor) vis(104f, h-238f, 226f, 56f)
                     else vis(25f, h-191f, w-50, if (t.visualizer == "meter") 49f else 36f)
                 }
-                seek(if (wide) 148f else 12f, if (wide) h*.47f else h-155, if (wide) 196f else 336f, if (wide) 32f else 39f)
+                if (!t.hasDial) seek(if (wide) 148f else 12f, if (wide) h*.47f else h-155, if (wide) 196f else 336f, if (wide) 32f else 39f)
                 controls(cx, cy, if (wide) .68f else 1f)
             }
         }

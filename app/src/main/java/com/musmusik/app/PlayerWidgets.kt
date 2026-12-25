@@ -145,6 +145,16 @@ object CoverPalette {
     }
 }
 
+internal val AppTheme.hasDial: Boolean
+    get() = progressStyle == AppTheme.PROGRESS_RING || progressStyle == AppTheme.PROGRESS_RING_DUAL
+
+/** Leave space for the corners of square artwork inside a circular timeline. */
+internal fun AppTheme.dialCoverFraction(): Float = when (coverStyle) {
+    "vinyl", "circle", "hex", "gem", "art_geometric", "art_watercolor" -> .77f
+    "cinema", "mask", "art_deco" -> .64f
+    else -> .56f
+}
+
 /**
  * Interactive progress bar with ten real visual styles, animated thumb and
  * true touch seeking. Wave/spectrum styles use real waveform/FFT data when a
@@ -183,7 +193,18 @@ class WaveSeekBar @JvmOverloads constructor(
         invalidate()
     }
 
-    private var ringGesture = false
+    private var previousAngle = Float.NaN
+    private var swept = 0f
+    private var previewPhase: Float? = null
+
+    /** For detached, labelled studio samples only. */
+    internal fun showSample(phase: Float) {
+        check(!isAttachedToWindow)
+        previewPhase = phase
+        timeMs = (phase * 1000).toLong()
+        for (i in peaks.indices) peaks[i] = .15f + .72f * kotlin.math.abs(sin(i * .49f + phase * 3f) * cos(i * .27f))
+        for (i in samples.indices) samples[i] = sin(i * .51f + phase * 5) * cos(i * .16f + phase)
+    }
     private val peaks = FloatArray(36)
     private val samples = FloatArray(64)
     private val painter = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -282,6 +303,8 @@ class WaveSeekBar @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         attached = false
+        if (dragging) progressValue = startProgress.coerceAtMost(maxValue)
+        dragging = false
         handler.removeCallbacks(ticker)
         super.onDetachedFromWindow()
     }
@@ -301,9 +324,14 @@ class WaveSeekBar @JvmOverloads constructor(
         if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (isRing()) {
+                    val distance = kotlin.math.hypot(event.x - width * .5f, event.y - height * .5f)
+                    val radius = ringRadius(width.toFloat(), height.toFloat())
+                    if (distance < radius * .4f || kotlin.math.abs(distance - radius) > dp(24f)) return false
+                }
+                previousAngle = Float.NaN
                 dragging = true
                 startProgress = progressValue
-                ringGesture = isRing() && event.x <= height
                 parent?.requestDisallowInterceptTouchEvent(true)
                 listener?.onStartTracking()
                 updateFromTouch(event.x, event.y)
@@ -331,10 +359,10 @@ class WaveSeekBar @JvmOverloads constructor(
             }
             MotionEvent.ACTION_CANCEL -> {
                 if (dragging) {
-                    progressValue = startProgress
+                    progressValue = startProgress.coerceAtMost(maxValue)
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
-                    listener?.onStopTracking()
+                    listener?.onSeek(progressValue, true)
                     updateTicker()
                     invalidate()
                     return true
@@ -349,15 +377,56 @@ class WaveSeekBar @JvmOverloads constructor(
         return true
     }
 
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = android.widget.SeekBar::class.java.name
+        info.rangeInfo = android.view.accessibility.AccessibilityNodeInfo.RangeInfo.obtain(
+            android.view.accessibility.AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
+            0f, maxValue.toFloat(), progressValue.toFloat())
+        info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
+        info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+        if (!isEnabled || dragging) return super.performAccessibilityAction(action, arguments)
+        val step = min(10000, max(1, maxValue / 20))
+        val next = when (action) {
+            android.R.id.accessibilityActionSetProgress -> {
+                val key = android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE
+                if (arguments == null || !arguments.containsKey(key)) return false
+                arguments.getFloat(key).toInt()
+            }
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> progressValue + step
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> progressValue - step
+            else -> return super.performAccessibilityAction(action, arguments)
+        }
+        setProgressMs(next)
+        listener?.onSeek(progressValue, true)
+        listener?.onStopTracking()
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED)
+        return true
+    }
+
     private fun isRing() = style == AppTheme.PROGRESS_RING || style == AppTheme.PROGRESS_RING_DUAL
+    private fun ringRadius(w: Float, h: Float) = min(w, h) * .435f
 
     private fun updateFromTouch(x: Float, y: Float) {
         val pad = dp(10f)
-        val start = if (isRing()) height + dp(6f) else pad
-        val ratio = if (ringGesture) {
-            val a = kotlin.math.atan2((x - height * .5f).toDouble(), (height * .5f - y).toDouble())
-            ((a / (2 * PI) + 1.0) % 1.0).toFloat()
-        } else ((x - start) / (width - start - pad).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val ratio = if (isRing()) {
+            val dx = x - width * .5f
+            val dy = height * .5f - y
+            if (kotlin.math.hypot(dx, dy) < min(width, height) * .17f) return
+            val raw = (kotlin.math.atan2(dx, dy) / (2 * PI)).toFloat()
+            val angle = if (raw < 0f) raw + 1f else raw
+            // Unwrap across twelve o'clock. Dragging past the end must not restart a track.
+            if (previousAngle.isNaN()) swept = angle else {
+                val delta = angle - previousAngle
+                swept = (swept + delta - kotlin.math.round(delta)).coerceIn(0f, 1f)
+            }
+            previousAngle = angle
+            swept
+        } else ((x - pad) / (width - 2 * pad).coerceAtLeast(1f)).coerceIn(0f, 1f)
         val newProgress = (ratio * maxValue).toInt().coerceIn(0, maxValue)
         if (newProgress != progressValue) {
             progressValue = newProgress
@@ -392,10 +461,10 @@ class WaveSeekBar @JvmOverloads constructor(
             }
             AppTheme.PROGRESS_GRADIENT_TWO -> drawLineTrack(canvas, w, h, r, t, 8f, false, false)
             AppTheme.PROGRESS_PULSE -> {
-                val pulse = if (playing && animateAllowed && AudioVisualizerEngine.isActive) AudioVisualizerEngine.bass else 0f
+                val pulse = previewPhase?.let { .45f + .4f * sin(it * 5f) } ?: if (playing && animateAllowed && signalAvailable) AudioVisualizerEngine.bass else 0f
                 drawLineTrack(canvas, w, h, r, t, 4f + pulse * 8f, true, false)
             }
-            AppTheme.PROGRESS_RING_DUAL, AppTheme.PROGRESS_RING -> drawRing(canvas, w, h, r, t)
+            AppTheme.PROGRESS_RING_DUAL, AppTheme.PROGRESS_RING -> drawRing(canvas, w, h, r)
             AppTheme.PROGRESS_WAVE_ANIMATED, AppTheme.PROGRESS_WAVE -> drawWave(canvas, w, h, r, t)
             AppTheme.PROGRESS_SPECTRUM_RADAR, AppTheme.PROGRESS_SPECTRUM -> drawSpectrum(canvas, w, h, r, t)
             AppTheme.PROGRESS_BLOCKS_DYNAMIC, AppTheme.PROGRESS_BLOCKS -> drawBlocks(canvas, w, h, r, t)
@@ -450,7 +519,7 @@ class WaveSeekBar @JvmOverloads constructor(
                 }
                 canvas.drawLine(left + trackH / 2f, cy, fillRight.coerceAtLeast(left + trackH), cy, core)
             }
-            if (style == AppTheme.PROGRESS_MOVING && animateAllowed) {
+            if (style == AppTheme.PROGRESS_MOVING && (animateAllowed || previewPhase != null)) {
                 // Moving light streak inside the filled area.
                 val streakW = dp(46f)
                 val span = (fillRight - left).coerceAtLeast(1f)
@@ -467,7 +536,7 @@ class WaveSeekBar @JvmOverloads constructor(
                 }
             }
         }
-        drawThumb(canvas, fillRight, cy, r, t, if (style == AppTheme.PROGRESS_THIN) 0.72f else 1f)
+        drawThumb(canvas, fillRight, cy, r, t, when (style) { AppTheme.PROGRESS_MINIMAL_LINE -> .43f; AppTheme.PROGRESS_THIN -> .67f; else -> 1f })
     }
 
     private fun drawThumb(canvas: Canvas, x: Float, cy: Float, r: Float, t: Float, scale: Float) {
@@ -475,7 +544,7 @@ class WaveSeekBar @JvmOverloads constructor(
         val pulse = if (animateAllowed && playing) 1f + 0.12f * sin(t * 4.2f) else 1f
         val dragScale = if (dragging) 1.25f else 1f
         val radius = base * pulse * dragScale
-        if (animateAllowed || playing) {
+        if (theme.glow && (animateAllowed || previewPhase != null)) {
             val glow = Paint(Paint.ANTI_ALIAS_FLAG)
             glow.shader = RadialGradient(x, cy, radius * 2.6f,
                 intArrayOf(alpha(theme.playing, 150), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
@@ -505,8 +574,8 @@ class WaveSeekBar @JvmOverloads constructor(
         val mid = h / 2f
         val maxAmp = h * 0.36f
         val n = 64
-        val active = playing && AudioVisualizerEngine.isActive
-        val wave = if (active) AudioVisualizerEngine.copyWaveform(n, samples) else null
+        val active = previewPhase != null || (playing && signalAvailable && animateAllowed)
+        val wave = if (previewPhase != null) samples else if (active) AudioVisualizerEngine.copyWaveform(n, samples) else null
         val thumbX = left + usable * r
 
         val basePath = Path()
@@ -571,11 +640,11 @@ class WaveSeekBar @JvmOverloads constructor(
         val right = w - pad
         val usable = right - left
         val n = 36
-        val gap = dp(2.2f)
+        val gap = min(dp(2.2f), usable * .42f / n)
         val bw = (usable - gap * (n - 1)) / n
         val thumbX = left + usable * r
-        val active = playing && AudioVisualizerEngine.isActive
-        val bands = if (active) AudioVisualizerEngine.copyBands(n, peaks) else null
+        val active = previewPhase != null || (playing && signalAvailable && animateAllowed)
+        val bands = if (previewPhase != null) peaks else if (active) AudioVisualizerEngine.copyBands(n, peaks) else null
         val baseH = dp(4f)
         val p = painter
         p.shader = LinearGradient(0f, h, 0f, 0f,
@@ -586,7 +655,7 @@ class WaveSeekBar @JvmOverloads constructor(
             val v = if (bands != null) bands[i] else 0.08f
             val bh = if (active) max(baseH, h * 0.16f + h * 0.72f * v) else baseH
             p.alpha = if (played) 255 else 70
-            val top = if (style == AppTheme.PROGRESS_SPECTRUM_RADAR) (h - bh) * .5f else h - bh
+            val top = if (style == AppTheme.PROGRESS_SPECTRUM_RADAR || !active) (h - bh) * .5f else h - bh
             canvas.drawRoundRect(x, top, x + bw, top + bh, bw * .5f, bw * .5f, p)
         }
         drawThumb(canvas, thumbX, h / 2f, r, t, 0.85f)
@@ -598,13 +667,13 @@ class WaveSeekBar @JvmOverloads constructor(
         val right = w - pad
         val usable = right - left
         val n = 28
-        val gap = dp(3f)
+        val gap = min(dp(3f), usable * .40f / n)
         val bw = (usable - gap * (n - 1)) / n
         val bh = dp(9f)
         val cy = h / 2f
         val filled = r * n
-        val dynamic = style == AppTheme.PROGRESS_BLOCKS_DYNAMIC && playing && animateAllowed && AudioVisualizerEngine.isActive
-        if (dynamic) AudioVisualizerEngine.copyBands(n, peaks)
+        val dynamic = style == AppTheme.PROGRESS_BLOCKS_DYNAMIC && (previewPhase != null || (playing && animateAllowed && signalAvailable))
+        if (dynamic && previewPhase == null) AudioVisualizerEngine.copyBands(n, peaks)
         val idle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(theme.textSecondary, 62) }
         painter.alpha = 255
         painter.shader = LinearGradient(left, 0f, right, 0f, theme.accent, theme.accentSecondary, Shader.TileMode.CLAMP)
@@ -617,59 +686,62 @@ class WaveSeekBar @JvmOverloads constructor(
         drawThumb(canvas, left + r * usable, cy, r, t, .74f)
     }
 
-    private fun drawRing(canvas: Canvas, w: Float, h: Float, r: Float, t: Float) {
-        val pad = dp(6f)
-        val radius = (h / 2f - pad).coerceAtLeast(dp(8f))
-        val cx = pad + radius
-        val cy = h / 2f
-        val stroke = dp(5f)
-        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = alpha(theme.textSecondary, 70)
-            strokeWidth = stroke
-            strokeCap = Paint.Cap.ROUND
+    private val dial = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var sweep: SweepGradient? = null
+    private var sweepTheme: AppTheme? = null
+    private var sweepX = 0f
+    private var sweepY = 0f
+
+    private fun drawRing(canvas: Canvas, w: Float, h: Float, r: Float) {
+        val cx = w * .5f
+        val cy = h * .5f
+        val radius = ringRadius(w, h)
+        val weight = (radius * .046f).coerceIn(dp(1.8f), dp(5.5f))
+        if (sweepTheme != theme || cx != sweepX || cy != sweepY) {
+            sweep = SweepGradient(cx, cy, intArrayOf(theme.accent, theme.accentSecondary,
+                theme.playing, theme.accent), null)
+            sweepTheme = theme
+            sweepX = cx
+            sweepY = cy
         }
-        canvas.drawCircle(cx, cy, radius, track)
-        if (r > 0.002f) {
-            val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = stroke
-                strokeCap = Paint.Cap.ROUND
-                shader = SweepGradient(cx, cy,
-                    intArrayOf(theme.accent, theme.accentSecondary, theme.playing, theme.accent), null)
-            }
-            val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
-            canvas.save()
-            canvas.rotate(-90f, cx, cy)
-            canvas.drawArc(rect, 0f, 360f * r, false, arc)
-            canvas.restore()
-            val ang = (-90f + 360f * r) * PI.toFloat() / 180f
-            val tx = cx + cos(ang) * radius
-            val ty = cy + sin(ang) * radius
-            drawThumb(canvas, tx, ty, r, t, 0.65f)
-        }
+        val p = dial
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = weight + dp(1.6f)
+        p.color = alpha(theme.background, 170)
+        canvas.drawCircle(cx, cy, radius, p)
+        p.strokeWidth = weight
+        p.color = alpha(theme.textSecondary, 106)
+        canvas.drawCircle(cx, cy, radius, p)
+        canvas.save()
+        canvas.rotate(-90f, cx, cy)
         if (style == AppTheme.PROGRESS_RING_DUAL) {
-            val inner = radius * .62f
-            track.color = theme.accentSecondary
-            track.strokeWidth = dp(2f)
-            canvas.drawArc(cx - inner, cy - inner, cx + inner, cy + inner, -90f, -360f * (1f - r), false, track)
-        }
-        // Extended thin track on the right.
-        val lineLeft = cx + radius + dp(12f)
-        val lineRight = w - dp(10f)
-        if (lineRight > lineLeft) {
-            val cy2 = cy
-            val trackH = dp(4f)
-            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(theme.textSecondary, 60) }
-            canvas.drawRoundRect(RectF(lineLeft, cy2 - trackH / 2f, lineRight, cy2 + trackH / 2f), trackH / 2f, trackH / 2f, tp)
-            val fillRight = lineLeft + (lineRight - lineLeft) * r
-            if (r > 0f) {
-                val fp = Paint(Paint.ANTI_ALIAS_FLAG)
-                fp.shader = LinearGradient(lineLeft, 0f, lineRight, 0f,
-                    intArrayOf(theme.accent, theme.accentSecondary), null, Shader.TileMode.CLAMP)
-                canvas.drawRoundRect(RectF(lineLeft, cy2 - trackH / 2f, fillRight.coerceAtLeast(lineLeft + trackH), cy2 + trackH / 2f), trackH / 2f, trackH / 2f, fp)
+            // Inner minute divisions, kept clear of the image.
+            for (i in 0 until 60) {
+                val major = i % 5 == 0
+                p.strokeWidth = weight * if (major) .42f else .24f
+                p.color = alpha(if (i < r * 60) theme.accent else theme.textSecondary, if (major) 226 else 108)
+                canvas.drawLine(cx + radius * .93f, cy, cx + radius * (if (major) .882f else .91f), cy, p)
+                canvas.rotate(6f, cx, cy)
             }
         }
+        if (r > 0f) {
+            p.strokeWidth = weight
+            p.color = Color.WHITE
+            p.shader = sweep
+            canvas.drawArc(cx-radius, cy-radius, cx+radius, cy+radius, 0f, 360f*r, false, p)
+            p.shader = null
+        }
+        canvas.rotate(360f * r, cx, cy)
+        val marker = weight * (if (dragging) 1.65f else 1.16f)
+        p.style = Paint.Style.FILL
+        p.color = alpha(theme.background, 220)
+        canvas.drawCircle(cx + radius, cy, marker + weight * .45f, p)
+        p.color = theme.accent
+        canvas.drawCircle(cx + radius, cy, marker, p)
+        p.color = ThemeCustomization.contrastText(theme.accent)
+        canvas.drawCircle(cx + radius, cy, marker * .38f, p)
+        canvas.restore()
     }
 }
 

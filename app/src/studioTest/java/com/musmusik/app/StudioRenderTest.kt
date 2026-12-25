@@ -67,7 +67,7 @@ class StudioRenderTest {
                 val view = screen.findViewById<View>(id)
                 assertTrue(t.name, view.width > 0 && view.hasOnClickListeners())
             }
-            if (i < 12) File(outDir, t.id + ".png").outputStream().use {
+            File(outDir, t.id + ".png").outputStream().use {
                 frame.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
             frame.recycle()
@@ -215,17 +215,70 @@ class StudioRenderTest {
             view.setTheme(defaultTheme().copy(progressStyle = key))
             view.setProgressMs(0)
             render(view, 608, 100).recycle()
+            if (key in listOf("ring", "ring_dual")) {
+                render(view, 400, 400).recycle()
+                val center = android.view.MotionEvent.obtain(0L, 10L, android.view.MotionEvent.ACTION_DOWN, 200f, 200f, 0)
+                assertFalse(view.onTouchEvent(center))
+                center.recycle()
+                event(android.view.MotionEvent.ACTION_DOWN, 374f, 200f)
+                assertEquals(2500, view.progress())
+                event(android.view.MotionEvent.ACTION_MOVE, 200f, 374f)
+                assertEquals(5000, view.progress())
+                event(android.view.MotionEvent.ACTION_MOVE, 26f, 200f)
+                event(android.view.MotionEvent.ACTION_MOVE, 182f, 26f)
+                event(android.view.MotionEvent.ACTION_UP, 220f, 26f)
+                assertEquals(10000, view.progress())
+                event(android.view.MotionEvent.ACTION_DOWN, 214f, 26f)
+                event(android.view.MotionEvent.ACTION_MOVE, 180f, 26f)
+                assertEquals(0, view.progress())
+                event(android.view.MotionEvent.ACTION_CANCEL, 180f, 26f)
+                assertEquals(10000, view.progress())
+                continue
+            }
             event(android.view.MotionEvent.ACTION_DOWN, 168f, 50f)
             event(android.view.MotionEvent.ACTION_MOVE, 390f, 50f)
             assertTrue(key, view.isDragging && view.progress() in 5000..7000)
             event(android.view.MotionEvent.ACTION_UP, 588f, 50f)
             assertTrue(key, !view.isDragging && view.progress() == 10000)
-            if (key in listOf("ring", "ring_dual")) {
-                event(android.view.MotionEvent.ACTION_DOWN, 95f, 50f)
-                event(android.view.MotionEvent.ACTION_UP, 95f, 50f)
-                assertEquals(2500, view.progress())
-            }
         }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-port-xhdpi")
+    fun mixedDialsShareTheCoverStageAndNeverDuplicateTheTimeline() {
+        val a = Robolectric.buildActivity(MainActivity::class.java)
+        val activity = a.get()
+        AppearanceSettings.setReduceMotion(activity, true)
+        ThemeManager.setActive(activity, "p17")
+        shadowOf(activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val layouts = ThemeChoices.playerLayouts
+        for ((i, entry) in layouts.withIndex()) {
+            val name = entry.first
+            ThemeManager.setOverride(activity, "playerLayout", name)
+            ThemeManager.setOverride(activity, "progressStyle", if (i % 2 == 0) "ring_dual" else "ring")
+            ThemeManager.setOverride(activity, "coverSize", "large")
+            ThemeManager.setOverride(activity, "coverStyle", if (i % 2 == 0) "plain" else "circle")
+            ThemeManager.setOverride(activity, "density", "spacious")
+            ThemeManager.setOverride(activity, "controlsPosition", if (i % 2 == 0) "top" else "bottom")
+            if (i == 0) a.setup() else a.pause().resume()
+            val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+            render(root, 640, 1160).recycle()
+            val dial = activity.findViewById<WaveSeekBar>(R.id.seekBar)
+            val art = activity.findViewById<ArtworkView>(R.id.coverImage)
+            assertSame(name, art.parent, dial.parent)
+            assertEquals(name, dial.width, dial.height)
+            assertTrue(name, dial.width > art.width && art.width > 0)
+            val rect = android.graphics.Rect(0, 0, dial.width, dial.height)
+            root.offsetDescendantRectToMyCoords(dial, rect)
+            assertTrue("$name $rect", rect.left >= 0 && rect.right <= root.width)
+            assertTrue(name, kotlin.math.abs(art.left + art.right - dial.left - dial.right) <= 1)
+            assertTrue(name, kotlin.math.abs(art.top + art.bottom - dial.top - dial.bottom) <= 1)
+        }
+        ThemeManager.setOverride(activity, "progressStyle", "thin")
+        a.pause().resume()
+        render(activity.findViewById(android.R.id.content), 640, 1160).recycle()
+        assertNotSame(activity.findViewById<View>(R.id.coverImage).parent, activity.findViewById<View>(R.id.seekBar).parent)
+        ThemeManager.clearOverrides(activity)
+        a.pause().stop().destroy()
     }
 
     @Test fun shadeNotificationControlsDriveTheQueue() {

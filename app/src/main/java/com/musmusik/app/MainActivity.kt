@@ -81,7 +81,6 @@ class MainActivity : AppCompatActivity() {
     }
     private var builtSignature = ""
     private val styledCards = ArrayList<Pair<View, String>>()
-    private var coverSizePx = 0
     private var jacket: ArtworkView? = null
     private var lastPresentedUri: String? = null
     private var displayDuration = 0
@@ -142,7 +141,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-    private fun screenWidthDp(): Float = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+    private fun screenWidthDp(): Float = resources.configuration.screenWidthDp.toFloat()
     private fun isNarrow(): Boolean = screenWidthDp() < 360f
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -592,11 +591,11 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0)
-            minHeight = dp(38)
+            minHeight = dp(46)
             setOnClickListener { showTimerDialog() }
         }
-        secondaryRow.addView(btnStop, LinearLayout.LayoutParams(dp(40), dp(40)))
-        secondaryRow.addView(timerButton, LinearLayout.LayoutParams(WRAP, dp(38)).apply { marginStart = dp(8) })
+        secondaryRow.addView(btnStop, LinearLayout.LayoutParams(dp(48), dp(48)))
+        secondaryRow.addView(timerButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
 
         lastTrackBar = LinearLayout(this).apply {
             id = R.id.lastTrackBar
@@ -670,24 +669,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun seekHeightDp(style: String): Int = when (style) {
         AppTheme.PROGRESS_WAVE, AppTheme.PROGRESS_SPECTRUM -> 46
-        AppTheme.PROGRESS_RING, AppTheme.PROGRESS_RING_DUAL -> 52
         AppTheme.PROGRESS_THICK -> 36
         else -> 40
     }
 
     private fun computeCoverSize(t: AppTheme): Int {
         val dm = resources.displayMetrics
-        val screenW = dm.widthPixels.toFloat()
-        val screenH = dm.heightPixels.toFloat()
+        val screenW = screenWidthDp() * dm.density
+        val screenH = resources.configuration.screenHeightDp * dm.density
         val layoutFactor = when (t.playerLayout) {
             StudioCollection.SCENE -> .205f
             StudioCollection.STATION -> .26f
             StudioCollection.REACTOR -> .22f
-            StudioCollection.IMMERSIVE -> .16f
-            StudioCollection.GALLERY -> .32f
-            StudioCollection.DECK -> .32f
-            StudioCollection.ORBIT -> .51f
-            StudioCollection.SLEEVE -> .57f
+            StudioCollection.IMMERSIVE -> .19f
+            StudioCollection.GALLERY -> .39f
+            StudioCollection.DECK -> .29f
+            StudioCollection.ORBIT -> if (t.hasDial) .60f else .53f
+            StudioCollection.SLEEVE -> .56f
             StudioCollection.TYPE -> .53f
             AppTheme.LAYOUT_MINIMAL -> 0.42f
             AppTheme.LAYOUT_COMPACT -> 0.30f
@@ -739,7 +737,7 @@ class MainActivity : AppCompatActivity() {
         detachView(controlsRow)
         controlsRow.removeAllViews()
         val narrow = isNarrow()
-        val playMargin = if (narrow) 4 else 9
+        val playMargin = if (narrow) 2 else 7
         controlsRow.addView(btnShuffle, LinearLayout.LayoutParams(dp(40), dp(40)))
         controlsRow.addView(btnPrev, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(4) })
         controlsRow.addView(btnPlay, LinearLayout.LayoutParams(dp(72), dp(72)).apply {
@@ -770,14 +768,33 @@ class MainActivity : AppCompatActivity() {
         }
         content.setPadding(dp(hPad), dp(topPad), dp(hPad), dp(24))
         content.gravity = Gravity.CENTER_HORIZONTAL
-        coverSizePx = computeCoverSize(t)
+        val coverSizePx = computeCoverSize(t)
         artwork.setForcedStyle(null)
         prepareTopBar(t)
 
         val radial = circularVis(t.visualizer) && visualizerAllowed()
-        val stageSize = if (radial) (coverSizePx * .87f).toInt() else coverSizePx
-        val stagePad = if (radial) (stageSize * .45f).toInt() else dp(6)
-        val stageW = stageSize + stagePad
+        val dial = t.hasDial
+        val available = dp(screenWidthDp().toInt() - 2 * hPad)
+        val maxStage = when (t.playerLayout) {
+            StudioCollection.SLEEVE -> (available * .66f).toInt()
+            StudioCollection.DECK, StudioCollection.SCENE, StudioCollection.STATION,
+            StudioCollection.IMMERSIVE, AppTheme.LAYOUT_COMPACT -> (available * .31f).toInt()
+            AppTheme.LAYOUT_SPLIT -> (available * .37f).toInt()
+            AppTheme.LAYOUT_VINYL, AppTheme.LAYOUT_GLASS, AppTheme.LAYOUT_CASSETTE -> available - dp(28)
+            AppTheme.LAYOUT_MAGAZINE, AppTheme.LAYOUT_POSTER -> available - dp(18)
+            else -> available
+        }.coerceAtLeast(dp(42))
+        val stageW = minOf(maxStage, when {
+            dial -> (coverSizePx * (if (radial) 1.52f else 1.23f)).toInt()
+            radial -> (coverSizePx * 1.32f).toInt()
+            else -> coverSizePx + dp(6)
+        })
+        val dialSize = (stageW * if (radial) .78f else 1f).toInt()
+        val stageSize = when {
+            dial -> (dialSize * t.dialCoverFraction()).toInt()
+            radial -> (stageW * .66f).toInt()
+            else -> minOf(coverSizePx, stageW)
+        }
         val barH = dp(barHeightDp(t))
         val linear = linearVis(t.visualizer) && visualizerAllowed()
 
@@ -792,25 +809,26 @@ class MainActivity : AppCompatActivity() {
             val stage = FrameLayout(this)
             stage.addView(stageVis, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             stage.addView(artwork, FrameLayout.LayoutParams(stageSize, stageSize, Gravity.CENTER))
-            stageVis.post {
-                if (stageVis.width > 0 && stageVis.height > 0) {
-                    stageVis.setStage(
-                        stageVis.width / 2f, stageVis.height / 2f,
-                        minOf(stageSize * .485f, minOf(stageVis.width, stageVis.height) * .344f)
-                    )
+            if (dial) {
+                stage.addView(seekBar, FrameLayout.LayoutParams(dialSize, dialSize, Gravity.CENTER))
+            }
+            stage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                if (radial && stageVis.width > 0) {
+                    val radius = if (dial) dialSize * .455f else stageSize * .477f
+                    stageVis.setStage(stageVis.width / 2f, stageVis.height / 2f, radius)
                 }
             }
             return stage
         }
 
         fun progressBlock(): LinearLayout {
-            detachView(seekBar)
+            if (!dial) detachView(seekBar)
             detachView(timesRow)
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(1), 0, dp(1), dp(3))
             }
-            col.addView(seekBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(seekHeightDp(t.progressStyle))))
+            if (!dial) col.addView(seekBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(seekHeightDp(t.progressStyle))))
             col.addView(timesRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP))
             return col
         }
@@ -848,7 +866,7 @@ class MainActivity : AppCompatActivity() {
         fun titleWithCover(right: Boolean = false, parent: LinearLayout = content) {
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             val art = stageFrame()
-            val artWidth = stageW.coerceAtMost((resources.displayMetrics.widthPixels * .30f).toInt())
+            val artWidth = stageW
             val labelParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply {
                 if (right) marginEnd = dp(8) else marginStart = dp(8)
             }
@@ -933,7 +951,7 @@ class MainActivity : AppCompatActivity() {
                 space(.65f, 6)
                 val orbit = stageFrame()
                 add(orbit, LinearLayout.LayoutParams(stageW, stageW).apply {
-                    gravity = if (t.backgroundStyle == "scene_b0") Gravity.END else Gravity.CENTER_HORIZONTAL
+                    gravity = Gravity.CENTER_HORIZONTAL
                 })
                 space(.6f, 4)
                 addTitle(content, 6)
@@ -983,6 +1001,7 @@ class MainActivity : AppCompatActivity() {
                     val side = (stageSize * .93f).toInt()
                     record.addView(it, FrameLayout.LayoutParams(side, side, Gravity.START or Gravity.CENTER_VERTICAL))
                 }
+                if (dial) record.getChildAt(0).bringToFront()
                 add(record, LinearLayout.LayoutParams(MATCH_PARENT, stageW + dp(8)))
                 space(.6f, 8)
                 addTitle(content)
@@ -1072,7 +1091,7 @@ class MainActivity : AppCompatActivity() {
                 val heroWrap = FrameLayout(this)
                 val stage = stageFrame()
                 heroWrap.addView(stage, FrameLayout.LayoutParams(MATCH_PARENT, stageW, Gravity.CENTER))
-                heroWrap.addView(topBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP, Gravity.TOP))
+                add(topBar, matchWrap())
                 add(heroWrap, matchWrap(0))
                 val info = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1382,8 +1401,9 @@ class MainActivity : AppCompatActivity() {
             AppTheme.FONT_MONO -> 0.03f
             else -> 0.005f
         }
+        artistText.maxLines = 2
         artistText.textSize = when (t.playerLayout) {
-            AppTheme.LAYOUT_COMPACT -> 11f
+            AppTheme.LAYOUT_COMPACT -> 13f
             AppTheme.LAYOUT_POSTER, AppTheme.LAYOUT_MAGAZINE -> 12f
             else -> 13.5f
         }
@@ -1409,7 +1429,14 @@ class MainActivity : AppCompatActivity() {
         timeText.typeface = ThemeUi.typeface(t, false)
         counterText.typeface = ThemeUi.typeface(t, false)
         durationText.typeface = ThemeUi.typeface(t, false)
-        val timeSize = if (narrow) 11f else 12f
+        for (clock in listOf(timeText, durationText, counterText)) {
+            clock.setSingleLine()
+            clock.fontFeatureSettings = "tnum"
+            clock.includeFontPadding = true
+            clock.setPadding(0, dp(2), 0, dp(3))
+        }
+        counterText.ellipsize = android.text.TextUtils.TruncateAt.END
+        val timeSize = if (narrow) 12f else 13f
         timeText.textSize = timeSize
         counterText.textSize = timeSize
         durationText.textSize = timeSize
@@ -1489,10 +1516,10 @@ class MainActivity : AppCompatActivity() {
             AppTheme.DENSITY_SPACIOUS -> 1.06f
             else -> 1f
         }
-        val room = (screenWidthDp().toInt() - 96).coerceAtLeast(140)
+        val room = (screenWidthDp().toInt() - if (narrow) 64 else 86).coerceAtLeast(140)
         val play = dp(((if (narrow) 60f else 72f) * dScale).toInt().coerceIn(52, 82).coerceAtMost(room / 3))
         val side = minOf(dp(52), (dp(room) - play) / 4)
-        val small = minOf(dp(46), side)
+        val small = minOf(dp(48), side)
         setViewSize(btnPlay, play)
         setViewSize(btnPrev, side)
         setViewSize(btnNext, side)
