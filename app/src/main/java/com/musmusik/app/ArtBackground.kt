@@ -1938,16 +1938,9 @@ class BackgroundView @JvmOverloads constructor(
         val h = height
         if (w <= 0 || h <= 0) return
         val t = effectiveTheme()
-        val album = backdrop
         val identity = albumKey
-        val photo = album?.takeUnless { it.isRecycled }
-        val field = t.backgroundStyle == AppTheme.BG_MESH && t.dynamicCover
-        when {
-            identity == null || t.imageUri.isNotEmpty() -> sceneFrame.draw(canvas, t, w, h, resolution)
-            photo != null && !field && min(photo.width, photo.height) >= min(w, h) / 4 ->
-                SceneArt.drawPhoto(canvas, photo, w.toFloat(), h.toFloat(), t)
-            else -> generated.draw(canvas, t, identity, w, h)
-        }
+        if (identity == null || t.imageUri.isNotEmpty()) sceneFrame.draw(canvas, t, w, h, resolution)
+        else generated.draw(canvas, t, backdrop, identity, w, h)
         if (!animateAllowed || !playing) return
         // Decorative ambient motion (not audio-driven).
         val time = (timeMs % 3600000L) / 1000f

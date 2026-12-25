@@ -30,8 +30,15 @@ internal class AlbumBackdrop {
 
     fun clear() { raster = null; palette = null }
 
-    fun draw(c: Canvas, t: AppTheme, key: Int, w: Int, h: Int) {
-        val scale = min(1f, 960f / max(w, h))
+    fun draw(c: Canvas, t: AppTheme, album: Bitmap?, key: Int, w: Int, h: Int, limit: Int = 960) {
+        val photo = album?.takeUnless { it.isRecycled }
+        val field = t.backgroundStyle == AppTheme.BG_MESH && t.dynamicCover
+        if (photo != null && !field && min(photo.width, photo.height) >= min(w, h) / 4) {
+            clear()
+            SceneArt.drawPhoto(c, photo, w.toFloat(), h.toFloat(), t)
+            return
+        }
+        val scale = min(1f, limit.toFloat() / max(w, h))
         val rw = max(1, (w * scale).toInt())
         val rh = max(1, (h * scale).toInt())
         val last = raster

@@ -2,7 +2,6 @@ package com.musmusik.app
 
 import android.Manifest
 import android.animation.ValueAnimator
-import android.content.ContentUris
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -37,7 +36,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import java.net.URLEncoder
 
 class LibraryActivity : AppCompatActivity() {
@@ -137,17 +135,7 @@ class LibraryActivity : AppCompatActivity() {
     private val languages = mutableListOf<LanguageCard>()
     private val folders = mutableListOf<FolderCard>()
     private val shown = mutableListOf<Row>()
-    private val coverCache = java.util.Collections.synchronizedMap(
-        object : LinkedHashMap<Long, Bitmap?>(96, .75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Bitmap?>?) = size > 96
-        }
-    )
-    private val thumbnails = java.util.concurrent.Executors.newFixedThreadPool(2)
-    private val coverRequests = java.util.WeakHashMap<ImageView, java.util.concurrent.Future<*>>()
-    private val thumbnailCache = object : android.util.LruCache<String, Bitmap>(6144) {
-        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
-    }
-    private val playlistCoverCache = HashMap<String, Bitmap?>()
+    private val covers = AlbumThumbnails()
     private var pendingPlaylistCoverName: String? = null
     private var query = ""
     private var sortMode = 0
@@ -1089,14 +1077,7 @@ class LibraryActivity : AppCompatActivity() {
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
             ThemeUi.applyCoverShape(art, theme, 16f)
-            val cover = loadCover(a.coverAlbumId, a.uris.firstOrNull())
-            if (cover != null) {
-                art.setImageBitmap(cover)
-                art.imageTintList = null
-            } else {
-                art.setImageDrawable(PlaceholderArtDrawable(theme, a.name))
-                art.imageTintList = null
-            }
+            covers.bind(art, theme, a.name, a.coverAlbumId, a.uris.firstOrNull())
             v.findViewById<TextView>(R.id.albumName).apply {
                 text = a.name
                 setTextColor(theme.textPrimary)
@@ -1135,14 +1116,7 @@ class LibraryActivity : AppCompatActivity() {
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
             ThemeUi.applyCoverShape(art, theme, 16f)
-            val cover = loadCover(g.coverAlbumId, g.uris.firstOrNull())
-            if (cover != null) {
-                art.setImageBitmap(cover)
-                art.imageTintList = null
-            } else {
-                art.setImageDrawable(PlaceholderArtDrawable(theme, g.name))
-                art.imageTintList = null
-            }
+            covers.bind(art, theme, g.name, g.coverAlbumId, g.uris.firstOrNull())
             v.findViewById<TextView>(R.id.albumName).apply {
                 text = g.name
                 setTextColor(theme.textPrimary)
@@ -1221,14 +1195,7 @@ class LibraryActivity : AppCompatActivity() {
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
             ThemeUi.applyCoverShape(art, theme, 16f)
-            val cover = loadCover(l.coverAlbumId, l.uris.firstOrNull())
-            if (cover != null) {
-                art.setImageBitmap(cover)
-                art.imageTintList = null
-            } else {
-                art.setImageDrawable(PlaceholderArtDrawable(theme, l.name))
-                art.imageTintList = null
-            }
+            covers.bind(art, theme, l.name, l.coverAlbumId, l.uris.firstOrNull())
             v.findViewById<TextView>(R.id.albumName).apply {
                 text = l.name
                 setTextColor(theme.textPrimary)
@@ -1270,17 +1237,8 @@ class LibraryActivity : AppCompatActivity() {
                 ThemeUi.withAlpha(theme.accent, 130),
                 1.5f
             )
-            val cover = loadCover(coverIdOf(c), c.uris.firstOrNull())
-            if (cover != null) {
-                art.imageTintList = null
-                val rd = RoundedBitmapDrawableFactory.create(resources, cover)
-                rd.isCircular = true
-                art.setImageDrawable(rd)
-            } else {
-                art.setImageDrawable(PlaceholderArtDrawable(theme, c.name))
-                art.imageTintList = null
-                art.clipToOutline = true
-            }
+            art.clipToOutline = true
+            covers.bind(art, theme, c.name, coverIdOf(c), c.uris.firstOrNull())
             v.findViewById<TextView>(R.id.artistName).apply {
                 text = c.name
                 setTextColor(theme.textPrimary)
@@ -1342,30 +1300,26 @@ class LibraryActivity : AppCompatActivity() {
                 val art = v.findViewById<ImageView>(R.id.playlistCover)
                 val moodOverlay = v.findViewById<TextView>(R.id.playlistMood)
                 val customPath = PlaylistStore.coverPath(this@LibraryActivity, name)
-                val customCover = if (customPath.isNotBlank()) loadPlaylistCover(customPath) else null
-                if (customCover != null) {
-                    art.setImageBitmap(customCover)
+                fun bindDefault() {
+                    if (mood != null) {
+                        covers.cancel(art)
+                        art.setImageDrawable(null)
+                        moodOverlay.visibility = View.VISIBLE
+                        moodOverlay.text = mood.emoji
+                        moodOverlay.setTextColor(0xFFFFFFFF.toInt())
+                        box.background = ThemeUi.playlistMoodBackground(mood.color, theme, this@LibraryActivity)
+                    } else {
+                        moodOverlay.visibility = View.GONE
+                        box.background = ThemeUi.rounded(theme.surface, 14f)
+                        val firstUri = PlaylistStore.tracks(this@LibraryActivity, name).firstOrNull()
+                        val id = firstUri?.let { u -> tracks.firstOrNull { it.uri == u }?.albumId }
+                        covers.bind(art, theme, name, id, firstUri)
+                    }
+                }
+                if (customPath.isBlank()) bindDefault() else {
                     moodOverlay.visibility = View.GONE
                     box.background = ThemeUi.rounded(theme.surface, 14f, theme.accent, 1f)
-                } else if (mood != null) {
-                    art.setImageDrawable(null)
-                    moodOverlay.visibility = View.VISIBLE
-                    moodOverlay.text = mood.emoji
-                    moodOverlay.setTextColor(0xFFFFFFFF.toInt())
-                    box.background = ThemeUi.playlistMoodBackground(mood.color, theme, this@LibraryActivity)
-                } else {
-                    moodOverlay.visibility = View.GONE
-                    box.background = ThemeUi.rounded(theme.surface, 14f)
-                    val firstUri = PlaylistStore.tracks(this@LibraryActivity, name).firstOrNull()
-                    val cover = firstUri?.let { u -> tracks.firstOrNull { it.uri == u }?.albumId }
-                        ?.let { loadCover(it, firstUri) }
-                    if (cover != null) {
-                        art.setImageBitmap(cover)
-                        art.imageTintList = null
-                    } else {
-                        art.setImageDrawable(PlaceholderArtDrawable(theme, name))
-                        art.imageTintList = null
-                    }
+                    covers.bind(art, theme, name, custom = customPath, missing = ::bindDefault)
                 }
                 ThemeUi.applyCoverShape(art, theme, 12f)
                 val moreView = v.findViewById<TextView>(R.id.playlistMore)
@@ -1410,11 +1364,9 @@ class LibraryActivity : AppCompatActivity() {
             val root = playlistList.findViewById<View>(cardIds[i]) ?: continue
             val (title, list, idx) = smart[i]
             ThemeUi.styleCard(root, theme, 20f, strong = true, elevated = true)
-            val cover = list.firstOrNull()?.let { loadCover(it.albumId, it.uri) }
+            val first = list.firstOrNull()
             val img = root.findViewById<ImageView>(coverIds[i])
-            if (cover != null) img.setImageBitmap(cover)
-            else img.setImageDrawable(PlaceholderArtDrawable(theme, title))
-            img.imageTintList = null
+            covers.bind(img, theme, title, first?.albumId, first?.uri)
             val titleView = root.findViewById<TextView>(titleIds[idx])
             titleView.text = title
             ThemeUi.liftText(titleView, 8f)
@@ -1752,8 +1704,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun loadTracks(preservePosition: Boolean = false) {
         tracks.clear()
-        coverCache.clear()
-        thumbnailCache.evictAll()
+        covers.clear()
         val useGenreColumn = Build.VERSION.SDK_INT >= 30
         var loaded = queryTracks(includeGenreColumn = useGenreColumn)
         if (loaded.isEmpty() && useGenreColumn) {
@@ -2366,10 +2317,10 @@ class LibraryActivity : AppCompatActivity() {
                 val art = artView
                 art.background = ThemeUi.rounded(theme.surface, 12f)
                 if (art.visibility == View.VISIBLE) {
-                    bindCover(art, t, theme)
+                    covers.bind(art, theme, t.album.ifBlank { t.title }, t.albumId, t.uri)
                     ThemeUi.applyCoverShape(art, theme, 12f)
                 } else {
-                    art.tag = null
+                    covers.cancel(art)
                     art.setImageDrawable(null)
                 }
                 val check = v.findViewById<ImageView>(R.id.selCheck)
@@ -2408,27 +2359,6 @@ class LibraryActivity : AppCompatActivity() {
             lp.height = dp(sizeDp)
             view.layoutParams = lp
         }
-    }
-
-    private fun loadPlaylistCover(path: String): Bitmap? {
-        if (path.isBlank()) return null
-        if (playlistCoverCache.containsKey(path)) return playlistCoverCache[path]
-        val bmp = try {
-            val file = java.io.File(path)
-            if (!file.isFile) null else BitmapFactory.decodeFile(path)?.let {
-                if (maxOf(it.width, it.height) > 160) {
-                    val ratio = 160f / maxOf(it.width, it.height)
-                    Bitmap.createScaledBitmap(
-                        it,
-                        (it.width * ratio).toInt().coerceAtLeast(1),
-                        (it.height * ratio).toInt().coerceAtLeast(1),
-                        true
-                    )
-                } else it
-            }
-        } catch (_: Exception) { null }
-        playlistCoverCache[path] = bmp
-        return bmp
     }
 
     private fun showPlaylistVisualDialog(name: String) {
@@ -2556,58 +2486,8 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        thumbnails.shutdownNow()
-        coverRequests.clear()
+        covers.close()
         super.onDestroy()
-    }
-
-    private fun bindCover(image: ImageView, track: Track, theme: AppTheme) {
-        coverRequests.remove(image)?.cancel(false)
-        val key = track.uri
-        val ticket = Any()
-        image.tag = ticket
-        image.imageTintList = null
-        val cached = thumbnailCache.get(key)
-        if (cached != null && !cached.isRecycled) {
-            image.setImageBitmap(cached)
-            return
-        }
-        image.setImageDrawable(PlaceholderArtDrawable(theme, track.album.ifBlank { track.title }))
-        if (thumbnails.isShutdown) return
-        coverRequests[image] = thumbnails.submit {
-            val result = runCatching { loadCover(track.albumId, key) }.getOrNull() ?: return@submit
-            val side = maxOf(result.width, result.height)
-            val bitmap = if (side <= 320) result else Bitmap.createScaledBitmap(result,
-                (result.width * 320 / side).coerceAtLeast(1), (result.height * 320 / side).coerceAtLeast(1), true)
-            thumbnailCache.put(key, bitmap)
-            runOnUiThread {
-                if (!isDestroyed && image.tag === ticket && !bitmap.isRecycled) image.setImageBitmap(bitmap)
-            }
-        }
-    }
-
-    private fun loadCover(albumId: Long, uri: String? = null): Bitmap? {
-        if (uri != null) {
-            val metaCover = MetadataStore.cover(uri)
-            if (metaCover != null) return metaCover
-        }
-        if (coverCache.containsKey(albumId)) return coverCache[albumId]
-        val artUri = ContentUris.withAppendedId(
-            Uri.parse("content://media/external/audio/albumart"),
-            albumId
-        )
-        val bmp = try {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            contentResolver.openInputStream(artUri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            options.inJustDecodeBounds = false
-            options.inSampleSize = 1
-            while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 512) options.inSampleSize *= 2
-            contentResolver.openInputStream(artUri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        } catch (e: Exception) {
-            null
-        }
-        coverCache[albumId] = bmp
-        return bmp
     }
 
     private fun formatDuration(ms: Long): String {

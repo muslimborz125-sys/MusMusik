@@ -102,16 +102,26 @@ internal object StudioPicker {
             }
         }
         val screen = activity.resources.configuration
-        val height = dp((screen.screenHeightDp * .60f).toInt().coerceIn(108, 680))
+        // AppCompat stacks the actions when the font is enlarged. Allow the
+        // grid to shrink before a third button can end up below the window.
+        val compact = screen.screenHeightDp < 480
+        val largeText = screen.fontScale > 1.15f
+        val reserved = when {
+            compact -> if (largeText) 212 else 158
+            largeText -> (290 + (screen.fontScale - 1f) * 114).toInt()
+            else -> 228
+        }
+        val height = dp(minOf((screen.screenHeightDp * .6f).toInt(),
+            screen.screenHeightDp - reserved).coerceIn(74, 680))
         val wrapper = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            if (demo) addView(TextView(activity).apply {
+            if (demo && !compact) addView(TextView(activity).apply {
                 setTextColor(ThemeUi.readable(theme.textSecondary, theme.surface))
                 textSize = 12f
                 text = if (key == "animationStyle") "Коснись варианта для повтора" else "Демонстрация на тестовом сигнале"
                 setPadding(dp(18), dp(6), dp(12), dp(9))
             })
-            addView(grid, LinearLayout.LayoutParams(-1, height))
+            addView(grid, LinearLayout.LayoutParams(-1, height, 1f))
         }
         val builder = AlertDialog.Builder(activity)
             .setTitle(title)
@@ -122,6 +132,16 @@ internal object StudioPicker {
         if (player) builder.setNeutralButton("Примерить", null)
         val dialog = builder.showThemed(theme)
         dialog.window?.setLayout(dp((screen.screenWidthDp - 20).coerceIn(230, 680)), -2)
+        for (id in listOf(AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL)) {
+            dialog.getButton(id)?.apply {
+                isAllCaps = false
+                textSize = 14f
+                minWidth = 0
+                minimumWidth = 0
+                minimumHeight = dp(48)
+                setPadding(dp(6), 0, dp(6), 0)
+            }
+        }
         // A preview never writes the override or discards the selection underneath.
         if (player) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
             val draft = ThemeManager.exportTheme(sample(choice))

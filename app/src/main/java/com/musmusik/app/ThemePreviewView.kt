@@ -15,6 +15,7 @@ class ThemePreviewView @JvmOverloads constructor(
     private var spec = defaultTheme()
     private var seed = "After the Rain"
     private val scene = SceneFrame(this)
+    private val album = AlbumBackdrop()
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val cover by lazy { ArtworkView(context).also { it.setAnimateAllowed(false) } }
     private val slider by lazy { WaveSeekBar(context).also { it.setAnimateAllowed(false) } }
@@ -36,6 +37,7 @@ class ThemePreviewView @JvmOverloads constructor(
     fun setTheme(t: AppTheme) {
         if (spec == t) return
         spec = t
+        album.clear()
         reusableFace = null
         reusableSide = null
         invalidate()
@@ -45,6 +47,7 @@ class ThemePreviewView @JvmOverloads constructor(
         invalidate()
     }
     override fun onDetachedFromWindow() {
+        album.clear()
         scene.clear()
         super.onDetachedFromWindow()
     }
@@ -77,7 +80,10 @@ class ThemePreviewView @JvmOverloads constructor(
         val outer = min(width, height) * .067f
         c.save()
         c.clipPath(Path().apply { addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), outer, outer, Path.Direction.CW) })
-        if (component !in listOf("coverStyle", "visualizer", "progressStyle", "typography", "buttonShape", "controlFinish")) {
+        if (whole && layout == StudioCollection.IMMERSIVE && t.imageUri.isBlank()) {
+            val identity = PlayerEngine.currentUri() ?: t.id
+            album.draw(c, t, PlayerEngine.cover, identity.hashCode(), width, height, 430)
+        } else if (component !in listOf("coverStyle", "visualizer", "progressStyle", "typography", "buttonShape", "controlFinish")) {
             scene.draw(c, t, width, height, if (width > height) 640 else 430)
         } else c.drawColor(t.background)
         c.scale(width / w, width / w)
@@ -167,7 +173,10 @@ class ThemePreviewView @JvmOverloads constructor(
             } else seek(12f, h * .33f, 336f, h * .34f)
             component == "visualizer" -> if (t.visualizer == "off") {
                 text("Выкл.", 118f, h * .56f, 190f, 40f, true, t.textPrimary)
-            } else vis(12f, 10f, 336f, h - 20)
+            } else {
+                val vh = if (t.visualizer == "meter") min(h - 14f, 100f) else h - 20f
+                vis(12f, (h - vh) / 2f, 336f, vh)
+            }
             component == "buttonShape" || component == "controlsAlign" || component == "controlFinish" -> {
                 val cx = when (t.controlsAlign) { "start" -> 139f; "end" -> 221f; else -> 180f }
                 controls(cx, h * .5f, 1f)
@@ -233,6 +242,8 @@ class ThemePreviewView @JvmOverloads constructor(
                 val reactor = layout == StudioCollection.REACTOR
                 val print = layout in listOf(StudioCollection.TYPE, "poster", "magazine")
                 val sideText = layout in listOf(StudioCollection.SCENE, StudioCollection.IMMERSIVE, "compact", "split", StudioCollection.DECK) || station
+                val rightHandArt = !wide && (layout == StudioCollection.IMMERSIVE ||
+                    (layout == StudioCollection.SCENE && t.backgroundStyle in listOf("scene_d4", "scene_e7", "scene_g4")))
                 val baseSide = when {
                     wide -> min(h*.66f, 137f)
                     sideText -> if (deck || layout == "split") 99f else 77f
@@ -255,6 +266,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 }
                 val left = when {
                     wide -> 13f
+                    rightHandArt -> w - 20 - side
                     sideText || layout == StudioCollection.GALLERY || reactor -> 18f
                     layout == StudioCollection.TYPE || layout == StudioCollection.SLEEVE -> w - 24 - side
                     else -> (w-side)/2
@@ -281,8 +293,8 @@ class ThemePreviewView @JvmOverloads constructor(
                 if (!linear) vis(left-side*.26f, top-side*.26f, side*1.52f, side*1.52f)
                 art(left, top, side)
                 if (layout == StudioCollection.SLEEVE && !wide) art(16f, top + side*.05f, side*.89f, "plain")
-                val tx = if (wide) 153f else if (sideText) left+side+10 else 23f
-                val available = w - tx - 20f
+                val tx = if (wide) 153f else if (sideText && !rightHandArt) left+side+10 else 23f
+                val available = if (rightHandArt) left - tx - 8f else w - tx - 20f
                 val label = PlayerEngine.title.ifBlank { if (seed == t.name) "After the Rain" else seed }
                 text(label, tx, ty, available, if (wide) 19f else if (print) 32f else 23f, true, t.textPrimary)
                 text(PlayerEngine.artist ?: "MusMusik", tx, ty+23, available, if (wide) 13f else 16f, false, t.textSecondary)

@@ -205,6 +205,14 @@ class StudioRenderTest {
                 if (v is android.view.ViewGroup) for (i in 0 until v.childCount) grid(v.getChildAt(i))?.let { return it }
                 return null
             }
+            for (id in listOf(android.content.DialogInterface.BUTTON_NEUTRAL,
+                android.content.DialogInterface.BUTTON_NEGATIVE, android.content.DialogInterface.BUTTON_POSITIVE)) {
+                val button = dialog.getButton(id)
+                val rect = android.graphics.Rect(0, 0, button.width, button.height)
+                (root as android.view.ViewGroup).offsetDescendantRectToMyCoords(button, rect)
+                assertTrue("${button.text}: $rect", button.isShown && rect.width() > 0 && rect.height() > 0 &&
+                    rect.bottom <= root.height && rect.right <= root.width && rect.left >= 0)
+            }
             val list = requireNotNull(grid(root))
             assertTrue(list.childCount >= 2)
             list.performItemClick(list.getChildAt(1), 1, 1)
@@ -229,6 +237,46 @@ class StudioRenderTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, selected)
         a.pause().stop().destroy()
+    }
+
+    @Test fun thumbnailsDiscardOldRequestsAndPreserveAspectRatio() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as Application
+        val queue = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val loader = AlbumThumbnails(queue)
+        val view = android.widget.ImageView(app)
+        val theme = defaultTheme()
+        fun drain() {
+            queue.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        val picture = File(app.cacheDir, "local-test.png")
+        val sample = Bitmap.createBitmap(1280, 640, Bitmap.Config.ARGB_8888)
+        try {
+            sample.eraseColor(android.graphics.Color.BLUE)
+            picture.outputStream().use { sample.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            loader.bind(view, theme, "A", custom = picture.path)
+            // IO has finished, but its result is still waiting for the UI thread.
+            queue.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            loader.bind(view, theme, "B")
+            drain()
+            assertTrue(view.drawable is PlaceholderArtDrawable)
+            loader.bind(view, theme, "A", custom = picture.path)
+            val thumb = (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+            assertEquals(320, thumb.width)
+            assertEquals(160, thumb.height)
+            loader.clear()
+            picture.writeText("bad file")
+            var fallback = false
+            loader.bind(view, theme, "A", custom = picture.path) { fallback = true }
+            drain()
+            assertTrue(fallback)
+            assertTrue(view.drawable is PlaceholderArtDrawable)
+        } finally {
+            loader.close()
+            sample.recycle()
+            picture.delete()
+        }
+        assertTrue(queue.isShutdown)
     }
 
     @Test fun libraryStartsWithoutStorageAccess() {

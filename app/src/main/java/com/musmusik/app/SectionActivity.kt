@@ -1,13 +1,10 @@
 package com.musmusik.app
 
 import android.animation.ValueAnimator
-import android.content.ContentUris
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.content.SharedPreferences
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -50,7 +47,7 @@ class SectionActivity : AppCompatActivity() {
     )
 
     private val entries = mutableListOf<Entry>()
-    private val coverCache = HashMap<Long, Bitmap?>()
+    private val covers = AlbumThumbnails()
     private var type = ""
     private var playlistName = ""
     private lateinit var prefs: SharedPreferences
@@ -391,6 +388,11 @@ class SectionActivity : AppCompatActivity() {
                 bar?.alpha = 1f
             }
         }
+    }
+
+    override fun onDestroy() {
+        covers.close()
+        super.onDestroy()
     }
 
     private fun markPlayed(uri: String) {
@@ -845,52 +847,23 @@ class SectionActivity : AppCompatActivity() {
             findViewById<ImageView>(R.id.art3),
             findViewById<ImageView>(R.id.art4)
         )
-        if (type == "playlist") {
-            val customPath = PlaylistStore.coverPath(this, playlistName)
-            if (customPath.isNotBlank() && java.io.File(customPath).isFile) {
-                val bmp = try {
-                    BitmapFactory.decodeFile(customPath)?.let {
-                        if (maxOf(it.width, it.height) > 360) {
-                            val ratio = 360f / maxOf(it.width, it.height)
-                            Bitmap.createScaledBitmap(it, (it.width * ratio).toInt().coerceAtLeast(1),
-                                (it.height * ratio).toInt().coerceAtLeast(1), true)
-                        } else it
-                    }
-                } catch (_: Exception) { null }
-                if (bmp != null) {
-                    for (a in arts) a.setImageBitmap(bmp)
-                    return
+        val t = ThemeManager.current(this)
+        val label = findViewById<TextView>(R.id.sectionTitle)?.text?.toString() ?: "MusMusik"
+        val playlist = type == "playlist"
+        val custom = if (playlist) PlaylistStore.coverPath(this, playlistName) else ""
+        val mood = if (playlist) PlaylistMoods.byId(PlaylistStore.mood(this, playlistName)) else null
+        for ((i, art) in arts.withIndex()) {
+            fun bindDefault() {
+                if (mood != null) {
+                    covers.cancel(art)
+                    art.setImageDrawable(ThemeUi.rounded(mood.color, 4f))
+                } else {
+                    val id = if (list.isEmpty()) null else list[i % list.size]
+                    covers.bind(art, t, id?.toString() ?: label, id, ids[id])
                 }
             }
-            val mood = PlaylistMoods.byId(PlaylistStore.mood(this, playlistName))
-            if (mood != null) {
-                val empty = 0
-                // Show mood colour on header tiles when no custom photo exists.
-                for (a in arts) {
-                    a.setImageDrawable(ThemeUi.rounded(mood.color, 4f))
-                }
-                return
-            }
-        }
-        if (list.isEmpty()) {
-            val t = ThemeManager.current(this)
-            for (a in arts) {
-                a.setImageDrawable(PlaceholderArtDrawable(t, findViewById<TextView>(R.id.sectionTitle)?.text?.toString() ?: "MusMusik"))
-                a.imageTintList = null
-            }
-            return
-        }
-        for (i in arts.indices) {
-            val albumId = list[i % list.size]
-            val bmp = loadCover(albumId, ids[albumId])
-            if (bmp != null) {
-                arts[i].setImageBitmap(bmp)
-                arts[i].imageTintList = null
-            } else {
-                val t = ThemeManager.current(this)
-                arts[i].setImageDrawable(PlaceholderArtDrawable(t, albumId.toString()))
-                arts[i].imageTintList = null
-            }
+            if (custom.isBlank()) bindDefault()
+            else covers.bind(art, t, label, custom = custom, missing = ::bindDefault)
         }
     }
 
@@ -989,19 +962,8 @@ class SectionActivity : AppCompatActivity() {
                 }
                 val art = v.findViewById<ImageView>(R.id.albumArt)
                 art.background = ThemeUi.rounded(theme.surface, 12f)
-                if (e.available) {
-                    val cover = loadCover(e.albumId, e.uri)
-                    if (cover != null) {
-                        art.setImageBitmap(cover)
-                        art.imageTintList = null
-                    } else {
-                        art.setImageDrawable(PlaceholderArtDrawable(theme, e.album.ifBlank { e.title }))
-                        art.imageTintList = null
-                    }
-                } else {
-                    art.setImageDrawable(PlaceholderArtDrawable(theme, e.title))
-                    art.imageTintList = null
-                }
+                if (e.available) covers.bind(art, theme, e.album.ifBlank { e.title }, e.albumId, e.uri)
+                else covers.bind(art, theme, e.title)
                 ThemeUi.applyCoverShape(art, theme, 12f)
                 val check = v.findViewById<ImageView>(R.id.selCheck)
                 check.imageTintList = ColorStateList.valueOf(theme.accent)
@@ -1047,27 +1009,6 @@ class SectionActivity : AppCompatActivity() {
         } else {
             bar.setTag(R.id.playingBar, null)
         }
-    }
-
-    private fun loadCover(albumId: Long, uri: String? = null): Bitmap? {
-        if (uri != null) {
-            val metaCover = MetadataStore.cover(uri)
-            if (metaCover != null) return metaCover
-        }
-        if (coverCache.containsKey(albumId)) return coverCache[albumId]
-        val artUri = ContentUris.withAppendedId(
-            Uri.parse("content://media/external/audio/albumart"),
-            albumId
-        )
-        val bmp = try {
-            BitmapFactory.decodeStream(contentResolver.openInputStream(artUri))?.let {
-                Bitmap.createScaledBitmap(it, 128, 128, true)
-            }
-        } catch (e: Exception) {
-            null
-        }
-        coverCache[albumId] = bmp
-        return bmp
     }
 
     private fun formatDuration(ms: Long): String {
