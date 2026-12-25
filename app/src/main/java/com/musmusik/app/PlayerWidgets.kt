@@ -53,26 +53,41 @@ object Motion {
             view.scaleX = 1f
             view.scaleY = 1f
             view.alpha = 1f
+            view.translationX = 0f
             view.translationY = 0f
             return
         }
         val d = ctx.resources.displayMetrics.density
         view.animate().cancel()
         view.alpha = 0f
-        view.translationY = distanceDp * d * (theme.motionIntensity / 100f) * when (theme.animationStyle) {
-            AppTheme.ANIM_MINIMAL -> .1f
-            AppTheme.ANIM_CINEMATIC -> 1.8f
+        val distance = distanceDp * d * (theme.motionIntensity / 100f)
+        view.translationX = if (theme.animationStyle == AppTheme.ANIM_DYNAMIC) distance * 1.5f else 0f
+        view.translationY = distance * when (theme.animationStyle) {
+            AppTheme.ANIM_MINIMAL, AppTheme.ANIM_PULSE, AppTheme.ANIM_DYNAMIC -> 0f
+            AppTheme.ANIM_CINEMATIC -> .35f
+            AppTheme.ANIM_ENERGETIC -> 1.45f
             else -> 1f
         }
-        val scale = if (theme.animationStyle == AppTheme.ANIM_PULSE) 1f - .001f * theme.motionIntensity else 1f
+        val scale = 1f + theme.motionIntensity * when (theme.animationStyle) {
+            AppTheme.ANIM_CINEMATIC -> .00055f
+            AppTheme.ANIM_ENERGETIC -> -.0014f
+            AppTheme.ANIM_PULSE -> -.001f
+            AppTheme.ANIM_SPRING -> -.0006f
+            else -> 0f
+        }
         view.scaleX = scale
         view.scaleY = scale
         view.animate()
             .alpha(1f)
-            .translationY(0f).scaleX(1f).scaleY(1f)
+            .translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
             .setStartDelay(delay)
             .setDuration(duration(ctx, theme, 420L))
-            .setInterpolator(if (theme.animationStyle == AppTheme.ANIM_SPRING) android.view.animation.OvershootInterpolator(1.3f) else DecelerateInterpolator())
+            .setInterpolator(when (theme.animationStyle) {
+                AppTheme.ANIM_SPRING -> android.view.animation.OvershootInterpolator(1.3f)
+                AppTheme.ANIM_ENERGETIC -> android.view.animation.OvershootInterpolator(.6f)
+                AppTheme.ANIM_CINEMATIC -> android.view.animation.AccelerateDecelerateInterpolator()
+                else -> DecelerateInterpolator()
+            })
             .start()
     }
 
@@ -791,6 +806,7 @@ class ArtworkView @JvmOverloads constructor(
     }
 
     fun setTheme(t: AppTheme) {
+        if (theme == t) return
         theme = t
         placeholder = null
         updateTicker()
@@ -798,6 +814,7 @@ class ArtworkView @JvmOverloads constructor(
     }
 
     fun setForcedStyle(style: String?) {
+        if (forcedStyle == style) return
         forcedStyle = style
         updateTicker()
         invalidate()
@@ -960,7 +977,7 @@ class ArtworkView @JvmOverloads constructor(
             AppTheme.COVER_STYLE_ART_WATERCOLOR -> Path().apply {
                 for (i in 0..127) {
                     val a = i * .049087385f
-                    val radius = half * (.94f + .022f * sin(a * 31) + .032f * sin(a * 9))
+                    val radius = half * (.92f + .045f * sin(a * 3 + .3f) + .022f * sin(a * 5) + .009f * sin(a * 11))
                     val u = cx + radius * cos(a)
                     val v = cy + radius * sin(a)
                     if (i == 0) moveTo(u, v) else lineTo(u, v)
@@ -1170,12 +1187,42 @@ class ArtworkView @JvmOverloads constructor(
                     canvas.restore()
                 }
             }
-            AppTheme.COVER_STYLE_ART_GLASS_BLOCK, AppTheme.COVER_STYLE_ART_MOSAIC,
             AppTheme.COVER_STYLE_ART_STAINED -> {
+                // Bevelled panes keep the central illustration untouched.
+                for (edge in 0..3) {
+                    canvas.save()
+                    canvas.rotate(edge * 90f, rect.centerX(), rect.centerY())
+                    for (i in 0 until 8) {
+                        val x = l + i * u / 8
+                        val step = u / 8
+                        val facet = Path().apply {
+                            moveTo(x, top)
+                            lineTo(x + step, top)
+                            lineTo(x + step * .84f, top + .072f * u)
+                            lineTo(x + step * .16f, top + .072f * u)
+                            close()
+                        }
+                        p.style = Paint.Style.FILL
+                        p.color = alpha(when ((i + edge) % 3) {
+                            0 -> theme.accent
+                            1 -> theme.accentSecondary
+                            else -> theme.playing
+                        }, 186)
+                        canvas.drawPath(facet, p)
+                        p.style = Paint.Style.STROKE
+                        p.strokeWidth = u * .009f
+                        p.color = alpha(theme.background, 203)
+                        canvas.drawPath(facet, p)
+                    }
+                    canvas.restore()
+                }
+            }
+            AppTheme.COVER_STYLE_ART_GLASS_BLOCK, AppTheme.COVER_STYLE_ART_MOSAIC -> {
                 val glass = style == AppTheme.COVER_STYLE_ART_GLASS_BLOCK
                 val count = if (glass) 5 else 9
                 val d = u / count
                 for (i in 0 until count) for (j in 0 until count) {
+                    if (i in 1 until count - 1 && j in 1 until count - 1) continue
                     val x = l + i * d
                     val y = top + j * d
                     p.style = Paint.Style.FILL
@@ -1186,11 +1233,6 @@ class ArtworkView @JvmOverloads constructor(
                     p.strokeWidth = u * if (glass) .008f else .003f
                     p.color = if (glass) 0x70ffffff else 0x76000000
                     canvas.drawRect(x, y, x + d, y + d, p)
-                    if (style == AppTheme.COVER_STYLE_ART_STAINED) {
-                        p.color = alpha(theme.playing, 168)
-                        if ((i + j) % 2 == 0) canvas.drawLine(x, y, x + d, y + d, p)
-                        else canvas.drawLine(x + d, y, x, y + d, p)
-                    }
                 }
             }
             AppTheme.COVER_STYLE_ART_GRAD_OVERLAY, AppTheme.COVER_STYLE_ART_WATERCOLOR -> {
@@ -1226,7 +1268,9 @@ class ArtworkView @JvmOverloads constructor(
                 filterMode = mode
                 filteredSource = srcImage
                 val side = if (mode == AppTheme.COVER_STYLE_ART_PIXEL) 24 else 13
-                filtered = Bitmap.createScaledBitmap(srcImage, side, side, true)
+                val longest = max(srcImage.width, srcImage.height)
+                filtered = Bitmap.createScaledBitmap(srcImage, max(1, side * srcImage.width / longest),
+                    max(1, side * srcImage.height / longest), true)
             }
             filtered
         } else srcImage

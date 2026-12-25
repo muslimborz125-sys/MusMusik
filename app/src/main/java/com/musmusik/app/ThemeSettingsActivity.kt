@@ -607,7 +607,6 @@ class ThemeSettingsActivity : AppCompatActivity() {
             .setMessage("Это действие нельзя отменить.")
             .setPositiveButton("Удалить") { _, _ ->
                 ThemeManager.deleteCustom(this, theme.id)
-                if (ThemeManager.overrides(this).isNotEmpty()) ThemeManager.clearOverrides(this)
                 Toast.makeText(this, "Тема удалена", Toast.LENGTH_SHORT).show()
                 renderAll()
             }

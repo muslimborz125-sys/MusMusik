@@ -1822,9 +1822,14 @@ class BackgroundView @JvmOverloads constructor(
     private var resolution = 1440
     private var backdrop: Bitmap? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    fun setAlbumBackground(bitmap: Bitmap?) {
-        if (backdrop === bitmap) return
+    private val generated = AlbumBackdrop()
+    private var albumKey: Int? = null
+    fun setAlbumBackground(bitmap: Bitmap?, identity: String? = null) {
+        val key = identity?.hashCode()
+        if (backdrop === bitmap && albumKey == key) return
         backdrop = bitmap
+        albumKey = key
+        generated.clear()
         invalidate()
     }
     private var dynamicAccent: Int? = null
@@ -1923,6 +1928,7 @@ class BackgroundView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         attached = false
         sceneFrame.clear()
+        generated.clear()
         handler.removeCallbacks(ticker)
         super.onDetachedFromWindow()
     }
@@ -1933,8 +1939,15 @@ class BackgroundView @JvmOverloads constructor(
         if (w <= 0 || h <= 0) return
         val t = effectiveTheme()
         val album = backdrop
-        if (album != null && !album.isRecycled) SceneArt.drawPhoto(canvas, album, w.toFloat(), h.toFloat(), t)
-        else sceneFrame.draw(canvas, t, w, h, resolution)
+        val identity = albumKey
+        val photo = album?.takeUnless { it.isRecycled }
+        val field = t.backgroundStyle == AppTheme.BG_MESH && t.dynamicCover
+        when {
+            identity == null || t.imageUri.isNotEmpty() -> sceneFrame.draw(canvas, t, w, h, resolution)
+            photo != null && !field && min(photo.width, photo.height) >= min(w, h) / 4 ->
+                SceneArt.drawPhoto(canvas, photo, w.toFloat(), h.toFloat(), t)
+            else -> generated.draw(canvas, t, identity, w, h)
+        }
         if (!animateAllowed || !playing) return
         // Decorative ambient motion (not audio-driven).
         val time = (timeMs % 3600000L) / 1000f

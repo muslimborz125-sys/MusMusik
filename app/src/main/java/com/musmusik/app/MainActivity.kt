@@ -402,11 +402,15 @@ class MainActivity : AppCompatActivity() {
                 artistText.maxLines = 2
             }
             lastPresentedUri = uri
-            jacket?.setCover(PlayerEngine.cover, PlayerEngine.title)
-            backgroundView.setAlbumBackground(if (theme.playerLayout == StudioCollection.IMMERSIVE) PlayerEngine.cover else null)
+            val identity = uri ?: PlayerEngine.title.ifBlank { "MusMusik" }
+            val artLabel = PlayerEngine.title.ifBlank { identity }
+            jacket?.setCover(PlayerEngine.cover, artLabel)
+            if (theme.playerLayout == StudioCollection.IMMERSIVE) {
+                backgroundView.setAlbumBackground(PlayerEngine.cover, identity)
+            } else backgroundView.setAlbumBackground(null)
             trackName.text = PlayerEngine.title
             artistText.text = PlayerEngine.artist ?: ""
-            artwork.setCover(PlayerEngine.cover, PlayerEngine.title)
+            artwork.setCover(PlayerEngine.cover, artLabel)
             lastTrackBar.visibility = View.GONE
             counterText.text = if (PlayerEngine.queueSize() > 0) "${PlayerEngine.queuePos + 1}/${PlayerEngine.queueSize()}" else ""
             wasPlaying = PlayerEngine.isPlaying()
@@ -418,7 +422,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             lastPresentedUri = null
             jacket?.setCover(null, "MusMusik")
-            backgroundView.setAlbumBackground(null)
+            backgroundView.setAlbumBackground(null, if (theme.playerLayout == StudioCollection.IMMERSIVE) theme.id else null)
             trackName.text = "Трек не выбран"
             artistText.text = ""
             timeText.text = "0:00"
@@ -438,7 +442,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDynamicPalette() {
-        val useDynamic = theme.dynamicCover || AppearanceSettings.dynamicCover(this)
+        val useDynamic = theme.dynamicCover || AppearanceSettings.dynamicCover(this) ||
+            (theme.playerLayout == StudioCollection.IMMERSIVE && theme.backgroundStyle != AppTheme.BG_BLACK)
         val extracted = if (useDynamic && PlayerEngine.isPrepared) CoverPalette.extract(PlayerEngine.cover) else null
         if (extracted != null) {
             val accent = ThemeUi.blend(theme.accent, extracted, 0.65f)

@@ -69,6 +69,12 @@ internal object SceneArt {
         val top = (h - image.height * scale) * .34f
         val p = Paint(Paint.FILTER_BITMAP_FLAG)
         c.drawBitmap(image, null, RectF(left, top, left + image.width * scale, top + image.height * scale), p)
+        shade(c, theme, w, h, p)
+    }
+
+    fun shade(c: Canvas, theme: AppTheme, w: Float, h: Float, p: Paint) {
+        p.style = Paint.Style.FILL
+        p.color = Color.WHITE
         val light = ThemeCustomization.luminance(theme.textPrimary) < .48
         val shade = if (light) ThemeUi.blend(theme.background, Color.WHITE, .48f)
             else ThemeUi.blend(theme.background, Color.BLACK, .38f)

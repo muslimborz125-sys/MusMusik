@@ -1,0 +1,103 @@
+package com.musmusik.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import com.musmusik.app.ThemeUi.blend
+import com.musmusik.app.ThemeUi.withAlpha
+import java.util.Random
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Local, reproducible artwork for full-bleed players. A low-resolution album
+ * contributes its palette instead of being enlarged until it breaks up.
+ * The view owns just one bounded raster, independent of the scene atlas.
+ */
+internal class AlbumBackdrop {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bounds = RectF()
+    private var raster: Bitmap? = null
+    private var palette: AppTheme? = null
+    private var seed = 0
+
+    fun clear() { raster = null; palette = null }
+
+    fun draw(c: Canvas, t: AppTheme, key: Int, w: Int, h: Int) {
+        val scale = min(1f, 960f / max(w, h))
+        val rw = max(1, (w * scale).toInt())
+        val rh = max(1, (h * scale).toInt())
+        val last = raster
+        val image = if (last == null || last.width != rw || last.height != rh || key != seed || palette != t) {
+            val next = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+            render(Canvas(next), t, key, rw.toFloat(), rh.toFloat())
+            palette = t
+            seed = key
+            raster = next
+            next
+        } else last
+        bounds.set(0f, 0f, w.toFloat(), h.toFloat())
+        c.drawBitmap(image, null, bounds, paint)
+    }
+
+    private fun render(c: Canvas, t: AppTheme, key: Int, w: Float, h: Float) {
+        val rng = Random(key * 1559L + t.backgroundStyle.hashCode())
+        val mono = t.backgroundStyle == AppTheme.BG_BLACK
+        val stone = t.backgroundStyle == AppTheme.BG_MONOLITH
+        val first = if (mono) Color.WHITE else t.accent
+        val second = if (mono) 0xff828282.toInt() else t.accentSecondary
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(t.background)
+        for (i in 0..4) {
+            val x = rng.nextFloat() * w
+            val y = h * (.12f + rng.nextFloat() * .46f)
+            val color = if (i % 2 == 0) first else second
+            p.shader = RadialGradient(x, y, w * (.5f + rng.nextFloat() * .46f),
+                withAlpha(color, if (stone || mono) 72 else 162), withAlpha(color, 0), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, p)
+        }
+        c.save()
+        val tilt = rng.nextFloat() * 46f - 23f
+        c.rotate(tilt, w * .5f, h * .38f)
+        if (stone) {
+            for (i in -1..6) {
+                val x = w * i * .235f
+                val y = h * (.19f + rng.nextFloat() * .28f)
+                p.shader = LinearGradient(x, y, x + w * .2f, y + h * .13f, blend(t.surface, second, .36f),
+                    t.backgroundEnd, Shader.TileMode.CLAMP)
+                c.drawRect(x, y, x + w * .225f, h * 1.25f, p)
+                p.shader = null
+                p.color = withAlpha(first, 136)
+                c.drawLine(x, y, x + w * .225f, y, p)
+            }
+        } else {
+            val path = Path()
+            val peak = rng.nextFloat() * .38f
+            val phase = rng.nextFloat() * 6.28f
+            for (i in 0..63) {
+                val f = i / 63f
+                val y = h * (.18f + f * .42f)
+                path.rewind()
+                path.moveTo(-w * .7f, y)
+                path.cubicTo(w * (.03f + peak), y - h * .42f * sin(f * 3f + phase),
+                    w * (.9f - peak), y + h * .36f * sin(f * 4f + phase), w * 1.65f, y - h * .08f)
+                p.shader = LinearGradient(0f, y, w, y,
+                    intArrayOf(withAlpha(second, 30), withAlpha(blend(first, second, f), if (mono) 195 else 235),
+                        withAlpha(t.textPrimary, 104), withAlpha(first, 45)),
+                    floatArrayOf(0f, .32f, .63f, 1f), Shader.TileMode.CLAMP)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = w * if (mono) .0026f else .008f
+                c.drawPath(path, p)
+            }
+        }
+        c.restore()
+        SceneArt.shade(c, t, w, h, p)
+    }
+}

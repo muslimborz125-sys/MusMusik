@@ -101,7 +101,8 @@ class StudioRenderTest {
         for (options in listOf(ThemeChoices.coverStyles, ThemeChoices.progressStyles, ThemeChoices.visualizers,
             ThemeChoices.coverSizes, ThemeChoices.miniStyles, ThemeChoices.libraryLayouts,
             ThemeChoices.typography, ThemeChoices.cards, ThemeChoices.aligns, ThemeChoices.buttonShapes,
-            ThemeChoices.positions, ThemeChoices.densities, ThemeChoices.animations, ThemeChoices.playerLayouts)) {
+            ThemeChoices.positions, ThemeChoices.densities, ThemeChoices.animations, ThemeChoices.playerLayouts,
+            ThemeChoices.finishes, ThemeChoices.decorations, ThemeChoices.textures, ThemeChoices.backgrounds)) {
             val key = StudioPicker.key(options)
             val full = key in listOf("animationStyle", "playerLayout", "density", "controlsPosition")
             sample.component = if (full) "" else key
@@ -127,14 +128,107 @@ class StudioRenderTest {
         assertEquals("meter", edited.visualizer)
         assertEquals("scene_a0", edited.backgroundStyle)
         capture(context, "editor")
-        val saved = ThemeManager.saveCustom(context, edited.copy(id = "custom_test", name = "Студия", custom = true))
+        val saved = ThemeManager.saveCustom(context, edited.copy(id = "custom_test", name = "Студия", custom = true,
+            controlFinish = ThemeChoices.finishes.last().first, coverScale = 85, signalGain = 157,
+            visualizerOpacity = 63, visualizerScale = 110, textureStrength = 145))
         assertTrue(ThemeManager.customThemes(context).any { it.id == saved.id })
-        assertEquals("neon", ThemeManager.importTheme(ThemeManager.exportTheme(saved))?.progressStyle)
+        assertEquals(saved, ThemeManager.importTheme(ThemeManager.exportTheme(saved)))
+        val legacy = saved.toJson()
+        for (key in listOf("controlFinish", "coverScale", "signalGain", "visualizerOpacity", "visualizerScale", "textureStrength"))
+            legacy.remove(key)
+        assertEquals(saved.copy(controlFinish = "auto", coverScale = 100, signalGain = 100, visualizerOpacity = 100,
+            visualizerScale = 100, textureStrength = 100), ThemeManager.importTheme(legacy.toString()))
+        ThemeManager.toggleFavorite(context, saved.id)
+        ThemeManager.toggleFavorite(context, original.id)
         ThemeManager.deleteCustom(context, saved.id)
-        ThemeManager.clearOverrides(context)
+        assertEquals(setOf(original.id), ThemeManager.favoriteThemes(context))
+        assertEquals(edited, ThemeManager.current(context))
+        ThemeManager.saveCustom(context, saved)
+        ThemeManager.setActive(context, saved.id)
+        ThemeManager.deleteCustom(context, saved.id)
+        assertEquals(ThemeCatalog.presets.first(), ThemeManager.current(context))
         ThemeManager.setActive(context, original.id)
         assertEquals(original, ThemeManager.current(context))
         e.pause().stop().destroy()
+    }
+
+    @Test fun fullScreenArtworkCoversMissingSmallAndLargeAlbums() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication() as Application
+        val v = BackgroundView(context)
+        v.setAnimateAllowed(false)
+        val tiny = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.RED) }
+        val photo = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.RED) }
+        val full = ThemeCatalog.presets.filter { it.playerLayout == StudioCollection.IMMERSIVE }
+        assertTrue(full.isNotEmpty())
+        for (theme in full) {
+            v.setTheme(theme)
+            v.setAlbumBackground(null, "content://local/one")
+            val a = render(v, 360, 710)
+            v.setAlbumBackground(null, "content://local/two")
+            val b = render(v, 360, 710)
+            assertFalse(theme.name, a.sameAs(b))
+            v.setAlbumBackground(tiny, "content://local/one")
+            val c = render(v, 360, 710)
+            assertTrue(theme.name, a.sameAs(c))
+            v.setAlbumBackground(photo, "content://local/one")
+            val d = render(v, 360, 710)
+            val paletteOnly = theme.backgroundStyle == AppTheme.BG_MESH && theme.dynamicCover
+            assertEquals(theme.name, paletteOnly, a.sameAs(d))
+            if (!paletteOnly) assertTrue(theme.name, android.graphics.Color.red(d.getPixel(180, 203)) > 200)
+            v.setAlbumBackground(null, "content://local/one")
+            val e = render(v, 360, 710)
+            assertTrue(theme.name, a.sameAs(e))
+            listOf(a, b, c, d, e).forEach { it.recycle() }
+        }
+        tiny.recycle()
+        photo.recycle()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-port-xhdpi")
+    fun pickerPreviewAndCancelAreNonDestructive() {
+        val a = Robolectric.buildActivity(ThemeSettingsActivity::class.java)
+        val screen = a.get()
+        AppearanceSettings.setReduceMotion(screen, true)
+        ThemeManager.setActive(screen, "lofi")
+        a.setup()
+        val before = ThemeManager.current(screen)
+        val entries = ThemeChoices.progressStyles
+        var selected = -1
+        fun open(): androidx.appcompat.app.AlertDialog {
+            StudioPicker.show(screen, "Прогресс", "progressStyle", entries.map { it.second }, 0,
+                { before.copy(progressStyle = entries[it].first) }, { selected = it })
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            val root = dialog.window!!.decorView
+            render(root, 600, 1140).recycle()
+            fun grid(v: View): android.widget.GridView? {
+                if (v is android.widget.GridView) return v
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) grid(v.getChildAt(i))?.let { return it }
+                return null
+            }
+            val list = requireNotNull(grid(root))
+            assertTrue(list.childCount >= 2)
+            list.performItemClick(list.getChildAt(1), 1, 1)
+            assertEquals(-1, selected)
+            return dialog
+        }
+        val dialog = open()
+        val frame = render(dialog.window!!.decorView, 600, 1140)
+        File("build/studio").mkdirs()
+        File("build/studio/picker.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        frame.recycle()
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
+        val intent = shadowOf(screen).nextStartedActivity
+        val draft = org.json.JSONObject(intent.getStringExtra(MainActivity.EXTRA_DRAFT)!!)
+        assertEquals(entries[1].first, draft.getString("progressStyle"))
+        assertTrue(dialog.isShowing)
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(-1, selected)
+        assertEquals(before, ThemeManager.current(screen))
+        open().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, selected)
+        a.pause().stop().destroy()
     }
 
     @Test fun libraryStartsWithoutStorageAccess() {

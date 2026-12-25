@@ -154,9 +154,15 @@ object ThemeManager {
     }
 
     fun deleteCustom(context: Context, id: String) {
-        val list = customThemes(context).filterNot { it.id == id }
-        prefs(context).edit().putString(KEY_CUSTOM, ThemeJson.listToJson(list)).apply()
-        if (activeId(context) == id) setActive(context, ThemeCatalog.presets.first().id)
+        val themes = customThemes(context)
+        if (themes.none { it.id == id }) return
+        val edit = prefs(context).edit()
+            .putString(KEY_CUSTOM, ThemeJson.listToJson(themes.filterNot { it.id == id }))
+            .putStringSet(KEY_FAVORITES, favoriteThemes(context) - id)
+        if (activeId(context) == id) {
+            edit.putString(KEY_ID, ThemeCatalog.presets.first().id).remove(KEY_OVERRIDES)
+        }
+        edit.apply()
     }
 
     fun exportTheme(theme: AppTheme): String = theme.toJson().toString(2)
