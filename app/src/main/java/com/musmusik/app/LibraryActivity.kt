@@ -594,14 +594,14 @@ class LibraryActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.libraryTitle)?.let {
             it.setTextColor(theme.textPrimary)
-            it.typeface = ThemeUi.typeface(theme, true)
+            it.typeface = ThemeUi.typeface(theme, true, this@LibraryActivity)
         }
         findViewById<TextView>(R.id.librarySubtitle)?.let {
             it.text = theme.name
             it.maxLines = 1
             it.ellipsize = android.text.TextUtils.TruncateAt.END
             it.setTextColor(theme.textSecondary)
-            it.typeface = ThemeUi.typeface(theme, false)
+            it.typeface = ThemeUi.typeface(theme, false, this@LibraryActivity)
         }
         if (::searchField.isInitialized) {
             ThemeUi.styleInput(searchField, theme)
@@ -622,7 +622,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.accessTitle).apply {
             setTextColor(theme.textPrimary)
-            typeface = ThemeUi.typeface(theme, true)
+            typeface = ThemeUi.typeface(theme, true, this@LibraryActivity)
         }
         findViewById<TextView>(R.id.accessDetail).setTextColor(theme.textSecondary)
         ThemeUi.styleTextButton(findViewById<Button>(R.id.grantMusicAccess), theme, true)
@@ -648,7 +648,7 @@ class LibraryActivity : AppCompatActivity() {
             nowPlayingText.setTextColor(theme.textPrimary)
         }
         if (::barPlay.isInitialized) {
-            ThemeUi.styleIconButton(barPlay, theme, true)
+            Transport.apply(barPlay, theme, true)
             findViewById<ImageButton>(R.id.barPrev)?.let { ThemeUi.styleIconButton(it, theme, false) }
             findViewById<ImageButton>(R.id.barNext)?.let { ThemeUi.styleIconButton(it, theme, false) }
             ThemeUi.applyCoverShape(nowPlayingCover, theme, 12f)
@@ -659,7 +659,8 @@ class LibraryActivity : AppCompatActivity() {
             gridMode = wantGrid
             val wide = resources.configuration.screenWidthDp >= 510
             trackList.numColumns = when {
-                !gridMode -> 1
+                !gridMode || resources.configuration.screenWidthDp < 300 -> 1
+                resources.configuration.fontScale > 1.3f -> if (wide) 3 else 2
                 theme.libraryLayout == AppTheme.LIB_GALLERY && resources.configuration.screenWidthDp >= 390 -> if (wide) 4 else 3
                 wide -> 3
                 else -> 2
@@ -821,7 +822,7 @@ class LibraryActivity : AppCompatActivity() {
                 d.dismiss()
             }
             .setNegativeButton("Оставить") { d, _ -> d.dismiss() }
-            .show()
+            .showThemed()
     }
 
     private fun markPlayed(uri: String) {
@@ -916,7 +917,7 @@ class LibraryActivity : AppCompatActivity() {
                     updateSortButton()
                     rebuildList()
                 }
-                .show()
+                .showThemed()
         } else {
             AlertDialog.Builder(this)
                 .setTitle("Сортировка")
@@ -932,7 +933,7 @@ class LibraryActivity : AppCompatActivity() {
                     updateSortButton()
                     applyCardSort()
                 }
-                .show()
+                .showThemed()
         }
     }
 
@@ -1362,8 +1363,8 @@ class LibraryActivity : AppCompatActivity() {
                         art.setImageBitmap(cover)
                         art.imageTintList = null
                     } else {
-                        art.setImageResource(R.drawable.ic_music_note)
-                        art.imageTintList = ColorStateList.valueOf(theme.accent)
+                        art.setImageDrawable(PlaceholderArtDrawable(theme, name))
+                        art.imageTintList = null
                     }
                 }
                 ThemeUi.applyCoverShape(art, theme, 12f)
@@ -1606,13 +1607,13 @@ class LibraryActivity : AppCompatActivity() {
                                 d.dismiss()
                                 openEditor(track)
                             }
-                            .show()
+                            .showThemed()
                     }
                     7 -> openEditor(track)
                     8 -> enterSelection(track)
                 }
             }
-            .show()
+            .showThemed()
     }
 
     private fun initialMetaFor(track: Track): TrackMeta {
@@ -1671,7 +1672,7 @@ class LibraryActivity : AppCompatActivity() {
                     Toast.makeText(this, "Добавлено в «$name»: $added", Toast.LENGTH_SHORT).show()
                 }
             }
-            .show()
+            .showThemed()
     }
 
     private fun askName(title: String, prefill: String, onOk: (String) -> Unit) {
@@ -1685,7 +1686,7 @@ class LibraryActivity : AppCompatActivity() {
                 if (name.isNotEmpty()) onOk(name)
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed()
     }
 
     private var spectrumAttached = false
@@ -1714,7 +1715,7 @@ class LibraryActivity : AppCompatActivity() {
         if (PlayerEngine.isPrepared && PlayerEngine.title.isNotEmpty()) {
             val theme = ThemeManager.current(this)
             nowPlayingText.text = PlayerEngine.title
-            nowPlayingText.typeface = ThemeUi.typeface(theme, true)
+            nowPlayingText.typeface = ThemeUi.typeface(theme, true, this@LibraryActivity)
             val art = PlayerEngine.cover
             if (art != null) {
                 nowPlayingCover.setImageBitmap(art)
@@ -2266,8 +2267,8 @@ class LibraryActivity : AppCompatActivity() {
                 t2.setTextColor(
                     if (playing) ThemeUi.withAlpha(theme.playing, 225) else theme.textSecondary
                 )
-                t1.setTypeface(ThemeUi.typeface(theme, playing))
-                t2.setTypeface(ThemeUi.typeface(theme, false))
+                t1.setTypeface(ThemeUi.typeface(theme, playing, this@LibraryActivity))
+                t2.setTypeface(ThemeUi.typeface(theme, false, this@LibraryActivity))
                 val artView = v.findViewById<ImageView>(R.id.albumArt)
                 when (mode) {
                     AppTheme.LIB_MINIMAL -> {
@@ -2342,6 +2343,8 @@ class LibraryActivity : AppCompatActivity() {
                     t2.text = t.artist.ifBlank { formatDuration(t.duration) }
                     t2.visibility = if (cols >= 3) View.GONE else View.VISIBLE
                 }
+                t1.maxLines = if (mode == AppTheme.LIB_COMPACT || mode == AppTheme.LIB_MINIMAL) 1 else 2
+                t1.minLines = if (gridMode) 2 else 1
                 val cardMode = mode == AppTheme.LIB_CARDS || gridMode
                 rowRoot.background = when {
                     playing -> ThemeUi.playingRowBackground(theme, v.context)
@@ -2459,13 +2462,13 @@ class LibraryActivity : AppCompatActivity() {
                     refreshPlaylists()
                 }
                 .setNegativeButton("Отмена", null)
-                .show()
+                .showThemed()
         }
         add("Отмена") {}
         AlertDialog.Builder(this)
             .setTitle("Настройки плейлиста «$name»")
             .setItems(labels.toTypedArray()) { _, which -> actions.getOrNull(which)?.invoke() }
-            .show()
+            .showThemed()
     }
 
     private fun showMoodPicker(name: String) {
@@ -2485,7 +2488,7 @@ class LibraryActivity : AppCompatActivity() {
                 refreshPlaylists()
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed()
     }
 
     private fun savePlaylistCoverFromGallery(name: String, uri: Uri) {

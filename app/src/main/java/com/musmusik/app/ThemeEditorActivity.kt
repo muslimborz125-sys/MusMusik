@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -251,11 +250,11 @@ class ThemeEditorActivity : AppCompatActivity() {
                 }
             }
         }
-        val titleView = labelText(title)
+        val titleView = labelText(title).apply { maxLines = 2 }
         val valueView = TextView(this).apply {
             textSize = 12f
             gravity = Gravity.END
-            maxLines = 1
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         row.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -328,9 +327,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         refreshers.add {
             titleView.setTextColor(theme.textPrimary)
             sw.isChecked = getter(theme)
-            sw.buttonTintList = ColorStateList(arrayOf(
-                intArrayOf(android.R.attr.state_checked), intArrayOf()
-            ), intArrayOf(theme.accent, ThemeUi.withAlpha(theme.textSecondary, 160)))
+            sw.tintSwitch(theme)
         }
     }
 
@@ -428,7 +425,9 @@ class ThemeEditorActivity : AppCompatActivity() {
         val bgCard = sectionCard()
         addChoiceRow(bgCard, "Фоновый рисунок", ThemeChoices.backgrounds, { it.backgroundStyle }) { t, v -> t.copy(backgroundStyle = v, imageUri = "") }
         addChoiceRow(bgCard, "Текстура", ThemeChoices.textures, { it.texture }) { t, v -> t.copy(texture = v) }
-        addChoiceRow(bgCard, "Декор", ThemeChoices.decorations, { it.decoration }) { t, v -> t.copy(decoration = v) }
+        addSliderRow(bgCard, "Выраженность текстуры", 180, { it.textureStrength },
+            { t, v -> t.copy(textureStrength = v) }, { "$it%" })
+        addChoiceRow(bgCard, "Декор", ThemeChoices.decorations, { it.decoration }) { t, v -> t.copy(decoration = v, showDecorations = true, showParticles = t.showParticles || v in listOf("stars", "rain", "petals")) }
         addSliderRow(bgCard, "Затемнение фона", 100, { (it.darken * 100).toInt().coerceIn(0, 100) },
             { t, v -> t.copy(darken = v / 100f) }, { "$it%" })
         addSliderRow(bgCard, "Непрозрачность рисунка", 100, { it.imageOpacity },
@@ -501,12 +500,21 @@ class ThemeEditorActivity : AppCompatActivity() {
         val playerCard = sectionCard()
         addChoiceRow(playerCard, "Макет плеера", ThemeChoices.playerLayouts, { it.playerLayout }) { t, v -> t.copy(playerLayout = v) }
         addChoiceRow(playerCard, "Размер обложки", ThemeChoices.coverSizes, { it.coverSize }) { t, v -> t.copy(coverSize = v) }
+        addSliderRow(playerCard, "Масштаб обложки", 70, { it.coverScale - 65 },
+            { t, v -> t.copy(coverScale = v + 65) }, { "${it + 65}%" })
         addChoiceRow(playerCard, "Стиль прогресс-бара", ThemeChoices.progressStyles, { it.progressStyle }) { t, v -> t.copy(progressStyle = v) }
         addChoiceRow(playerCard, "Визуализатор", ThemeChoices.visualizers, { it.visualizer }) { t, v -> t.copy(visualizer = v) }
+        addSliderRow(playerCard, "Чувствительность", 165, { it.signalGain - 35 },
+            { t, v -> t.copy(signalGain = v + 35) }, { "${it + 35}%" })
+        addSliderRow(playerCard, "Масштаб визуализации", 55, { it.visualizerScale - 60 },
+            { t, v -> t.copy(visualizerScale = v + 60) }, { "${it + 60}%" })
+        addSliderRow(playerCard, "Непрозрачность визуализации", 90, { it.visualizerOpacity - 10 },
+            { t, v -> t.copy(visualizerOpacity = v + 10) }, { "${it + 10}%" })
         addChoiceRow(playerCard, "Стиль обложки", ThemeChoices.coverStyles, { it.coverStyle }) { t, v -> t.copy(coverStyle = v) }
         addChoiceRow(playerCard, "Анимация", ThemeChoices.animations, { it.animationStyle }) { t, v -> t.copy(animationStyle = v) }
         addChoiceRow(playerCard, "Стиль карточек", ThemeChoices.cards, { it.cardStyle }) { t, v -> t.copy(cardStyle = v) }
         addChoiceRow(playerCard, "Типографика", ThemeChoices.typography, { it.typography }) { t, v -> t.copy(typography = v) }
+        addChoiceRow(playerCard, "Материал кнопок", ThemeChoices.finishes, { it.controlFinish }) { t, v -> t.copy(controlFinish = v) }
         addChoiceRow(playerCard, "Форма кнопок", ThemeChoices.buttonShapes, { it.buttonShape }) { t, v -> t.copy(buttonShape = v) }
         addChoiceRow(playerCard, "Выравнивание управления", ThemeChoices.aligns, { it.controlsAlign }) { t, v -> t.copy(controlsAlign = v) }
         addChoiceRow(playerCard, "Плотность", ThemeChoices.densities, { it.density }) { t, v -> t.copy(density = v) }
@@ -627,7 +635,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         backgroundView.setTheme(t.copy(darken = 0f, imageUri = "", backgroundStyle = "gradient", texture = "none", decoration = "none"))
         backgroundView.setAnimateAllowed(Motion.enabled(this, t) && !AppearanceSettings.effectsOff(this))
         headerTitle.setTextColor(t.textPrimary)
-        headerTitle.typeface = ThemeUi.typeface(t, true)
+        headerTitle.typeface = ThemeUi.typeface(t, true, this@ThemeEditorActivity)
         headerSubtitle.setTextColor(t.textSecondary)
         ThemeUi.styleIconButton(backButton, t, false)
         ThemeUi.styleTextButton(saveButton, t, true)
@@ -708,6 +716,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+        dialog.applyStudioColors(theme)
     }
 
     private fun isDirty(): Boolean = theme != original
@@ -723,7 +732,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             .setPositiveButton("Сохранить") { _, _ -> saveTheme(finishAfter = true) }
             .setNegativeButton("Выйти без сохранения") { _, _ -> finish() }
             .setNeutralButton("Отмена", null)
-            .show()
+            .showThemed(theme)
     }
 
     private fun saveTheme(finishAfter: Boolean) {
@@ -788,7 +797,7 @@ class ThemeEditorActivity : AppCompatActivity() {
                 updateTheme(base)
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed(theme)
     }
 
     private fun confirmDelete() {
@@ -799,7 +808,7 @@ class ThemeEditorActivity : AppCompatActivity() {
                 .setMessage("Эта тема ещё не сохранена, поэтому удалять нечего.")
                 .setPositiveButton("Закрыть") { _, _ -> finish() }
                 .setNegativeButton("Отмена", null)
-                .show()
+                .showThemed(theme)
             return
         }
         AlertDialog.Builder(this)
@@ -812,7 +821,7 @@ class ThemeEditorActivity : AppCompatActivity() {
                 finish()
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed(theme)
     }
 
     private fun showExportDialog() {
@@ -833,7 +842,7 @@ class ThemeEditorActivity : AppCompatActivity() {
                 Toast.makeText(this, "JSON темы скопирован", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Закрыть", null)
-            .show()
+            .showThemed(theme)
     }
 
     private fun showImportDialog() {
@@ -867,6 +876,6 @@ class ThemeEditorActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed(theme)
     }
 }

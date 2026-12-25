@@ -73,9 +73,13 @@ internal object SceneArt {
         val shade = if (light) ThemeUi.blend(theme.background, Color.WHITE, .48f)
             else ThemeUi.blend(theme.background, Color.BLACK, .38f)
         fun tint(a: Int) = ThemeUi.withAlpha(shade, a)
+        val atTop = theme.playerLayout in listOf(StudioCollection.TYPE, "poster", "magazine", StudioCollection.REACTOR) ||
+            theme.controlsPosition == "top"
+        val airy = theme.playerLayout == StudioCollection.STATION
         p.shader = LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(tint(212), tint(100), tint(12), tint(30), tint(207), tint(250)),
-            floatArrayOf(0f, .103f, .20f, .433f, .668f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(tint(223), tint(if (atTop) 182 else 90), tint(if (atTop) 132 else 10),
+                tint(if (airy) 8 else 36), tint(if (light) 224 else 201), tint(246)),
+            floatArrayOf(0f, .12f, .22f, if (airy) .44f else .39f, .64f, 1f), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p)
     }
 }

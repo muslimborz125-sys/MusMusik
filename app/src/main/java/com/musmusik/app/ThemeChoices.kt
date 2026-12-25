@@ -113,13 +113,21 @@ object ThemeChoices {
         AppTheme.CARD_MAGAZINE to "Журнальная"
     )
 
+    val finishes = listOf(
+        "auto" to "По макету", "ink" to "Минимализм", "brass" to "Латунь",
+        "metal" to "Алюминий", "lens" to "Линза", "neon" to "Неон",
+        "enamel" to "Фарфор", "arcade" to "Аркада", "thread" to "Вышивка",
+        "opal" to "Перламутр", "vinyl" to "Пластинка"
+    )
+
     val typography: List<Pair<String, String>> = listOf(
         AppTheme.FONT_SANS to "Sans",
         AppTheme.FONT_SERIF to "Serif",
         AppTheme.FONT_MONO to "Mono",
         AppTheme.FONT_CONDENSED to "Condensed",
-        AppTheme.FONT_DISPLAY to "Display",
-        AppTheme.FONT_ROUNDED to "Rounded"
+        AppTheme.FONT_DISPLAY to "Display · Prata",
+        AppTheme.FONT_ROUNDED to "Rounded · Marmelad",
+        "russo" to "Russo One"
     )
 
     val backgrounds: List<Pair<String, String>> = StudioCollection.scenes + listOf(

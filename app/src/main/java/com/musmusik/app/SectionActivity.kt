@@ -305,8 +305,12 @@ class SectionActivity : AppCompatActivity() {
         }
     }
 
+    private var sectionTheme = defaultTheme()
+
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
+        sectionTheme = theme
+        ThemeUi.applyWindow(this, theme)
         val bg = findViewById<BackgroundView>(R.id.sectionBackground)
         if (bg != null) {
             bg.setTheme(theme)
@@ -326,7 +330,11 @@ class SectionActivity : AppCompatActivity() {
                 ThemeUi.applyCoverShape(art, theme, 10f)
             }
         }
-        findViewById<TextView>(R.id.sectionTitle)?.setTextColor(theme.textPrimary)
+        findViewById<TextView>(R.id.sectionTitle)?.apply {
+            setTextColor(theme.textPrimary)
+            ThemeUi.applyTypeface(this, theme, true)
+            maxLines = 2
+        }
         findViewById<TextView>(R.id.sectionSub1)?.setTextColor(theme.textSecondary)
         findViewById<TextView>(R.id.sectionSub2)?.setTextColor(theme.textSecondary)
         emptyText.setTextColor(theme.textSecondary)
@@ -344,7 +352,7 @@ class SectionActivity : AppCompatActivity() {
         }
         ThemeUi.styleMini(nowPlayingBar, nowPlayingCover, nowPlayingText, theme)
         nowPlayingText.setTextColor(theme.textPrimary)
-        ThemeUi.styleIconButton(barPlay, theme, true)
+        Transport.apply(barPlay, theme, true)
         ThemeUi.styleIconButton(findViewById(R.id.barPrev), theme, false)
         ThemeUi.styleIconButton(findViewById(R.id.barNext), theme, false)
         ThemeUi.applyCoverShape(nowPlayingCover, theme, 12f)
@@ -635,7 +643,7 @@ class SectionActivity : AppCompatActivity() {
                     d.dismiss()
                     openEditor(e)
                 }
-                .show()
+                .showThemed()
         }
         add("Редактировать") { openEditor(e) }
         add("Выбрать…") { enterSelection(e) }
@@ -646,7 +654,7 @@ class SectionActivity : AppCompatActivity() {
             .setItems(options.toTypedArray()) { _, which ->
                 actions.getOrNull(which)?.invoke()
             }
-            .show()
+            .showThemed()
     }
 
     private fun showAddToPlaylistDialogFor(uris: List<String>) {
@@ -670,7 +678,7 @@ class SectionActivity : AppCompatActivity() {
                             }
                         }
                         .setNegativeButton("Отмена", null)
-                        .show()
+                        .showThemed()
                 } else {
                     val name = names[which - 1]
                     var added = 0
@@ -680,7 +688,7 @@ class SectionActivity : AppCompatActivity() {
                     Toast.makeText(this, "Добавлено в «$name»: $added", Toast.LENGTH_SHORT).show()
                 }
             }
-            .show()
+            .showThemed()
     }
 
     private fun loadContent() {
@@ -933,7 +941,7 @@ class SectionActivity : AppCompatActivity() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView ?: inflater.inflate(R.layout.item_track, parent, false)
                 val e = entries[position]
-                val theme = ThemeManager.current(this@SectionActivity)
+                val theme = sectionTheme
                 val row = v.findViewById<View>(R.id.trackRow)
                 val bar = v.findViewById<View>(R.id.playingBar)
                 val t1 = v.findViewById<TextView>(R.id.text1)
@@ -954,7 +962,9 @@ class SectionActivity : AppCompatActivity() {
                     row.clipToOutline = true
                     row.elevation = if (playing && theme.glow) dp(4).toFloat()
                     else if (theme.glow) dp(1).toFloat() else 0f
-                    t1.setTypeface(null, if (playing) Typeface.BOLD else Typeface.NORMAL)
+                    ThemeUi.applyTypeface(t1, theme, playing)
+                    ThemeUi.applyTypeface(t2, theme)
+                    t1.maxLines = if (theme.libraryLayout == "compact") 1 else 2
                     if (playing) {
                         bar.visibility = View.VISIBLE
                         bar.background = ThemeUi.rounded(theme.playing, 100f)

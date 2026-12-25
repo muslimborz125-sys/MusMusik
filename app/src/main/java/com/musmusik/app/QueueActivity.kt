@@ -59,7 +59,7 @@ class QueueActivity : AppCompatActivity() {
                     Toast.makeText(this, "Убрано из очереди", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Отмена", null)
-                .show()
+                .showThemed()
             true
         }
     }
@@ -95,11 +95,11 @@ class QueueActivity : AppCompatActivity() {
         findViewById<View>(R.id.queueRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
         findViewById<TextView>(R.id.queueTitle)?.let {
             it.setTextColor(theme.textPrimary)
-            it.typeface = ThemeUi.typeface(theme, true)
+            it.typeface = ThemeUi.typeface(theme, true, this@QueueActivity)
         }
         findViewById<TextView>(R.id.queueSubtitle)?.let {
             it.setTextColor(theme.textSecondary)
-            it.typeface = ThemeUi.typeface(theme, false)
+            it.typeface = ThemeUi.typeface(theme, false, this@QueueActivity)
         }
         emptyText.setTextColor(theme.textSecondary)
         listView.divider = null
@@ -128,6 +128,7 @@ class QueueActivity : AppCompatActivity() {
         }
         emptyText.visibility = View.GONE
         listView.visibility = View.VISIBLE
+        val theme = ThemeManager.current(this)
         val inflater = LayoutInflater.from(this)
         listView.adapter = object : ArrayAdapter<String>(
             this,
@@ -137,11 +138,16 @@ class QueueActivity : AppCompatActivity() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = convertView
                     ?: inflater.inflate(R.layout.item_queue_track, parent, false)
-                val theme = ThemeManager.current(this@QueueActivity)
                 val row = v.findViewById<View>(R.id.queueRow)
                 val t1 = v.findViewById<TextView>(R.id.text1)
                 val t2 = v.findViewById<TextView>(R.id.text2)
                 val current = position == pos
+                ThemeUi.applyTypeface(t1, theme, current)
+                ThemeUi.applyTypeface(t2, theme)
+                val number = v.findViewById<TextView>(R.id.queueNumber)
+                number.text = if (current) "▶" else (position + 1).toString()
+                number.setTextColor(ThemeUi.readable(if (current) theme.playing else theme.textSecondary, theme.surface))
+                number.contentDescription = if (current) "Текущий трек" else number.text
                 row.background = if (current) ThemeUi.playingRowBackground(theme, v.context)
                 else ThemeUi.normalRowBackground(theme, v.context)
                 row.clipToOutline = true
@@ -156,7 +162,8 @@ class QueueActivity : AppCompatActivity() {
                 val meta = MetadataStore.get(q[position])
                 t1.text = meta?.title?.takeIf { it.isNotBlank() }
                     ?: PlayerEngine.queueTitleAt(position)
-                t2.text = meta?.artist?.takeIf { it.isNotBlank() } ?: "${position + 1}"
+                t2.text = meta?.artist.orEmpty()
+                t2.visibility = if (t2.text.isBlank()) View.GONE else View.VISIBLE
                 return v
             }
         }

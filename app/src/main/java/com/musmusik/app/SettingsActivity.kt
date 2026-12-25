@@ -181,6 +181,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         ThemeUi.styleSpinner(providerSpinner, theme)
         switchAuto.setTextColor(theme.textPrimary)
+        switchAuto.tintSwitch(theme)
         statusText.setTextColor(theme.playing)
         val root = window.decorView
         fun walk(view: View) {

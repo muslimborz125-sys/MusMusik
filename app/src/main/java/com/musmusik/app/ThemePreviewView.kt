@@ -8,8 +8,7 @@ import android.util.AttributeSet
 import android.view.View
 import kotlin.math.min
 
-/** Static miniature using the real cover, seek and visualizer views.
- * None is attached to a window or starts an audio session or animation timer. */
+/** Detached player widgets share one bounded demo clock, without an audio session. */
 class ThemePreviewView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : View(context, attrs) {
@@ -20,12 +19,25 @@ class ThemePreviewView @JvmOverloads constructor(
     private val cover by lazy { ArtworkView(context).also { it.setAnimateAllowed(false) } }
     private val slider by lazy { WaveSeekBar(context).also { it.setAnimateAllowed(false) } }
     private val analyzer by lazy { VisualizerView(context).also { it.setReducedMotion(true) } }
+    private var playDemo = false
+    private var started = 0L
+    private var reusableFace: android.graphics.drawable.Drawable? = null
+    private var reusableSide: android.graphics.drawable.Drawable? = null
+
+    fun demo(selected: Boolean) {
+        playDemo = selected && Motion.enabled(context, spec)
+        started = android.os.SystemClock.uptimeMillis()
+        invalidate()
+    }
+
     var component = ""
         set(value) { field = value; invalidate() }
 
     fun setTheme(t: AppTheme) {
         if (spec == t) return
         spec = t
+        reusableFace = null
+        reusableSide = null
         invalidate()
     }
     fun setSeedText(text: String) {
@@ -53,6 +65,10 @@ class ThemePreviewView @JvmOverloads constructor(
         if (width <= 0 || height <= 0) return
         val t = spec
         val whole = component.isEmpty()
+        val running = playDemo && isShown && windowVisibility == VISIBLE
+        val phase = if (running) ((android.os.SystemClock.uptimeMillis() - started) % 60000) * .001f else .3f
+        if (running) postInvalidateDelayed(50)
+        val fraction = if (running) (.42f + .38f * kotlin.math.sin(phase * 1.4f)) else .42f
         val w = 360f
         val h = height * w / width
         val portrait = h > 405f
@@ -61,7 +77,7 @@ class ThemePreviewView @JvmOverloads constructor(
         val outer = min(width, height) * .067f
         c.save()
         c.clipPath(Path().apply { addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), outer, outer, Path.Direction.CW) })
-        if (component !in listOf("coverStyle", "visualizer", "progressStyle", "miniStyle", "typography", "buttonShape")) {
+        if (component !in listOf("coverStyle", "visualizer", "progressStyle", "typography", "buttonShape", "controlFinish")) {
             scene.draw(c, t, width, height, if (width > height) 640 else 430)
         } else c.drawColor(t.background)
         c.scale(width / w, width / w)
@@ -73,7 +89,7 @@ class ThemePreviewView @JvmOverloads constructor(
         fun text(str: String, x: Float, y: Float, max: Float, size: Float, bold: Boolean, color: Int) {
             ink.color = color
             ink.textSize = size
-            ink.typeface = ThemeUi.typeface(t, bold)
+            ink.typeface = ThemeUi.typeface(t, bold, context)
             c.drawText(TextUtils.ellipsize(str, ink, max.coerceAtLeast(1f), TextUtils.TruncateAt.END).toString(), x, y, ink)
         }
         fun icon(res: Int, x: Float, y: Float, size: Float, tint: Int = t.textPrimary) {
@@ -92,34 +108,50 @@ class ThemePreviewView @JvmOverloads constructor(
                 widget(c, cover, x + pad, y + pad, diameter, diameter)
                 slider.setTheme(t)
                 slider.setMaxDuration(100)
-                slider.setProgressMs(42)
+                slider.setProgressMs((fraction * 100).toInt())
                 widget(c, slider, x, y, side, side)
             } else widget(c, cover, x, y, side, side)
         }
         fun seek(x: Float, y: Float, width: Float, height: Float) {
             slider.setTheme(t)
+            slider.showSample(phase)
             slider.setMaxDuration(100)
-            slider.setProgressMs(42)
+            slider.setProgressMs((fraction * 100).toInt())
             widget(c, slider, x, y, width, height)
         }
         fun vis(x: Float, y: Float, width: Float, height: Float) {
             if (t.visualizer == AppTheme.VIS_OFF) return
             analyzer.setTheme(t)
             analyzer.setMode(t.visualizer)
-            analyzer.setPreviewSample()
+            analyzer.setPreviewSample(phase)
+            if (t.visualizerOpacity < 100) c.saveLayerAlpha(x, y, x + width, y + height, t.visualizerOpacity * 255 / 100)
             widget(c, analyzer, x, y, width, height)
+            if (t.visualizerOpacity < 100) c.restore()
+        }
+        fun material(bg: android.graphics.drawable.Drawable, x: Float, y: Float, w: Float, h: Float, d: Float) {
+            c.save()
+            c.translate(x, y)
+            c.scale(1/d, 1/d)
+            bg.setBounds(0, 0, (w*d).toInt(), (h*d).toInt())
+            bg.draw(c)
+            c.restore()
         }
         fun controls(cx: Float, cy: Float, scale: Float) {
-            val r = 28f * scale
-            val radius = when (t.buttonShape) { "square" -> r * .12f; "circle" -> r; else -> r * .52f }
-            box(cx-r, cy-r, r*2, r*2, radius, t.buttonBg)
-            icon(R.drawable.ic_play, cx, cy, r, ThemeCustomization.contrastText(t.buttonBg))
-            icon(R.drawable.ic_prev, cx - 66*scale, cy, 29*scale)
-            icon(R.drawable.ic_next, cx + 66*scale, cy, 29*scale)
-            icon(R.drawable.ic_shuffle, cx - 119*scale, cy, 20*scale, t.textSecondary)
-            icon(R.drawable.ic_repeat, cx + 119*scale, cy, 20*scale, t.textSecondary)
+            val r = 30f * scale
+            val main = reusableFace ?: Transport.face(t, true, 1f).also { reusableFace = it }
+            val other = reusableSide ?: Transport.face(t, false, 1f).also { reusableSide = it }
+            fun key(res: Int, x: Float, size: Float, symbol: Float) {
+                val primary = res == R.drawable.ic_play
+                material(if (primary) main else other, x-size/2f, cy-size/2f, size, size, 1f)
+                icon(res, x, cy, symbol, if (primary) ThemeUi.readable(t.buttonIcon, t.buttonBg) else t.textPrimary)
+            }
+            key(R.drawable.ic_play, cx, r*2, r)
+            key(R.drawable.ic_prev, cx - 62*scale, 46*scale, 24*scale)
+            key(R.drawable.ic_next, cx + 62*scale, 46*scale, 24*scale)
+            key(R.drawable.ic_shuffle, cx - 113*scale, 42*scale, 19*scale)
+            key(R.drawable.ic_repeat, cx + 113*scale, 42*scale, 19*scale)
         }
-        val list = component == "libraryLayout" || component == "cardStyle"
+        val list = component == "libraryLayout"
         val linear = t.visualizer in listOf("bars", "mirror", "wave", "lines", "spectrum_wave",
             "wave_particle", "frequency_band", "spatial_3d", "heart_beat", "meter")
         when {
@@ -136,30 +168,36 @@ class ThemePreviewView @JvmOverloads constructor(
             component == "visualizer" -> if (t.visualizer == "off") {
                 text("Выкл.", 118f, h * .56f, 190f, 40f, true, t.textPrimary)
             } else vis(12f, 10f, 336f, h - 20)
-            component == "buttonShape" || component == "controlsAlign" -> {
-                val cx = when (t.controlsAlign) { "start" -> 135f; "end" -> 225f; else -> 180f }
+            component == "buttonShape" || component == "controlsAlign" || component == "controlFinish" -> {
+                val cx = when (t.controlsAlign) { "start" -> 139f; "end" -> 221f; else -> 180f }
                 controls(cx, h * .5f, 1f)
             }
             component == "typography" -> {
                 text("Музыка", 20f, h * .51f, 320f, 58f, true, t.textPrimary)
                 text("After the Rain", 22f, h * .75f, 320f, 31f, false, t.textSecondary)
             }
+            component == "cardStyle" -> {
+                val top = h * .21f
+                val ch = h * .58f
+                val outline = ThemeUi.glassCard(t, 22f, 85)
+                if (t.cardStyle == "elevated") box(26f, top+9, 316f, ch, 22f, 0x66000000)
+                material(outline, 22f, top, 316f, ch, resources.displayMetrics.density)
+                val side = min(ch - 20, 98f)
+                art(34f, (h-side)/2, side)
+                text("Музыка", 44+side, h*.49f, 260-side, 30f, true, t.textPrimary)
+                text("Альбом", 44+side, h*.49f + 30, 260-side, 22f, false, t.textSecondary)
+            }
             component == "miniStyle" -> {
                 val mh = when (t.miniStyle) { "strip" -> 54f; "sleeve" -> 94f; else -> 75f }
                 val top = (h - mh) * .5f
-                val fill = when (t.miniStyle) {
-                    "glass" -> ThemeUi.withAlpha(t.surface, 170)
-                    "gradient" -> ThemeUi.blend(t.accent, t.surface, .66f)
-                    else -> t.surface
-                }
-                box(8f, top, 344f, mh, if (t.miniStyle == "float") mh * .46f else mh * .15f, fill)
+                material(ThemeUi.miniBackground(t), 8f, top, 344f, mh, resources.displayMetrics.density)
                 art(15f, top + 5, mh - 10)
                 val pulse = t.miniStyle == "pulse"
                 text("Nocturne", mh + 10f, h * .5f + 7, (if (pulse) 170f else 225f) - mh, 23f, true, t.textPrimary)
                 if (pulse) {
                     analyzer.setTheme(t)
                     analyzer.setMode("mini")
-                    analyzer.setPreviewSample()
+                    analyzer.setPreviewSample(phase)
                     widget(c, analyzer, 188f, h * .5f - 19, 42f, 38f)
                 }
                 icon(R.drawable.ic_prev, 250f, h * .5f, 22f)
@@ -195,7 +233,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 val reactor = layout == StudioCollection.REACTOR
                 val print = layout in listOf(StudioCollection.TYPE, "poster", "magazine")
                 val sideText = layout in listOf(StudioCollection.SCENE, StudioCollection.IMMERSIVE, "compact", "split", StudioCollection.DECK) || station
-                val side = when {
+                val baseSide = when {
                     wide -> min(h*.66f, 137f)
                     sideText -> if (deck || layout == "split") 99f else 77f
                     layout == StudioCollection.GALLERY -> 104f
@@ -203,7 +241,11 @@ class ThemePreviewView @JvmOverloads constructor(
                     layout == "minimal" -> 130f
                     else -> min(h*.40f, 246f)
                 }
-                val cx = if (wide) 242f else 180f
+                val sizeFactor = when (t.coverSize) { "small" -> .76f; "medium" -> .9f; "large" -> 1.12f; else -> 1f }
+                val densityFactor = when (t.density) { "compact" -> .86f; "spacious" -> 1.08f; else -> 1f }
+                val side = (baseSide * t.coverScale / 100f * densityFactor * sizeFactor)
+                    .coerceAtMost(if (wide) min(130f, h*.85f) else if (sideText) 107f else min(h*.45f, 297f))
+                val cx = if (wide) 242f else when (t.controlsAlign) { "start" -> 153f; "end" -> 207f; else -> 180f }
                 val cy = if (wide) h*.78f else if (t.controlsPosition == "top") 86f else h - 80f
                 val ty = when {
                     wide -> h*.35f
@@ -225,10 +267,10 @@ class ThemePreviewView @JvmOverloads constructor(
                     print -> 144f
                     else -> (h-side-212f)*.51f + 24
                 }
-                if (wide || station || deck || layout == "glass") {
+                if (wide || layout == "glass") {
                     val l = if (wide) 142f else 11f
                     val y = if (wide) 8f else if (layout == "glass") 55f else ty - 50
-                    box(l, y, w-l-10, h-y-12, 21f, ThemeUi.withAlpha(t.surface, if (wide) 221 else 189))
+                    box(l, y, w-l-10, h-y-12, 21f, ThemeUi.withAlpha(t.surface, if (wide) 190 else 96))
                 }
                 if (!wide) {
                     icon(R.drawable.ic_arrow_back, 30f, 31f, 25f)
@@ -240,17 +282,21 @@ class ThemePreviewView @JvmOverloads constructor(
                 art(left, top, side)
                 if (layout == StudioCollection.SLEEVE && !wide) art(16f, top + side*.05f, side*.89f, "plain")
                 val tx = if (wide) 153f else if (sideText) left+side+10 else 23f
-                val available = w - tx - if (wide) 20f else 64f
+                val available = w - tx - 20f
                 val label = PlayerEngine.title.ifBlank { if (seed == t.name) "After the Rain" else seed }
                 text(label, tx, ty, available, if (wide) 19f else if (print) 32f else 23f, true, t.textPrimary)
                 text(PlayerEngine.artist ?: "MusMusik", tx, ty+23, available, if (wide) 13f else 16f, false, t.textSecondary)
-                if (!wide) icon(R.drawable.heart_empty, w-39, ty+3, 26f)
+                if (!wide) {
+                    icon(R.drawable.heart_empty, 105f, h-22f, 19f)
+                    text("Таймер", 151f, h-17f, 67f, 14f, true, t.textSecondary)
+                    icon(R.drawable.ic_stop, 255f, h-22f, 18f)
+                }
                 if (linear && !wide) {
                     if (reactor) vis(104f, h-238f, 226f, 56f)
                     else vis(25f, h-191f, w-50, if (t.visualizer == "meter") 49f else 36f)
                 }
                 if (!t.hasDial) seek(if (wide) 148f else 12f, if (wide) h*.47f else h-155, if (wide) 196f else 336f, if (wide) 32f else 39f)
-                controls(cx, cy, if (wide) .68f else 1f)
+                controls(cx, cy, (if (wide) .68f else 1f) * densityFactor.coerceAtMost(1.05f))
             }
         }
         c.restore()

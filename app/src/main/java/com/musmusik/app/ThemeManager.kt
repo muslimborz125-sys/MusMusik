@@ -105,6 +105,7 @@ object ThemeManager {
         map["visualizer"]?.let { t = t.copy(visualizer = it) }
         map["coverSize"]?.let { t = t.copy(coverSize = it) }
         map["controlsAlign"]?.let { t = t.copy(controlsAlign = it) }
+        map["controlFinish"]?.let { t = t.copy(controlFinish = it) }
         map["buttonShape"]?.let { t = t.copy(buttonShape = it) }
         map["density"]?.let { t = t.copy(density = it) }
         map["coverStyle"]?.let { t = t.copy(coverStyle = it) }
@@ -115,7 +116,8 @@ object ThemeManager {
         map["typography"]?.let { t = t.copy(typography = it) }
         map["controlsPosition"]?.let { t = t.copy(controlsPosition = it) }
         map["miniStyle"]?.let { t = t.copy(miniStyle = it) }
-        map["decoration"]?.let { t = t.copy(decoration = it, showDecorations = true) }
+        map["decoration"]?.let { t = t.copy(decoration = it, showDecorations = true,
+            showParticles = it in listOf("rain", "stars", "petals") || t.showParticles) }
         map["texture"]?.let { t = t.copy(texture = it) }
         return t
     }
@@ -255,6 +257,18 @@ object ThemeUi {
         )
     }
 
+    /** Retain the requested hue while lifting contrast against the actual surface. */
+    fun readable(requested: Int, background: Int, minimum: Double = 4.5): Int {
+        val bg = withAlpha(background, 255)
+        if (androidx.core.graphics.ColorUtils.calculateContrast(requested, bg) >= minimum) return requested
+        val target = if (androidx.core.graphics.ColorUtils.calculateLuminance(bg) > .179) Color.BLACK else Color.WHITE
+        for (i in 1..10) {
+            val proposed = blend(withAlpha(requested, 255), target, i / 10f)
+            if (androidx.core.graphics.ColorUtils.calculateContrast(proposed, bg) >= minimum) return proposed
+        }
+        return target
+    }
+
     fun withAlpha(color: Int, alpha: Int): Int =
         Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
@@ -272,29 +286,40 @@ object ThemeUi {
             AppTheme.CARD_OUTLINE -> 0.55f
             AppTheme.CARD_MAGAZINE -> 0.25f
             AppTheme.CARD_TICKET -> 0.7f
-            AppTheme.CARD_PILL -> 3.5f
+            AppTheme.CARD_PILL -> 1.65f
             AppTheme.CARD_FLAT -> 0.75f
             AppTheme.CARD_SOLID -> 0.85f
             else -> 1f
         }
-        return baseDp * theme.cornerScale * shapeScale
+        return (baseDp * theme.cornerScale * shapeScale).coerceAtMost(if (baseDp >= 80f) 60f else 32f)
     }
 
-    fun typeface(theme: AppTheme, bold: Boolean = false): Typeface {
-        val base = when (theme.typography) {
-            AppTheme.FONT_SERIF -> Typeface.SERIF
-            AppTheme.FONT_MONO -> Typeface.MONOSPACE
-            AppTheme.FONT_CONDENSED -> Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-            AppTheme.FONT_DISPLAY -> Typeface.create("serif", Typeface.ITALIC)
-            AppTheme.FONT_ROUNDED -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            else -> Typeface.SANS_SERIF
+    fun typeface(theme: AppTheme, bold: Boolean = false, context: Context? = null): Typeface {
+        val res = when (theme.typography) {
+            AppTheme.FONT_DISPLAY -> R.font.prata
+            AppTheme.FONT_ROUNDED -> R.font.marmelad
+            "russo" -> R.font.russoone
+            else -> null
         }
-        val style = if (bold) Typeface.BOLD else Typeface.NORMAL
-        return Typeface.create(base, if (theme.typography == AppTheme.FONT_DISPLAY) style or Typeface.ITALIC else style)
+        // Keep fine letterforms intact at title sizes. ResourcesCompat also
+        // caches the local resources on API 24/25.
+        if (context != null && res != null) {
+            val face = androidx.core.content.res.ResourcesCompat.getFont(context, res)
+            if (face != null) return face
+        }
+        val family = when (theme.typography) {
+            AppTheme.FONT_SERIF, AppTheme.FONT_DISPLAY -> "serif"
+            AppTheme.FONT_MONO -> "monospace"
+            AppTheme.FONT_CONDENSED -> "sans-serif-condensed"
+            AppTheme.FONT_ROUNDED -> "sans-serif-medium"
+            "russo" -> "sans-serif-black"
+            else -> "sans-serif"
+        }
+        return Typeface.create(family, if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
     fun applyTypeface(view: TextView, theme: AppTheme, bold: Boolean = false) {
-        view.typeface = typeface(theme, bold)
+        view.typeface = typeface(theme, bold, view.context)
     }
 
     fun screenBackground(context: Context?, theme: AppTheme): Drawable =
@@ -344,13 +369,16 @@ object ThemeUi {
             else -> theme.surface
         }
         val drawable = when (theme.cardStyle) {
-            AppTheme.CARD_FLAT, AppTheme.CARD_SOLID -> GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(surface)
-            }
+            AppTheme.CARD_FLAT -> GradientDrawable().apply { setColor(withAlpha(surface, if (strong) 221 else 177)) }
+            AppTheme.CARD_SOLID -> GradientDrawable().apply { setColor(withAlpha(surface, 255)) }
+            AppTheme.CARD_GLASS -> lens(theme, radiusDp)
+            AppTheme.CARD_TICKET -> gradient(theme.surface, blend(theme.surface, theme.accent, .10f))
+            AppTheme.CARD_SHARP -> gradient(theme.surface, blend(theme.surface, theme.backgroundEnd, .28f))
+            AppTheme.CARD_PILL -> gradient(blend(theme.surface, theme.accent, .10f), theme.surface,
+                GradientDrawable.Orientation.LEFT_RIGHT)
             AppTheme.CARD_OUTLINE -> GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(withAlpha(theme.surface, 70))
+                setColor(withAlpha(theme.surface, if (strong) 175 else 106))
             }
             AppTheme.CARD_MAGAZINE -> GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -374,10 +402,16 @@ object ThemeUi {
             )
         }
         drawable.cornerRadius = radius
+        if (theme.cardStyle == AppTheme.CARD_TICKET) {
+            drawable.setStroke((globalDensity() * 1.15f).toInt().coerceAtLeast(1),
+                withAlpha(theme.accent, 182), globalDensity() * 4f, globalDensity() * 3f)
+            return drawable
+        }
+        if (theme.cardStyle == AppTheme.CARD_GLASS) return drawable
         val strokeWidth = when (theme.cardStyle) {
             AppTheme.CARD_OUTLINE -> 1.6f
             AppTheme.CARD_MAGAZINE -> 0f
-            AppTheme.CARD_FLAT -> 0.6f
+            AppTheme.CARD_FLAT, AppTheme.CARD_SOLID -> 0f
             else -> 1f
         }
         if (strokeWidth > 0f) {
@@ -391,6 +425,19 @@ object ThemeUi {
             )
         }
         return drawable
+    }
+
+    fun lens(t: AppTheme, radiusDp: Float, open: Boolean = false): GradientDrawable {
+        val d = globalDensity()
+        val base = if (open) 99 else 212
+        return threeColor(intArrayOf(
+            withAlpha(blend(t.surface, Color.WHITE, .24f), base + 26),
+            withAlpha(t.surface, base),
+            withAlpha(blend(t.surface, t.accentSecondary, .12f), base + 12)
+        )).apply {
+            cornerRadius = radiusDp * d
+            setStroke(d.toInt().coerceAtLeast(1), withAlpha(Color.WHITE, 94))
+        }
     }
 
     /** Elevated hero surface for headers, previews and the player card. */
@@ -462,6 +509,19 @@ object ThemeUi {
     fun normalRowBackground(theme: AppTheme, context: Context): Drawable =
         rounded(withAlpha(theme.surface, if (theme.libraryLayout == "minimal") 178 else 210), cornerRadius(theme, 13f))
 
+    fun miniBackground(t: AppTheme): GradientDrawable {
+        val radius = when (t.miniStyle) { "strip" -> 3f; "float" -> 32f; "sleeve" -> 12f; else -> 20f }
+        return when (t.miniStyle) {
+            "glass" -> lens(t, radius)
+            "gradient" -> gradient(blend(t.surface, t.accent, .31f), blend(t.surface, t.accentSecondary, .19f),
+                GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = radius * globalDensity() }
+            "float" -> rounded(blend(t.surface, t.background, .3f), radius, withAlpha(t.textPrimary, 46), 1f)
+            "sleeve" -> rounded(t.surface, radius, withAlpha(t.accent, 92), 1f)
+            "pulse" -> rounded(blend(t.surface, t.accent, .09f), radius, withAlpha(t.accent, 118), 1f)
+            else -> rounded(t.background, radius, withAlpha(t.textSecondary, 69), 1f)
+        }
+    }
+
     fun styleMini(bar: View, image: ImageView, name: TextView, t: AppTheme) {
         val style = t.miniStyle
         val size = when (style) {
@@ -480,14 +540,10 @@ object ThemeUi {
             height = width
         }
         name.textSize = if (style == "strip") 13f else 15f
-        val radius = if (style == "strip") 2f else cornerRadius(t, if (style == "float") 34f else 19f)
-        bar.background = when (style) {
-            "glass" -> rounded(withAlpha(t.surface, 204), radius, withAlpha(t.textPrimary, 34), .8f)
-            "gradient" -> gradient(blend(t.surface, t.accent, .20f), blend(t.surface, t.accentSecondary, .10f),
-                GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = radius * globalDensity() }
-            "float" -> rounded(blend(t.surface, t.background, .3f), radius, withAlpha(t.textPrimary, 30), 1f)
-            else -> rounded(t.surface, radius)
-        }
+        name.typeface = typeface(t, true, bar.context)
+        name.maxLines = if (style == "strip") 1 else 2
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
+        bar.background = miniBackground(t)
         bar.elevation = if (style == "float") dpF(bar.context, 8f) else 0f
         bar.clipToOutline = true
     }
@@ -566,9 +622,9 @@ object ThemeUi {
     fun styleTextButton(button: Button, theme: AppTheme, primary: Boolean = true) {
         button.background = buttonBackground(theme, button.context, primary)
         button.setTextColor(
-            if (primary) ThemeCustomization.contrastText(theme.accent) else theme.textPrimary
+            if (primary) readable(theme.buttonIcon, theme.accent) else readable(theme.textPrimary, theme.surface)
         )
-        button.typeface = typeface(theme, true)
+        button.typeface = typeface(theme, true, button.context)
         button.letterSpacing = when (theme.typography) {
             AppTheme.FONT_MONO -> 0.08f
             AppTheme.FONT_DISPLAY -> 0.04f
@@ -601,16 +657,16 @@ object ThemeUi {
     fun styleChip(view: TextView, theme: AppTheme, selected: Boolean) {
         view.background = chipBackground(theme, selected)
         view.setTextColor(
-            if (selected) ThemeCustomization.contrastText(theme.accent) else theme.textSecondary
+            if (selected) readable(theme.buttonIcon, theme.accent) else readable(theme.textSecondary, theme.surface)
         )
-        view.typeface = typeface(theme, true)
+        view.typeface = typeface(theme, true, view.context)
         view.elevation = if (selected && theme.glow) dpF(view.context, 3f) else 0f
     }
 
     fun styleTab(view: TextView, theme: AppTheme, selected: Boolean) {
         view.background = if (selected) rounded(withAlpha(theme.accent, 36), cornerRadius(theme, 14f)) else null
         view.setTextColor(if (selected) theme.textPrimary else theme.textSecondary)
-        view.typeface = typeface(theme, selected)
+        view.typeface = typeface(theme, selected, view.context)
         view.isSelected = selected
         view.letterSpacing = .01f
         view.elevation = 0f
@@ -624,7 +680,7 @@ object ThemeUi {
         edit.background = glassCard(theme, 16f, 55, strong = true)
         edit.setTextColor(theme.textPrimary)
         edit.setHintTextColor(withAlpha(theme.textSecondary, 180))
-        edit.typeface = typeface(theme, false)
+        edit.typeface = typeface(theme, false, edit.context)
         edit.setPadding(
             dp(edit.context, 16), dp(edit.context, 12),
             dp(edit.context, 16), dp(edit.context, 12)

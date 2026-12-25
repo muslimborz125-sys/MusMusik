@@ -317,7 +317,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         backgroundView.setTheme(theme)
         backgroundView.setAnimateAllowed(Motion.enabled(this, theme) && !AppearanceSettings.effectsOff(this))
         headerTitle.setTextColor(theme.textPrimary)
-        headerTitle.typeface = ThemeUi.typeface(theme, true)
+        headerTitle.typeface = ThemeUi.typeface(theme, true, this@ThemeSettingsActivity)
         headerSubtitle.setTextColor(theme.textSecondary)
         ThemeUi.styleIconButton(backButton, theme, false)
         ThemeUi.styleCard(previewCard, theme, 24f, strong = true, elevated = true)
@@ -562,7 +562,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Закрыть", null)
-            .show()
+            .showThemed()
     }
 
     private fun openEditorForActive() {
@@ -612,7 +612,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 renderAll()
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed()
     }
 
     // ───────────────────────── mixing ─────────────────────────
@@ -632,6 +632,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         MixComponent("controlsPosition", "Панель управления", ThemeChoices.positions) { it.controlsPosition },
         MixComponent("coverStyle", "Обложка", ThemeChoices.coverStyles) { it.coverStyle },
         MixComponent("coverSize", "Размер обложки", ThemeChoices.coverSizes) { it.coverSize },
+        MixComponent("controlFinish", "Материал кнопок", ThemeChoices.finishes) { it.controlFinish },
         MixComponent("buttonShape", "Форма кнопок", ThemeChoices.buttonShapes) { it.buttonShape },
         MixComponent("controlsAlign", "Выравнивание кнопок", ThemeChoices.aligns) { it.controlsAlign },
         MixComponent("density", "Плотность", ThemeChoices.densities) { it.density },
@@ -670,15 +671,15 @@ class ThemeSettingsActivity : AppCompatActivity() {
             val title = TextView(this).apply {
                 text = if (overridden) "● ${comp.title}" else comp.title
                 textSize = 13f
-                setTextColor(if (overridden) theme.accent else theme.textPrimary)
-                maxLines = 1
+                setTextColor(if (overridden) ThemeUi.readable(theme.accent, theme.surface) else theme.textPrimary)
+                maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             val value = TextView(this).apply {
                 text = ThemeChoices.label(comp.options, comp.current(theme)) + "  ›"
                 textSize = 12f
                 gravity = Gravity.END
-                maxLines = 1
+                maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(theme.textSecondary)
             }
@@ -738,7 +739,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 AppearanceSettings.setDynamicCover(this, it)
                 renderAll()
             },
-            ToggleRow("Визуализатор", "Реальный анализ звука (нужен доступ к микрофону)", AppearanceSettings.visualizerEnabled(this)) {
+            ToggleRow("Визуализатор", "Анализ музыки плеера. Android запрашивает разрешение «Микрофон». Звук вокруг не записывается.", AppearanceSettings.visualizerEnabled(this)) {
                 AppearanceSettings.setVisualizerEnabled(this, it)
                 renderAll()
             }
@@ -770,9 +771,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
             val sw = SwitchCompat(this).apply {
                 isChecked = rowDef.value
-                buttonTintList = ColorStateList(arrayOf(
-                    intArrayOf(android.R.attr.state_checked), intArrayOf()
-                ), intArrayOf(theme.accent, ThemeUi.withAlpha(theme.textSecondary, 160)))
+                tintSwitch(theme)
                 setOnCheckedChangeListener { _, checked -> rowDef.set(checked) }
             }
             row.addView(sw, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
@@ -818,7 +817,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "JSON темы скопирован", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Закрыть", null)
-            .show()
+            .showThemed()
     }
 
     private fun showImportDialog() {
@@ -855,6 +854,6 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed()
     }
 }

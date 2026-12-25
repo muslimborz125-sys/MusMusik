@@ -26,6 +26,7 @@ internal object StudioPicker {
         ThemeChoices.libraryLayouts -> "libraryLayout"
         ThemeChoices.decorations -> "decoration"
         ThemeChoices.textures -> "texture"
+        ThemeChoices.finishes -> "controlFinish"
         ThemeChoices.buttonShapes -> "buttonShape"
         ThemeChoices.aligns -> "controlsAlign"
         ThemeChoices.positions -> "controlsPosition"
@@ -34,13 +35,19 @@ internal object StudioPicker {
 
     fun show(activity: Activity, title: String, key: String, labels: List<String>, initial: Int,
              sample: (Int) -> AppTheme, accept: (Int) -> Unit) {
-        val theme = ThemeManager.current(activity)
+        if (labels.isEmpty()) return
+        val theme = sample(initial.coerceIn(labels.indices))
+        val demo = key in listOf("progressStyle", "visualizer", "miniStyle", "animationStyle")
         fun dp(value: Int) = ThemeUi.dp(activity, value)
         val full = key in listOf("playerLayout", "animationStyle", "controlsPosition", "density")
         val tall = full || key == "backgroundStyle"
         var choice = initial.coerceIn(labels.indices)
         val grid = GridView(activity).apply {
-            numColumns = if (resources.configuration.screenWidthDp >= 530) 3 else 2
+            numColumns = when {
+                resources.configuration.fontScale > 1.35f && resources.configuration.screenWidthDp < 420 -> 1
+                resources.configuration.screenWidthDp >= 580 -> 3
+                else -> 2
+            }
             horizontalSpacing = dp(8)
             verticalSpacing = dp(10)
             selector = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
@@ -58,39 +65,69 @@ internal object StudioPicker {
                     setPadding(dp(4), dp(4), dp(4), dp(3))
                     val swatch = ThemePreviewView(activity)
                     swatch.component = if (full) "" else key
-                    addView(swatch, LinearLayout.LayoutParams(-1, dp(if (tall) 192 else 95)))
+                    addView(swatch, LinearLayout.LayoutParams(-1, dp(if (tall) 202 else if (key == "progressStyle") 88 else 100)))
                     addView(TextView(activity).apply {
                         textSize = 12f
                         gravity = Gravity.CENTER
                         maxLines = 2
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setPadding(dp(3), 0, dp(3), 0)
-                    }, LinearLayout.LayoutParams(-1, dp(43)))
+                        minHeight = dp(38)
+                    }, LinearLayout.LayoutParams(-1, -2))
                 }
-                (row.getChildAt(0) as ThemePreviewView).setTheme(sample(position))
                 val selected = position == choice
+                val preview = row.getChildAt(0) as ThemePreviewView
+                preview.setTheme(sample(position))
+                preview.demo(selected && demo)
+                row.animate().cancel()
+                row.alpha = 1f
+                row.translationX = 0f
+                row.translationY = 0f
+                row.scaleX = 1f
+                row.scaleY = 1f
                 val caption = row.getChildAt(1) as TextView
                 caption.text = if (selected) "✓  " + labels[position] else labels[position]
-                caption.setTextColor(if (selected) theme.accent else theme.textPrimary)
+                caption.setTextColor(ThemeUi.readable(if (selected) theme.accent else theme.textPrimary, theme.surface))
                 row.isSelected = selected
                 row.background = ThemeUi.rounded(theme.surface, 15f, if (selected) theme.accent else null, 2f)
                 return row
             }
         }
         grid.adapter = adapter
-        grid.setOnItemClickListener { _, row, i, _ ->
+        grid.setOnItemClickListener { _, _, i, _ ->
             choice = i
             adapter.notifyDataSetChanged()
-            if (key == "animationStyle") Motion.animateIn(row, sample(i))
+            if (key == "animationStyle") grid.post {
+                grid.getChildAt(i - grid.firstVisiblePosition)?.let { Motion.animateIn(it, sample(i)) }
+            }
         }
-        val height = dp((activity.resources.configuration.screenHeightDp * .63f).toInt().coerceIn(156, 610))
-        val wrapper = LinearLayout(activity).apply { addView(grid, LinearLayout.LayoutParams(-1, height)) }
-        AlertDialog.Builder(activity)
+        val screen = activity.resources.configuration
+        val height = dp((screen.screenHeightDp * .60f).toInt().coerceIn(108, 680))
+        val wrapper = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            if (demo) addView(TextView(activity).apply {
+                setTextColor(ThemeUi.readable(theme.textSecondary, theme.surface))
+                textSize = 12f
+                text = if (key == "animationStyle") "Коснись варианта для повтора" else "Демонстрация на тестовом сигнале"
+                setPadding(dp(18), dp(6), dp(12), dp(9))
+            })
+            addView(grid, LinearLayout.LayoutParams(-1, height))
+        }
+        val builder = AlertDialog.Builder(activity)
             .setTitle(title)
             .setView(wrapper)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Применить") { _, _ -> accept(choice) }
-            .show()
+        val player = key !in listOf("libraryLayout", "miniStyle", "cardStyle")
+        if (player) builder.setNeutralButton("Примерить", null)
+        val dialog = builder.showThemed(theme)
+        dialog.window?.setLayout(dp((screen.screenWidthDp - 20).coerceIn(230, 680)), -2)
+        // A preview never writes the override or discards the selection underneath.
+        if (player) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val draft = ThemeManager.exportTheme(sample(choice))
+            activity.startActivity(android.content.Intent(activity, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_DRAFT, draft))
+        }
         grid.setSelection(choice)
     }
 }

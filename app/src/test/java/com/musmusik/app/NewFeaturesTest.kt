@@ -257,8 +257,14 @@ class NewFeaturesTest {
         }
         ThemeCustomization.backgrounds.forEach { bg ->
             assertTrue(bg.name.isNotBlank())
-            assertTrue(ThemeCustomization.luminance(bg.background) < 0.35)
-            assertTrue(ThemeCustomization.luminance(bg.surface) < 0.5)
+            // The palette includes Paper and Ivory. Check both foregrounds on
+            // every stop, including the opposite polarity of the light swatches.
+            for (surface in listOf(bg.background, bg.backgroundEnd, bg.surface)) {
+                for (text in listOf(bg.textPrimary, bg.textSecondary)) {
+                    val ratio = ThemeCustomization.contrastRatio(surface, text)
+                    assertTrue("${bg.id} contrast $ratio", ratio >= 4.5)
+                }
+            }
         }
         assertEquals("violet", ThemeCustomization.accentById("violet")?.id)
         assertEquals("cosmos", ThemeCustomization.backgroundById("cosmos")?.id)

@@ -66,6 +66,12 @@ data class AppTheme(
     val motionSpeed: Int = 100,
     val motionIntensity: Int = 100,
     val imageOpacity: Int = 100,
+    val coverScale: Int = 100,
+    val signalGain: Int = 100,
+    val visualizerOpacity: Int = 100,
+    val visualizerScale: Int = 100,
+    val textureStrength: Int = 100,
+    val controlFinish: String = "auto",
     val miniStyle: String = "float",
     val libraryLayout: String = LIB_LIST
 ) {
@@ -344,6 +350,12 @@ data class AppTheme(
         put("motionSpeed", motionSpeed)
         put("motionIntensity", motionIntensity)
         put("imageOpacity", imageOpacity)
+        put("coverScale", coverScale)
+        put("signalGain", signalGain)
+        put("visualizerOpacity", visualizerOpacity)
+        put("visualizerScale", visualizerScale)
+        put("textureStrength", textureStrength)
+        put("controlFinish", controlFinish)
         put("miniStyle", miniStyle)
         put("libraryLayout", libraryLayout)
     }
@@ -420,6 +432,12 @@ object ThemeJson {
             motionSpeed = o.optInt("motionSpeed", 100).coerceIn(50, 200),
             motionIntensity = o.optInt("motionIntensity", 100).coerceIn(0, 150),
             imageOpacity = o.optInt("imageOpacity", 100).coerceIn(0, 100),
+            coverScale = o.optInt("coverScale", 100).coerceIn(65, 135),
+            signalGain = o.optInt("signalGain", 100).coerceIn(35, 200),
+            visualizerOpacity = o.optInt("visualizerOpacity", 100).coerceIn(10, 100),
+            visualizerScale = o.optInt("visualizerScale", 100).coerceIn(60, 115),
+            textureStrength = o.optInt("textureStrength", 100).coerceIn(0, 180),
+            controlFinish = str("controlFinish", "auto"),
             miniStyle = str("miniStyle", "float"),
             libraryLayout = str("libraryLayout", AppTheme.LIB_LIST)
         )
@@ -484,8 +502,22 @@ object ThemeCustomization {
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
+    fun contrastRatio(first: Int, second: Int): Double {
+        fun relative(color: Int): Double {
+            fun channel(shift: Int): Double {
+                val v = ((color ushr shift) and 255) / 255.0
+                return if (v <= .04045) v / 12.92 else Math.pow((v + .055) / 1.055, 2.4)
+            }
+            return .2126 * channel(16) + .7152 * channel(8) + .0722 * channel(0)
+        }
+        val a = relative(first)
+        val b = relative(second)
+        return (maxOf(a, b) + .05) / (minOf(a, b) + .05)
+    }
+
     fun contrastText(background: Int): Int =
-        if (luminance(background) > 0.52) 0xFF0D0F14.toInt() else 0xFFFFFFFF.toInt()
+        if (contrastRatio(background, 0xFF0D0F14.toInt()) > contrastRatio(background, -1))
+            0xFF0D0F14.toInt() else -1
 
     val accents: List<AccentSwatch> = listOf(
         AccentSwatch("violet", "Виолет", 0xFF9B6CFF.toInt(), 0xFFFF4FD8.toInt(), 0xFFD6B8FF.toInt()),

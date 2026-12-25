@@ -61,7 +61,7 @@ object AudioVisualizerEngine {
     val error: String get() = lastError
 
     fun attach(context: Context, sessionId: Int): Boolean {
-        if (sessionId == 0) return false
+        if (sessionId <= 0) return false
         synchronized(this) {
             if (enabled && attachedSession == sessionId && visualizer != null) return true
             if (sessionId == failedSession && android.os.SystemClock.elapsedRealtime() < retryAt) return false
@@ -280,19 +280,26 @@ class VisualizerView @JvmOverloads constructor(
     private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trace = Path()
     private var sampleFrame = false
+    private var samplePhase = 0f
+    private val spectrum = Path()
+    private val waveFill = Path()
+    private val waveInk = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /** Fixed still for catalog swatches only. Playback never calls this method. */
-    internal fun setPreviewSample() {
+    /** Isolated demo signal used only by the detached component in the studio. */
+    internal fun setPreviewSample(phase: Float = 0f) {
         check(!isAttachedToWindow)
         sampleFrame = true
+        samplePhase = phase
+        timeMs = (1000f * phase).toLong()
         for (i in bandsBuffer.indices) {
-            bandsBuffer[i] = .12f + .78f * abs(sin(i * .83f) * cos(i * .128f))
-            waveBuffer[i] = sin(i * .38f) * cos(i * .15f)
+            bandsBuffer[i] = .12f + .78f * abs(sin(i * .83f + phase * 3f) * cos(i * .128f - phase))
+            waveBuffer[i] = sin(i * .38f + phase * 5f) * cos(i * .15f - phase)
         }
     }
 
     fun setTheme(theme: AppTheme) {
         this.theme = theme
+        alpha = theme.visualizerOpacity / 100f
         invalidate()
     }
 
@@ -377,14 +384,34 @@ class VisualizerView @JvmOverloads constructor(
         if (!active && mode != "meter") return
         val bands = if (sampleFrame) bandsBuffer else if (active) AudioVisualizerEngine.copyBands(64, bandsBuffer) else silentBuffer
         val wave = if (sampleFrame) waveBuffer else if (active) AudioVisualizerEngine.copyWaveform(64, waveBuffer) else silentBuffer
-        val level = if (sampleFrame) .48f else if (active) AudioVisualizerEngine.level else 0f
-        val bass = if (sampleFrame) .68f else if (active) AudioVisualizerEngine.bass else 0f
-        val mid = if (sampleFrame) .42f else if (active) AudioVisualizerEngine.mid else 0f
-        val treble = if (sampleFrame) .26f else if (active) AudioVisualizerEngine.treble else 0f
+        val gain = theme.signalGain / 100f
+        if (gain != 1f && active) {
+            for (i in bands.indices) {
+                bands[i] = (bands[i] * gain).coerceIn(0f, 1f)
+                wave[i] = (wave[i] * gain).coerceIn(-1f, 1f)
+            }
+        }
+        fun signal(v: Float, phase: Float) = when {
+            !active -> 0f
+            sampleFrame -> ((.46f + .38f * sin(samplePhase * 3f + phase)) * gain).coerceIn(0f, 1f)
+            else -> (v * gain).coerceIn(0f, 1f)
+        }
+        val level = signal(AudioVisualizerEngine.level, 0f)
+        val bass = signal(AudioVisualizerEngine.bass, .8f)
+        val mid = signal(AudioVisualizerEngine.mid, 2.8f)
+        val treble = signal(AudioVisualizerEngine.treble, 4.1f)
         val t = if (!active || reducedMotion) 0f else (timeMs % 3600000L) / 1000f
         val cx = if (stageCx >= 0f) stageCx else w / 2f
         val cy = if (stageCy >= 0f) stageCy else h / 2f
-        val baseR = if (stageRadius > 0f) stageRadius else min(w, h) * 0.24f
+        val scale = theme.visualizerScale / 100f
+        val limit = min(w, h) * .485f
+        val baseR = if (stageRadius > 0f) stageRadius else min(w, h) * .24f
+        val bounded = min(limit, baseR + (limit - baseR) * scale)
+        // Do not shrink the entire radial field beneath an opaque cover.
+        if (stageRadius < 0 && scale != 1f) {
+            val fit = if (mode == "meter") min(scale, 1f) else scale
+            canvas.scale(min(fit, 1f), fit, cx, cy)
+        }
         when (mode) {
             "mini" -> {
                 val p = detailPaint
@@ -400,20 +427,20 @@ class VisualizerView @JvmOverloads constructor(
             }
             AppTheme.VIS_BARS -> drawBars(canvas, w, h, bands, active)
             AppTheme.VIS_MIRROR -> drawMirror(canvas, w, h, bands, active)
-            AppTheme.VIS_CIRCLE -> drawCircle(canvas, cx, cy, baseR, bands, t, active)
-            AppTheme.VIS_RADIAL -> drawRadial(canvas, cx, cy, baseR, bands, t, active)
-            AppTheme.VIS_RINGS -> drawRings(canvas, cx, cy, baseR, bass, mid, level, t, active)
+            AppTheme.VIS_CIRCLE -> drawCircle(canvas, cx, cy, baseR, bands, t, active, bounded)
+            AppTheme.VIS_RADIAL -> drawRadial(canvas, cx, cy, baseR, bands, bounded)
+            AppTheme.VIS_RINGS -> drawRings(canvas, cx, cy, baseR, bass, mid, bounded, t, active)
             AppTheme.VIS_WAVE -> drawWave(canvas, w, h, wave, level, active)
-            AppTheme.VIS_LIQUID -> drawLiquid(canvas, cx, cy, baseR, bands, bass, level, t, active)
-            AppTheme.VIS_PARTICLES -> drawParticles(canvas, cx, cy, baseR, bands, bass, level, treble, t, active)
-            AppTheme.VIS_SHAPES -> drawShapes(canvas, cx, cy, baseR, bass, mid, treble, level, t, active)
+            AppTheme.VIS_LIQUID -> drawLiquid(canvas, cx, cy, min(baseR, bounded * .64f), bands, bass, level, t, active)
+            AppTheme.VIS_PARTICLES -> drawParticles(canvas, cx, cy, min(baseR, bounded * .65f), bands, bass, level, treble, t, active)
+            AppTheme.VIS_SHAPES -> drawShapes(canvas, cx, cy, min(baseR, bounded * .57f), bass, mid, treble, level, t, active)
             AppTheme.VIS_LINES -> drawLines(canvas, w, h, bands, level, t, active)
             AppTheme.VIS_SPECTRUM_WAVE -> drawSpectrumWave(canvas, w, h, bands, active)
             AppTheme.VIS_AMBIENT -> drawAmbient(canvas, w, h, bass, mid, treble, level, t, active)
             AppTheme.VIS_AMBIENT_NOVA, AppTheme.VIS_BASS_HIT, AppTheme.VIS_FREQUENCY_BAND,
             AppTheme.VIS_SPATIAL_3D, AppTheme.VIS_WAVE_PARTICLE, AppTheme.VIS_GRADIENT_RIPPLES,
             AppTheme.VIS_DIAMOND_PATTERN, AppTheme.VIS_HEART_BEAT, "meter" ->
-                drawStudio(canvas, w, h, cx, cy, baseR, bands, wave, bass, mid, treble)
+                drawStudio(canvas, w, h, cx, cy, min(baseR, bounded * .68f), bands, wave, bass, mid, treble)
             else -> drawBars(canvas, w, h, bands, active)
         }
     }
@@ -433,8 +460,8 @@ class VisualizerView @JvmOverloads constructor(
                 // Both dials measure frequency groups, never fictitious stereo channels.
                 for (i in 0..1) {
                     val ox = w * if (i == 0) .247f else .753f
-                    val length = min(w * .245f, h * 1.04f)
-                    val pivot = h * 1.18f
+                    val length = min(w * .246f, h * .79f)
+                    val pivot = h * .84f
                     p.style = Paint.Style.FILL
                     p.color = alpha(theme.surface, 218)
                     c.drawRoundRect(ox - w * .235f, 0f, ox + w * .235f, h, h * .09f, h * .09f, p)
@@ -451,10 +478,15 @@ class VisualizerView @JvmOverloads constructor(
                     p.color = theme.textPrimary
                     p.strokeWidth = h * .017f
                     c.drawLine(ox, pivot, ox + sin(a) * length, pivot - cos(a) * length, p)
-                    p.textSize = h * .135f
+                    c.drawCircle(ox, pivot, h * .044f, p)
+                    // Keep the entire label below the needle, including at the extremes.
+                    p.color = ThemeUi.blend(theme.surface, theme.background, .5f)
+                    c.drawRect(ox - w * .228f, h * .81f, ox + w * .228f, h * .98f, p)
+                    p.color = theme.textPrimary
+                    p.textSize = min(h * .124f, w * .052f)
                     p.textAlign = Paint.Align.CENTER
                     p.typeface = android.graphics.Typeface.MONOSPACE
-                    c.drawText(if (i == 0) "LOW" else "MID • HIGH", ox, h * .84f, p)
+                    c.drawText(if (i == 0) "LOW" else "MID • HIGH", ox, h * .947f, p)
                 }
             }
             AppTheme.VIS_FREQUENCY_BAND -> {
@@ -573,7 +605,7 @@ class VisualizerView @JvmOverloads constructor(
         c.drawLine(0f, mid, w, mid, line)
     }
 
-    private fun drawCircle(c: Canvas, cx: Float, cy: Float, r: Float, bands: FloatArray, t: Float, active: Boolean) {
+    private fun drawCircle(c: Canvas, cx: Float, cy: Float, r: Float, bands: FloatArray, t: Float, active: Boolean, limit: Float) {
         val n = 64
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeCap = Paint.Cap.ROUND
@@ -588,9 +620,8 @@ class VisualizerView @JvmOverloads constructor(
         for (i in 0 until n) {
             val ang = (i.toFloat() / n) * (PI * 2).toFloat() - (if (reducedMotion) 0f else t * 0.15f)
             val v = sample(bands, i, n)
-            val len = if (active) r * (0.08f + 0.42f * v) else r * 0.06f
             val r0 = r * 1.06f
-            val r1 = r0 + len
+            val r1 = r0 + max(0f, limit - r0) * (.13f + .83f * v)
             val x0 = cx + cos(ang) * r0
             val y0 = cy + sin(ang) * r0
             val x1 = cx + cos(ang) * r1
@@ -609,16 +640,16 @@ class VisualizerView @JvmOverloads constructor(
         c.drawCircle(cx, cy, r * 1.06f, ring)
     }
 
-    private fun drawRadial(c: Canvas, cx: Float, cy: Float, r: Float, bands: FloatArray, t: Float, active: Boolean) {
+    private fun drawRadial(c: Canvas, cx: Float, cy: Float, r: Float, bands: FloatArray, limit: Float) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         for (layer in 0 until 4) {
             val path = Path()
             val n = 72
-            val baseR = r * (1.15f + layer * 0.22f)
+            val baseR = r + (limit - r) * (.09f + layer * .205f)
             for (i in 0..n) {
                 val ang = i.toFloat() / n * (PI * 2).toFloat()
                 val v = sample(bands, (i + layer * 7) % 64, 64)
-                val rr = baseR + (if (active) r * 0.22f * v else 0f) * (1f - layer * 0.15f)
+                val rr = baseR + (limit - r) * .24f * v
                 val x = cx + cos(ang) * rr
                 val y = cy + sin(ang) * rr
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -628,19 +659,19 @@ class VisualizerView @JvmOverloads constructor(
             p.strokeWidth = max(1.5f, r * 0.018f)
             c.drawPath(path, p)
         }
-        if (active) {
+        if (limit > 0f) {
             val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-            fill.shader = RadialGradient(cx, cy, r * 1.5f,
+            fill.shader = RadialGradient(cx, cy, limit,
                 intArrayOf(alpha(accent(), 35), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, r * 1.5f, fill)
+            c.drawCircle(cx, cy, limit, fill)
         }
     }
 
-    private fun drawRings(c: Canvas, cx: Float, cy: Float, r: Float, bass: Float, mid: Float, level: Float, t: Float, active: Boolean) {
+    private fun drawRings(c: Canvas, cx: Float, cy: Float, r: Float, bass: Float, mid: Float, limit: Float, t: Float, active: Boolean) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         val pulse = if (active) bass else 0f
         for (i in 0 until 5) {
-            val rr = r * (1.08f + i * 0.18f) + (if (active) r * 0.22f * pulse * (1f - i * 0.12f) else 0f)
+            val rr = r + (limit - r) * (.07f + i * .17f + pulse * .21f)
             p.color = alpha(if (i % 2 == 0) accent() else secondary(), (150 - i * 24).coerceAtLeast(20))
             p.strokeWidth = max(1.5f, r * (0.035f - i * 0.004f) * (0.7f + pulse * 0.8f))
             c.drawCircle(cx, cy, rr, p)
@@ -654,7 +685,8 @@ class VisualizerView @JvmOverloads constructor(
             }
             val sweep = 40f + 220f * mid
             val rot = if (reducedMotion) 0f else t * 24f
-            c.drawArc(RectF(cx - r * 1.3f, cy - r * 1.3f, cx + r * 1.3f, cy + r * 1.3f),
+            val a = r + (limit - r) * .46f
+            c.drawArc(RectF(cx - a, cy - a, cx + a, cy + a),
                 rot, sweep, false, arc)
         }
     }
@@ -662,22 +694,21 @@ class VisualizerView @JvmOverloads constructor(
     private fun drawWave(c: Canvas, w: Float, h: Float, wave: FloatArray, level: Float, active: Boolean) {
         val mid = h / 2f
         val n = 64
-        val path = Path()
-        val fill = Path()
-        for (i in 0 until n) {
-            val x = i * w / (n - 1).toFloat()
-            val sample = if (active) wave[i] else 0f
-            val y = mid + sample * h * 0.42f
-            if (i == 0) {
-                path.moveTo(x, y)
-                fill.moveTo(x, mid)
-                fill.lineTo(x, y)
-            } else {
-                path.lineTo(x, y)
-                fill.lineTo(x, y)
-            }
+        val path = trace
+        path.rewind()
+        val dx = w / (n - 1)
+        var lastY = mid + wave[0] * h * .42f
+        path.moveTo(0f, lastY)
+        for (i in 1 until n) {
+            val y = mid + wave[i] * h * .42f
+            path.quadTo((i-1)*dx, lastY, (i-.5f)*dx, (lastY+y)*.5f)
+            lastY = y
         }
+        path.lineTo(w, lastY)
+        val fill = waveFill
+        fill.set(path)
         fill.lineTo(w, mid)
+        fill.lineTo(0f, mid)
         fill.close()
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         fillPaint.shader = LinearGradient(0f, 0f, 0f, h,
@@ -836,40 +867,37 @@ class VisualizerView @JvmOverloads constructor(
     private fun drawSpectrumWave(c: Canvas, w: Float, h: Float, bands: FloatArray, active: Boolean) {
         val mid = h / 2f
         val n = 64
-        val top = Path()
-        val bottom = Path()
-        for (i in 0 until n) {
-            val x = i * w / (n - 1).toFloat()
-            val v = if (active) bands[i] else 0f
-            val amp = h * 0.42f * v
-            if (i == 0) {
-                top.moveTo(x, mid - amp)
-                bottom.moveTo(x, mid + amp)
-            } else {
-                top.lineTo(x, mid - amp)
-                bottom.lineTo(x, mid + amp)
-            }
+        val top = spectrum
+        top.rewind()
+        val dx = w / (n - 1)
+        var last = mid - h * .42f * bands[0]
+        top.moveTo(0f, last)
+        for (i in 1 until n) {
+            val y = mid - h * .42f * bands[i]
+            top.quadTo((i - 1) * dx, last, (i - .5f) * dx, (last + y) / 2)
+            last = y
         }
-        val shape = Path().apply {
-            addPath(top)
-            addPath(bottom)
-            close()
-        }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        fill.shader = LinearGradient(0f, 0f, w, 0f,
+        top.lineTo(w, last)
+        waveFill.set(top)
+        waveFill.lineTo(w, mid)
+        waveFill.lineTo(0f, mid)
+        waveFill.close()
+        val p = waveInk
+        val gradient = LinearGradient(0f, 0f, w, 0f,
             intArrayOf(accent(), secondary(), playingAccent()), null, Shader.TileMode.CLAMP)
-        fill.alpha = 150
-        c.drawPath(shape, fill)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = alpha(0xFFFFFFFF.toInt(), 120)
-            strokeWidth = 1.6f
-            strokeJoin = Paint.Join.ROUND
+        c.save()
+        repeat(2) {
+            p.style = Paint.Style.FILL
+            p.shader = gradient
+            p.alpha = if (active) 126 else 45
+            c.drawPath(waveFill, p)
+            p.alpha = 255
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = max(1.6f, h * .025f)
+            c.drawPath(top, p)
+            c.scale(1f, -1f, 0f, mid)
         }
-        c.drawPath(top, line)
-        c.drawPath(bottom, line)
-        val center = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(secondary(), 60); strokeWidth = 1f }
-        c.drawLine(0f, mid, w, mid, center)
+        c.restore()
     }
 
     private fun drawAmbient(c: Canvas, w: Float, h: Float, bass: Float, mid: Float, treble: Float, level: Float, t: Float, active: Boolean) {

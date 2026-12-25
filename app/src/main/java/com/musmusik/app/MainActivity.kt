@@ -321,7 +321,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateHeart() {
         val uri = PlayerEngine.currentUri()
         if (uri == null) {
-            btnHeart.alpha = 0.4f
+            btnHeart.setColorFilter(theme.textPrimary)
+            btnHeart.alpha = 0.5f
             btnHeart.setImageResource(R.drawable.heart_empty)
             shownFav = false
             return
@@ -396,6 +397,10 @@ class MainActivity : AppCompatActivity() {
                 Motion.animateIn(artwork, theme, distanceDp = 6f)
                 Motion.animateIn(titleBlock, theme, distanceDp = 5f)
             }
+            if (uri != lastPresentedUri) {
+                trackName.maxLines = 2
+                artistText.maxLines = 2
+            }
             lastPresentedUri = uri
             jacket?.setCover(PlayerEngine.cover, PlayerEngine.title)
             backgroundView.setAlbumBackground(if (theme.playerLayout == StudioCollection.IMMERSIVE) PlayerEngine.cover else null)
@@ -462,7 +467,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Таймер сна")
             .setItems(timerLabels) { _, which -> setSleepTimer(timerMinutes[which]) }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showThemed(theme)
     }
 
     private fun setSleepTimer(minutes: Int) {
@@ -473,12 +478,21 @@ class MainActivity : AppCompatActivity() {
         updateTimerUi()
     }
 
+    private fun styleTimer(t: AppTheme, active: Boolean) {
+        ThemeUi.styleChip(timerButton, t, active)
+        if (!active) {
+            timerButton.background = ThemeUi.rounded(ThemeUi.withAlpha(t.surface, 64), 22f,
+                ThemeUi.withAlpha(t.textSecondary, 72), 1f)
+            timerButton.setTextColor(ThemeUi.readable(t.textSecondary, t.background))
+        }
+    }
+
     private fun updateTimerUi() {
         if (!::timerButton.isInitialized) return
         val left = (sleepTimerEndAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         val seconds = ((left + 999L) / 1000L).toInt()
         if (displayedSeconds == seconds) return
-        if (displayedSeconds <= 0 || seconds == 0) ThemeUi.styleChip(timerButton, theme, seconds > 0)
+        if (displayedSeconds <= 0 || seconds == 0) styleTimer(theme, seconds > 0)
         displayedSeconds = seconds
         timerButton.text = if (seconds > 0)
             String.format(java.util.Locale.US, "Таймер %d:%02d", seconds / 60, seconds % 60) else "Таймер"
@@ -541,7 +555,11 @@ class MainActivity : AppCompatActivity() {
         titleBlock.addView(artistText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP).apply { topMargin = dp(2) })
         btnHeart = makeIcon(R.drawable.heart_empty, "Избранное") { toggleFavorite() }.apply { id = R.id.btnHeart }
         titleRow.addView(titleBlock, LinearLayout.LayoutParams(0, WRAP, 1f))
-        titleRow.addView(btnHeart, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) })
+        titleBlock.setOnClickListener {
+            val expand = trackName.maxLines == 2
+            trackName.maxLines = if (expand) Int.MAX_VALUE else 2
+            artistText.maxLines = if (expand) Int.MAX_VALUE else 2
+        }
 
         seekBar = WaveSeekBar(this).apply { id = R.id.seekBar }
         seekBar.setOnSeekListener(object : WaveSeekBar.OnSeekListener {
@@ -594,8 +612,12 @@ class MainActivity : AppCompatActivity() {
             minHeight = dp(46)
             setOnClickListener { showTimerDialog() }
         }
+        secondaryRow.addView(btnHeart, LinearLayout.LayoutParams(dp(48), dp(48)))
+        secondaryRow.addView(timerButton, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            marginStart = dp(12)
+            marginEnd = dp(12)
+        })
         secondaryRow.addView(btnStop, LinearLayout.LayoutParams(dp(48), dp(48)))
-        secondaryRow.addView(timerButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
 
         lastTrackBar = LinearLayout(this).apply {
             id = R.id.lastTrackBar
@@ -711,7 +733,7 @@ class MainActivity : AppCompatActivity() {
             AppTheme.COVER_SIZE_LARGE -> 1.12f
             else -> 1f
         }
-        val base = minOf(screenW * layoutFactor, screenH * 0.42f) * densityScale * coverScale
+        val base = minOf(screenW * layoutFactor, screenH * 0.42f) * densityScale * coverScale * (t.coverScale / 100f)
         val limit = when (t.playerLayout) {
             AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW * .34f
             StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW * .25f
@@ -885,12 +907,12 @@ class MainActivity : AppCompatActivity() {
         when (t.playerLayout) {
             StudioCollection.SCENE, StudioCollection.IMMERSIVE -> {
                 add(topBar, matchWrap())
-                space(1f, 60)
+                space(1f, 48)
                 if (t.playerLayout == StudioCollection.IMMERSIVE) {
                     addBar(0)
                     titleWithCover(true)
                 } else {
-                    titleWithCover()
+                    titleWithCover(right = t.backgroundStyle in listOf("scene_d4", "scene_e7", "scene_g4"))
                     addBar(0)
                 }
                 add(progressBlock(), matchWrap(3))
@@ -903,17 +925,16 @@ class MainActivity : AppCompatActivity() {
                 space(1f, 70)
                 val desk = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = ThemeUi.rounded(ThemeUi.withAlpha(t.surface, 218), 26f,
-                        ThemeUi.withAlpha(t.textPrimary, 36), 1f)
+                    setPadding(dp(6), dp(4), dp(6), dp(6))
+                    background = ThemeUi.gradient(Color.TRANSPARENT, ThemeUi.withAlpha(t.backgroundEnd, 125))
                 }
                 titleWithCover(parent = desk)
                 if (linear) desk.addView(barVis, LinearLayout.LayoutParams(MATCH_PARENT, barH))
                 desk.addView(progressBlock(), matchWrap())
                 prepareControlsRow(t)
-                desk.addView(controlsRow, matchWrap(6))
+                desk.addView(controlsRow, matchWrap(2))
+                addSecondary(desk, 4)
                 add(desk, matchWrap())
-                addSecondary(content, 6)
                 addLast()
             }
             StudioCollection.REACTOR -> {
@@ -921,7 +942,7 @@ class MainActivity : AppCompatActivity() {
                 val nameplate = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(10), dp(6), dp(10), dp(6))
-                    background = ThemeUi.rounded(ThemeUi.withAlpha(t.background, 200), 8f)
+                    background = ThemeUi.gradient(ThemeUi.withAlpha(t.background, 166), ThemeUi.withAlpha(t.background, 0), android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT)
                 }
                 addTitle(nameplate)
                 add(nameplate, matchWrap(8))
@@ -937,8 +958,9 @@ class MainActivity : AppCompatActivity() {
             }
             StudioCollection.DECK -> {
                 add(topBar, matchWrap())
-                space(.9f, 24)
-                titleWithCover()
+                space(.54f, 12)
+                titleWithCover(right = t.backgroundStyle == "scene_f4")
+                space(.46f, 8)
                 rule()
                 addBar(12)
                 add(progressBlock(), matchWrap(8))
@@ -965,7 +987,9 @@ class MainActivity : AppCompatActivity() {
                 add(topBar, matchWrap())
                 space(1f, 26)
                 val museum = stageFrame()
-                add(museum, LinearLayout.LayoutParams(stageW, stageW).apply { gravity = Gravity.START })
+                add(museum, LinearLayout.LayoutParams(stageW, stageW).apply {
+                    gravity = if (t.backgroundStyle in listOf("scene_b1", "scene_g6", "scene_c2")) Gravity.END else Gravity.START
+                })
                 addTitle(content, 4)
                 addBar(4)
                 add(progressBlock(), matchWrap(6))
@@ -1039,7 +1063,7 @@ class MainActivity : AppCompatActivity() {
                 styledCards.add(info to "hero")
                 add(info, matchWrap(10))
                 val progress = progressBlock()
-                styledCards.add(progress to "soft")
+                styledCards.add(progress to "none")
                 add(progress, matchWrap(8))
                 prepareControlsRow(t)
                 add(controlsRow, matchWrap(12))
@@ -1129,7 +1153,7 @@ class MainActivity : AppCompatActivity() {
                 row.addView(right, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(6) })
                 add(row, matchWrap(8))
                 val progress = progressBlock()
-                styledCards.add(progress to "glass")
+                styledCards.add(progress to "none")
                 add(progress, matchWrap(8))
                 prepareControlsRow(t)
                 add(controlsRow, matchWrap(10))
@@ -1180,7 +1204,7 @@ class MainActivity : AppCompatActivity() {
                 prepareControlsRow(t)
                 panel.addView(controlsRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP).apply { topMargin = dp(8) })
                 addSecondary(panel, 2)
-                styledCards.add(panel to "hero")
+                styledCards.add(panel to "lens")
                 add(panel, matchWrap(8))
                 addLast()
             }
@@ -1190,7 +1214,7 @@ class MainActivity : AppCompatActivity() {
                 val frame = FrameLayout(this).apply { setPadding(dp(8), dp(8), dp(8), dp(8)) }
                 val stage = stageFrame()
                 frame.addView(stage, FrameLayout.LayoutParams(MATCH_PARENT, stageW, Gravity.CENTER))
-                styledCards.add(frame to "outline")
+                styledCards.add(frame to "none")
                 add(frame, matchWrap(10))
                 addBar(4)
                 val progress = progressBlock()
@@ -1213,7 +1237,7 @@ class MainActivity : AppCompatActivity() {
                 })
                 addBar(4)
                 val progress = progressBlock()
-                styledCards.add(progress to "magazine")
+                styledCards.add(progress to "none")
                 add(progress, matchWrap(8))
                 prepareControlsRow(t)
                 add(controlsRow, matchWrap(10))
@@ -1254,7 +1278,7 @@ class MainActivity : AppCompatActivity() {
                 add(info, matchWrap(12))
                 addBar(6)
                 val progress = progressBlock()
-                styledCards.add(progress to "soft")
+                styledCards.add(progress to "none")
                 add(progress, matchWrap(8))
                 prepareControlsRow(t)
                 add(controlsRow, matchWrap(12))
@@ -1352,7 +1376,7 @@ class MainActivity : AppCompatActivity() {
         ThemeUi.styleIconButton(btnTheme, t, false)
         ThemeUi.styleIconButton(btnQueue, t, false)
         headerText.setTextColor(t.textPrimary)
-        headerText.typeface = ThemeUi.typeface(t, true)
+        headerText.typeface = ThemeUi.typeface(t, true, this@MainActivity)
         headerText.letterSpacing = when (t.typography) {
             AppTheme.FONT_MONO -> 0.08f
             AppTheme.FONT_SERIF -> 0.045f
@@ -1376,9 +1400,10 @@ class MainActivity : AppCompatActivity() {
         trackName.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
         artistText.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
         trackName.setTextColor(t.textPrimary)
-        artistText.setTextColor(t.textSecondary)
-        trackName.typeface = ThemeUi.typeface(t, true)
-        artistText.typeface = ThemeUi.typeface(t, false)
+        val legible = ThemeUi.readable(t.textSecondary, t.background, 6.0)
+        artistText.setTextColor(legible)
+        trackName.typeface = ThemeUi.typeface(t, true, this@MainActivity)
+        artistText.typeface = ThemeUi.typeface(t, false, this@MainActivity)
         trackName.maxLines = 2
         trackName.textSize = when (t.playerLayout) {
             StudioCollection.TYPE -> if (narrow) 32f else 40f
@@ -1409,26 +1434,38 @@ class MainActivity : AppCompatActivity() {
         }
         artistText.isAllCaps = t.playerLayout == AppTheme.LAYOUT_POSTER || t.playerLayout == AppTheme.LAYOUT_MAGAZINE
         artistText.letterSpacing = if (artistText.isAllCaps) 0.10f else 0.02f
-        if (t.playerLayout == AppTheme.LAYOUT_CINEMATIC) {
-            trackName.setShadowLayer(dp(8).toFloat(), 0f, dp(2).toFloat(), 0xCC000000.toInt())
-            artistText.setShadowLayer(dp(6).toFloat(), 0f, dp(1).toFloat(), 0xAA000000.toInt())
+        val photo = t.backgroundStyle.startsWith("scene_") || t.imageUri.isNotEmpty() ||
+            t.playerLayout == StudioCollection.IMMERSIVE || t.backgroundStyle == AppTheme.BG_GEOMETRIC
+        if (photo) {
+            val shade = if (ThemeCustomization.luminance(t.textPrimary) < .48) Color.WHITE else Color.BLACK
+            val shadow = ThemeUi.withAlpha(shade, 205)
+            trackName.setShadowLayer(dp(4).toFloat(), 0f, 1f, shadow)
+            artistText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
+            headerText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
+            titleBlock.background = ThemeUi.gradient(ThemeUi.withAlpha(t.background, if (startAligned) 130 else 96),
+                ThemeUi.withAlpha(t.background, if (startAligned) 0 else 96),
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = dp(12).toFloat() }
         } else {
             trackName.setShadowLayer(0f, 0f, 0f, 0)
             artistText.setShadowLayer(0f, 0f, 0f, 0)
+            headerText.setShadowLayer(0f, 0f, 0f, 0)
+            titleBlock.background = null
         }
 
-        ThemeUi.styleIconButton(btnHeart, t, false, iconTint = t.textPrimary)
+        titleBlock.setPadding(dp(6), dp(4), dp(6), dp(4))
+        btnHeart.background = ThemeUi.iconButtonBackground(t, this, false)
+        btnHeart.imageTintList = null
 
         seekBar.setTheme(t)
         applyProgressStyleSafely(seekBar, t)
         seekBar.setAnimateAllowed(Motion.enabled(this, t))
         seekBar.setPlaying(PlayerEngine.isPlaying())
-        timeText.setTextColor(t.textSecondary)
-        counterText.setTextColor(t.textSecondary)
-        durationText.setTextColor(t.textSecondary)
-        timeText.typeface = ThemeUi.typeface(t, false)
-        counterText.typeface = ThemeUi.typeface(t, false)
-        durationText.typeface = ThemeUi.typeface(t, false)
+        timeText.setTextColor(legible)
+        counterText.setTextColor(legible)
+        durationText.setTextColor(legible)
+        timeText.typeface = ThemeUi.typeface(t, false, this@MainActivity)
+        counterText.typeface = ThemeUi.typeface(t, false, this@MainActivity)
+        durationText.typeface = ThemeUi.typeface(t, false, this@MainActivity)
         for (clock in listOf(timeText, durationText, counterText)) {
             clock.setSingleLine()
             clock.fontFeatureSettings = "tnum"
@@ -1458,12 +1495,10 @@ class MainActivity : AppCompatActivity() {
         stageVis.visibility = if (visAllowed && circularVis(t.visualizer)) View.VISIBLE else View.GONE
         barVis.visibility = if (visAllowed && linearVis(t.visualizer)) View.VISIBLE else View.GONE
 
-        ThemeUi.styleIconButton(btnShuffle, t, false)
-        ThemeUi.styleIconButton(btnPrev, t, false)
-        ThemeUi.styleIconButton(btnPlay, t, true)
-        ThemeUi.styleIconButton(btnNext, t, false)
-        ThemeUi.styleIconButton(btnRepeat, t, false)
-        ThemeUi.styleIconButton(btnStop, t, false)
+        for (button in listOf(btnShuffle, btnPrev, btnPlay, btnNext, btnRepeat)) {
+            Transport.apply(button, t, button === btnPlay)
+        }
+        ThemeUi.styleIconButton(btnStop, t, false, t.textPrimary)
         applyControlSizes()
         controlsRow.gravity = Gravity.CENTER_VERTICAL or when (t.controlsAlign) {
             AppTheme.ALIGN_START -> Gravity.START
@@ -1471,14 +1506,20 @@ class MainActivity : AppCompatActivity() {
             else -> Gravity.CENTER
         }
         secondaryRow.gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
-        ThemeUi.styleChip(timerButton, t, sleepTimerEndAt > 0L)
-        timerButton.typeface = ThemeUi.typeface(t, true)
+        styleTimer(t, sleepTimerEndAt > 0L)
+        timerButton.typeface = ThemeUi.typeface(t, true, this@MainActivity)
 
         for ((view, kind) in styledCards) {
             when (kind) {
-                "hero" -> ThemeUi.styleCard(view, t, 26f, strong = true, hero = true)
-                "glass" -> ThemeUi.styleCard(view, t, 24f, strong = true, elevated = true)
-                "soft" -> ThemeUi.styleCard(view, t, 22f, strong = false, elevated = false)
+                "lens" -> {
+                    view.background = ThemeUi.lens(t, 26f, open = true)
+                    view.clipToOutline = false
+                }
+                "hero", "soft", "glass" -> {
+                    view.background = if (kind == "glass") ThemeUi.glassCard(t, 20f, 52)
+                    else ThemeUi.rounded(ThemeUi.withAlpha(t.background, 106), 18f)
+                    view.clipToOutline = false
+                }
                 "outline" -> {
                     view.background = ThemeUi.glassCard(t, 18f, 90, strong = false)
                     view.clipToOutline = true
@@ -1499,7 +1540,7 @@ class MainActivity : AppCompatActivity() {
 
         lastTrackBar.background = ThemeUi.glassCard(t, 20f, 60, strong = true)
         lastTrackName.setTextColor(t.textPrimary)
-        lastTrackName.typeface = ThemeUi.typeface(t, false)
+        lastTrackName.typeface = ThemeUi.typeface(t, false, this@MainActivity)
         ThemeUi.styleIconButton(btnLastPlay, t, true)
         ThemeUi.styleIconButton(btnLastClose, t, false)
 

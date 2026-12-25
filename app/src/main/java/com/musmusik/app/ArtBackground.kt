@@ -57,10 +57,11 @@ object ArtRenderer {
         val height = (h * scale).toInt().coerceAtLeast(1)
         val key = buildString {
             append(context != null).append('|').append(theme.id).append('|').append(theme.backgroundStyle).append('|')
-            append(theme.texture).append('|').append(theme.decoration).append('|')
+            append(theme.texture).append('|').append(theme.textureStrength).append('|').append(theme.decoration).append('|')
             append(theme.background).append('|').append(theme.backgroundEnd).append('|')
             append(theme.surface).append('|').append(theme.accent).append('|')
             append(theme.accentSecondary).append('|').append(theme.playing).append('|')
+            append(theme.playerLayout).append('|').append(theme.controlsPosition).append('|')
             append(theme.textPrimary).append('|').append(theme.darken).append('|')
             append(theme.imageUri.hashCode()).append('|').append(theme.imageBlur).append('|').append(theme.imageOpacity).append('|')
             append(theme.showDecorations).append('|').append(width).append('x').append(height)
@@ -1493,14 +1494,16 @@ object ArtRenderer {
 
     // ───────────────────────── textures ─────────────────────────
     private fun drawTexture(c: Canvas, t: AppTheme, w: Float, h: Float) {
+        if (t.textureStrength == 0) return
+        fun opacity(v: Int) = (v * t.textureStrength / 100).coerceIn(0, 255)
         when (t.texture) {
-            AppTheme.TEX_GRAIN -> grain(c, w, h, seedOf(t) + 1, (w * h / 1800f).toInt().coerceIn(200, 1400), 0xFFFFFFFF.toInt(), 34)
+            AppTheme.TEX_GRAIN -> grain(c, w, h, seedOf(t) + 1, (w * h / 1800f).toInt().coerceIn(200, 1400), 0xFFFFFFFF.toInt(), opacity(53))
             AppTheme.TEX_PAPER -> {
                 val rnd = Random(seedOf(t) + 2)
                 val p = Paint().apply { strokeWidth = 1f }
                 for (i in 0 until 120) {
                     val x = rnd.nextFloat() * w; val y = rnd.nextFloat() * h
-                    p.color = withAlpha(blend(t.textSecondary, t.background, 0.4f), 20)
+                    p.color = withAlpha(blend(t.textSecondary, t.background, 0.4f), opacity(45))
                     c.drawLine(x, y, x + 10f, y + (rnd.nextFloat() - 0.5f) * 4f, p)
                 }
             }
@@ -1508,17 +1511,17 @@ object ArtRenderer {
                 val step = max(4f, w / 70f)
                 val p = Paint().apply { strokeWidth = 1f }
                 var x = 0f
-                while (x < w) { p.color = withAlpha(0xFFFFFFFF.toInt(), 10); c.drawLine(x, 0f, x, h, p); x += step }
+                while (x < w) { p.color = withAlpha(0xFFFFFFFF.toInt(), opacity(19)); c.drawLine(x, 0f, x, h, p); x += step }
                 var y = 0f
-                while (y < h) { p.color = withAlpha(0xFF000000.toInt(), 12); c.drawLine(0f, y, w, y, p); y += step }
+                while (y < h) { p.color = withAlpha(0xFF000000.toInt(), opacity(21)); c.drawLine(0f, y, w, y, p); y += step }
             }
             AppTheme.TEX_SCANLINES -> {
-                val p = Paint().apply { color = withAlpha(0xFF000000.toInt(), 28); strokeWidth = 1.5f }
+                val p = Paint().apply { color = withAlpha(0xFF000000.toInt(), opacity(28)); strokeWidth = 1.5f }
                 var y = 0f
                 while (y < h) { c.drawLine(0f, y, w, y, p); y += 4f }
             }
             AppTheme.TEX_DOTS -> {
-                val p = Paint().apply { color = withAlpha(t.accent, 40) }
+                val p = Paint().apply { color = withAlpha(t.accent, opacity(40)) }
                 val step = max(12f, w / 24f)
                 var y = step / 2f
                 var row = 0
@@ -1529,7 +1532,7 @@ object ArtRenderer {
                 }
             }
             AppTheme.TEX_GRID -> {
-                val p = Paint().apply { color = withAlpha(t.accent, 24); strokeWidth = 1f }
+                val p = Paint().apply { color = withAlpha(t.accent, opacity(24)); strokeWidth = 1f }
                 val step = max(18f, w / 14f)
                 var x = 0f
                 while (x < w) { c.drawLine(x, 0f, x, h, p); x += step }
@@ -1540,7 +1543,7 @@ object ArtRenderer {
                 val rnd = Random(seedOf(t) + 4)
                 val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
                 for (i in 0 until 24) {
-                    p.color = withAlpha(if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(), 14)
+                    p.color = withAlpha(if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(), opacity(14))
                     p.strokeWidth = w * (0.01f + rnd.nextFloat() * 0.04f)
                     val y = rnd.nextFloat() * h
                     c.drawLine(-w * 0.1f, y, w * 1.1f, y + (rnd.nextFloat() - 0.5f) * h * 0.1f, p)
@@ -1551,7 +1554,7 @@ object ArtRenderer {
                 val p = Paint().apply { strokeWidth = 1f }
                 for (i in 0 until 160) {
                     val x = rnd.nextFloat() * w; val y = rnd.nextFloat() * h
-                    p.color = withAlpha(t.textSecondary, 18)
+                    p.color = withAlpha(t.textSecondary, opacity(37))
                     c.drawLine(x, y, x + rnd.nextFloat() * 12f, y + (rnd.nextFloat() - 0.5f) * 4f, p)
                 }
             }
