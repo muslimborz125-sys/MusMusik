@@ -132,7 +132,7 @@ fun View.rotateBy(angle: Float, duration: Long = 300L): ObjectAnimator {
 
 /** Convenience extension: pulse glow. */
 fun View.pulseGlow(theme: AppTheme, baseDuration: Long = 2000L): ObjectAnimator {
-    return ObjectAnimator.ofInt(this, "alpha", Color.alpha(theme.accent), 0).apply {
+    return ObjectAnimator.ofFloat(this, View.ALPHA, Color.alpha(theme.accent) / 255f, 0f).apply {
         this.duration = baseDuration
         repeatCount = ObjectAnimator.INFINITE
         repeatMode = ObjectAnimator.REVERSE

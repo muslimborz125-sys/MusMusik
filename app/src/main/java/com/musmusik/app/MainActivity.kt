@@ -1194,7 +1194,7 @@ class MainActivity : AppCompatActivity() {
             }
             AppTheme.LAYOUT_GLASS -> {
                 add(topBar, matchWrap(0))
-                val panel = LinearLayout(this).apply {
+                val panel = GlassPanel(this, backgroundView).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(14), dp(14), dp(12))
                 }
@@ -1437,8 +1437,9 @@ class MainActivity : AppCompatActivity() {
             AppTheme.LAYOUT_POSTER, AppTheme.LAYOUT_MAGAZINE -> 12f
             else -> 13.5f
         }
-        artistText.isAllCaps = t.playerLayout == AppTheme.LAYOUT_POSTER || t.playerLayout == AppTheme.LAYOUT_MAGAZINE
-        artistText.letterSpacing = if (artistText.isAllCaps) 0.10f else 0.02f
+        val uppercase = t.playerLayout == AppTheme.LAYOUT_POSTER || t.playerLayout == AppTheme.LAYOUT_MAGAZINE
+        artistText.setAllCaps(uppercase)
+        artistText.letterSpacing = if (uppercase) 0.10f else 0.02f
         val photo = t.backgroundStyle.startsWith("scene_") || t.imageUri.isNotEmpty() ||
             t.playerLayout == StudioCollection.IMMERSIVE || t.backgroundStyle == AppTheme.BG_GEOMETRIC
         if (photo) {
@@ -1517,8 +1518,7 @@ class MainActivity : AppCompatActivity() {
         for ((view, kind) in styledCards) {
             when (kind) {
                 "lens" -> {
-                    view.background = ThemeUi.lens(t, 26f, open = true)
-                    view.clipToOutline = false
+                    (view as GlassPanel).style(t)
                 }
                 "hero", "soft", "glass" -> {
                     view.background = if (kind == "glass") ThemeUi.glassCard(t, 20f, 52)

@@ -1465,8 +1465,11 @@ object ArtRenderer {
         val a = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(t.accent, 210) }
         val b = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(t.accentSecondary, 200) }
         val c1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(t.textPrimary, 30) }
-        c.drawCircle(w * 0.18f, h * 0.2f, w * 0.16f, a)
-        c.drawRect(w * 0.62f, h * 0.08f, w * 0.94f, h * 0.36f, b)
+        // The magazine layout puts the title at the upper left and the time
+        // controls below the artwork. Keep saturated shapes in the art band.
+        val editorial = t.playerLayout == AppTheme.LAYOUT_MAGAZINE
+        c.drawCircle(w * 0.18f, h * (if (editorial) 0.355f else 0.2f), w * 0.16f, a)
+        c.drawRect(w * 0.67f, h * 0.09f, w * 0.94f, h * 0.36f, b)
         val tri = Path().apply {
             moveTo(w * 0.5f, h * 0.72f); lineTo(w * 0.78f, h * 0.94f); lineTo(w * 0.24f, h * 0.94f); close()
         }
@@ -1474,7 +1477,10 @@ object ArtRenderer {
         c.drawLine(0f, h * 0.5f, w, h * 0.5f, Paint().apply {
             color = withAlpha(t.textPrimary, 70); strokeWidth = max(2f, w * 0.006f)
         })
-        c.drawRect(w * 0.08f, h * 0.56f, w * 0.2f, h * 0.68f, a)
+        if (editorial) {
+            a.color = 0xffe6a921.toInt()
+            c.drawRect(w * 0.75f, h * 0.45f, w * 0.9f, h * 0.59f, a)
+        } else c.drawRect(w * 0.08f, h * 0.56f, w * 0.2f, h * 0.68f, a)
     }
 
     private fun drawNoiseBg(c: Canvas, t: AppTheme, w: Float, h: Float) {
@@ -1818,7 +1824,7 @@ class BackgroundView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
     private var theme: AppTheme = defaultTheme()
-    private val sceneFrame = SceneFrame(this)
+    internal val sceneFrame = SceneFrame(this)
     private var resolution = 1440
     private var backdrop: Bitmap? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)

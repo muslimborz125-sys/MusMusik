@@ -93,6 +93,8 @@ internal object SceneArt {
 /** Per-view frame kept outside the global LRU so animation never decodes a background. */
 internal class SceneFrame(private val view: android.view.View) {
     private var frame: Bitmap? = null
+    val currentFrame: Bitmap? get() = frame
+    var onFrameReady: (() -> Unit)? = null
     private var work: Future<*>? = null
     private var token = 0
     private var spec: AppTheme? = null
@@ -129,6 +131,7 @@ internal class SceneFrame(private val view: android.view.View) {
                 if (token == generation) {
                     frame = it
                     view.invalidate()
+                    onFrameReady?.invoke()
                 }
             }
         }

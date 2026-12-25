@@ -114,6 +114,7 @@ object ScanReportExporter {
         return sb.toString()
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun saveModern(context: Context, content: String): String {
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI

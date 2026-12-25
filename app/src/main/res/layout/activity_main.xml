@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/playerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -35,7 +36,7 @@
             android:padding="10dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_queue"
-            android:tint="#FFF3F4F8"
+            app:tint="#FFF3F4F8"
             android:contentDescription="Очередь" />
     </LinearLayout>
 
@@ -76,7 +77,7 @@
             android:padding="11dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/heart_empty"
-            android:tint="#FFFF4D8F"
+            app:tint="#FFFF4D8F"
             android:contentDescription="Избранное" />
 
         <LinearLayout
@@ -186,7 +187,7 @@
             android:padding="11dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_shuffle"
-            android:tint="#FFF3F4F8"
+            app:tint="#FFF3F4F8"
             android:contentDescription="Перемешивание" />
 
         <ImageButton
@@ -197,7 +198,7 @@
             android:padding="13dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_prev"
-            android:tint="#FFF3F4F8"
+            app:tint="#FFF3F4F8"
             android:contentDescription="Назад" />
 
         <ImageButton
@@ -209,7 +210,7 @@
             android:background="@drawable/bg_circle"
             android:padding="22dp"
             android:src="@drawable/ic_play"
-            android:tint="#FFFFFFFF"
+            app:tint="#FFFFFFFF"
             android:contentDescription="Играть" />
 
         <ImageButton
@@ -220,7 +221,7 @@
             android:padding="13dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_next"
-            android:tint="#FFF3F4F8"
+            app:tint="#FFF3F4F8"
             android:contentDescription="Вперёд" />
 
         <ImageButton
@@ -230,7 +231,7 @@
             android:padding="11dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_repeat"
-            android:tint="#FFF3F4F8"
+            app:tint="#FFF3F4F8"
             android:contentDescription="Повтор" />
 
     </LinearLayout>
@@ -250,7 +251,7 @@
             android:padding="10dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_stop"
-            android:tint="#FFB8BCC8"
+            app:tint="#FFB8BCC8"
             android:contentDescription="Стоп" />
 
     </LinearLayout>
@@ -283,7 +284,7 @@
             android:padding="10dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_play"
-            android:tint="#FFB388FF"
+            app:tint="#FFB388FF"
             android:contentDescription="Играть" />
 
         <ImageButton
@@ -293,7 +294,7 @@
             android:padding="10dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_close"
-            android:tint="#FFB8BCC8"
+            app:tint="#FFB8BCC8"
             android:contentDescription="Убрать" />
 
     </LinearLayout>

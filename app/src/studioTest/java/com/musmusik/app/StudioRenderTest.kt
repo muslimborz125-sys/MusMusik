@@ -185,7 +185,20 @@ class StudioRenderTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-port-xhdpi")
-    fun pickerPreviewAndCancelAreNonDestructive() {
+    fun pickerPreviewAndCancelAreNonDestructive() = checkPicker("picker")
+
+    @Test @Config(qualifiers = "w320dp-h640dp-port-xhdpi")
+    fun pickerWithEnlargedTextKeepsActionsOnScreen() {
+        val previous = org.robolectric.RuntimeEnvironment.getFontScale()
+        try {
+            org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+            checkPicker("picker-large")
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(previous)
+        }
+    }
+
+    private fun checkPicker(name: String) {
         val a = Robolectric.buildActivity(ThemeSettingsActivity::class.java)
         val screen = a.get()
         AppearanceSettings.setReduceMotion(screen, true)
@@ -222,7 +235,7 @@ class StudioRenderTest {
         val dialog = open()
         val frame = render(dialog.window!!.decorView, 600, 1140)
         File("build/studio").mkdirs()
-        File("build/studio/picker.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File("build/studio/$name.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
         frame.recycle()
         dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
         val intent = shadowOf(screen).nextStartedActivity
@@ -236,6 +249,35 @@ class StudioRenderTest {
         open().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, selected)
+        a.pause().stop().destroy()
+    }
+
+    @Test fun glassSamplesTheCurrentSceneAndReleasesItOnDetach() {
+        val a = Robolectric.buildActivity(MainActivity::class.java)
+        val screen = a.get()
+        ThemeManager.setActive(screen, "p40")
+        AppearanceSettings.setReduceMotion(screen, true)
+        shadowOf(screen.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        a.setup()
+        val root = screen.findViewById<android.view.ViewGroup>(android.R.id.content)
+        val frame = root.getChildAt(0) as android.view.ViewGroup
+        val scene = frame.getChildAt(0) as BackgroundView
+        assertNotNull(scene.sceneFrame.onFrameReady)
+        val t = ThemeManager.current(screen)
+        render(root, 780, 1570).recycle()
+        SceneArt.request(screen, t, 300, 640) {}.get(15, java.util.concurrent.TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(scene.sceneFrame.currentFrame)
+        val normal = render(root, 780, 1570)
+        AppearanceSettings.setPerformanceMode(screen, true)
+        a.pause().resume()
+        val fast = render(root, 780, 1570)
+        assertFalse(normal.sameAs(fast))
+        normal.recycle()
+        fast.recycle()
+        ThemeManager.setActive(screen, "lofi")
+        a.pause().resume()
+        assertNull(scene.sceneFrame.onFrameReady)
         a.pause().stop().destroy()
     }
 

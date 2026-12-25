@@ -188,6 +188,7 @@ class WaveSeekBar @JvmOverloads constructor(
     }
 
     private var theme: AppTheme = defaultTheme()
+    private var inputTheme: AppTheme? = null
     private var style: String = AppTheme.PROGRESS_GRADIENT
     private var progressValue: Int = 0
     private var maxValue: Int = 1
@@ -250,7 +251,15 @@ class WaveSeekBar @JvmOverloads constructor(
     fun setOnSeekListener(l: OnSeekListener?) { listener = l }
 
     fun setTheme(t: AppTheme) {
-        theme = t
+        if (inputTheme != t) {
+            inputTheme = t
+            // Light accent colours still need to stand out on paper and pastel scenes.
+            val start = ThemeUi.readable(t.accent, t.background, 3.0)
+            val end = ThemeUi.readable(t.accentSecondary, t.background, 3.0)
+            val active = ThemeUi.readable(t.playing, t.background, 3.0)
+            theme = if (start == t.accent && end == t.accentSecondary && active == t.playing) t
+                else t.copy(accent = start, accentSecondary = end, playing = active)
+        }
         style = t.progressStyle
         updateTicker()
         invalidate()

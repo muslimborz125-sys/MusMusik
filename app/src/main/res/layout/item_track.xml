@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/trackItemRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -71,7 +72,7 @@
             android:layout_marginStart="6dp"
             android:visibility="gone"
             android:src="@drawable/ic_circle_outline"
-            android:tint="#FFB388FF"
+            app:tint="#FFB388FF"
             android:contentDescription="Выбор" />
 
         <ImageView
@@ -81,7 +82,7 @@
             android:layout_marginStart="2dp"
             android:padding="5dp"
             android:src="@drawable/ic_more_vert"
-            android:tint="#FFB8BCC8"
+            app:tint="#FFB8BCC8"
             android:contentDescription="Меню" />
 
     </LinearLayout>

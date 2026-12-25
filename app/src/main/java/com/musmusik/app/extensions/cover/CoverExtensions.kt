@@ -57,6 +57,17 @@ private fun cos(angle: Double): Float = kotlin.math.cos(angle).toFloat()
 private fun sin(angle: Float): Float = kotlin.math.sin(angle.toDouble()).toFloat()
 private fun sin(angle: Double): Float = kotlin.math.sin(angle).toFloat()
 
+/** Old releases can only use convex paths as outlines. */
+@Suppress("DEPRECATION")
+private fun android.graphics.Outline.setShape(path: Path, view: View) {
+    when {
+        path.isEmpty || view.width <= 0 || view.height <= 0 -> setEmpty()
+        android.os.Build.VERSION.SDK_INT >= 30 -> setPath(path)
+        path.isConvex -> setConvexPath(path)
+        else -> setRoundRect(0, 0, view.width, view.height, min(view.width, view.height) * .1f)
+    }
+}
+
 private fun android.graphics.Outline.setRoundRectF(left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
     setRoundRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt(), radius)
 }
@@ -261,7 +272,7 @@ private fun ImageView.setCoverMask(theme: AppTheme, context: Context) {
                 lineTo(0f, cut)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -291,7 +302,7 @@ private fun ImageView.setCoverCinema(theme: AppTheme, context: Context) {
                 lineTo(0f, h * 0.11f)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -324,7 +335,7 @@ private fun ImageView.setCoverHex(theme: AppTheme, context: Context) {
                 }
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -357,7 +368,7 @@ private fun ImageView.setCoverGem(theme: AppTheme, context: Context) {
                 }
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -398,7 +409,7 @@ private fun ImageView.setCoverArtDeco(theme: AppTheme, context: Context) {
                 lineTo(step * 4, 0f)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
     
@@ -438,7 +449,7 @@ private fun ImageView.setCoverArtOrganic(theme: AppTheme, context: Context) {
                 points.forEach { if (it == points.first()) moveTo(it.first, it.second) else lineTo(it.first, it.second) }
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -470,7 +481,7 @@ private fun ImageView.setCoverArtStained(theme: AppTheme, context: Context) {
                 lineTo(0f, h - paneHeight)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -522,7 +533,7 @@ private fun ImageView.setCoverArtGeometric(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -572,7 +583,7 @@ private fun ImageView.setCoverArtOil(theme: AppTheme, context: Context) {
                 lineTo(offset, h - offset)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -613,7 +624,7 @@ private fun ImageView.setCoverArtPixel(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -649,7 +660,7 @@ private fun ImageView.setCoverArtGlassBlock(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
@@ -691,7 +702,7 @@ private fun ImageView.setCoverArtMosaic(theme: AppTheme, context: Context) {
                 lineTo(0f, h)
                 close()
             }
-            outline.setPath(path)
+            outline.setShape(path, v)
         }
     }
 }
