@@ -1,7 +1,7 @@
 name: Studio checks
 on:
   push:
-    branches: [design/aurora-studio]
+    branches: [design/aurora-studio, design/studio-refinement]
 permissions:
   contents: read
 jobs:
@@ -20,7 +20,7 @@ jobs:
         with:
           gradle-version: '8.5'
       - name: Test the catalog and render the player
-        run: gradle --init-script studio-tests.gradle testDebugUnitTest --tests '*StudioRenderTest*' --tests '*NewFeaturesTest.themeCatalog*'
+        run: gradle --init-script studio-tests.gradle testDebugUnitTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
