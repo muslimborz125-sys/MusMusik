@@ -74,6 +74,12 @@ class StudioRenderTest {
             val preview = ThemePreviewView(screen)
             preview.setTheme(t)
             render(preview, 308, 526).recycle()
+            SceneArt.request(screen,t,89,177) {}.get(15,java.util.concurrent.TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            val sample = render(preview,308,526)
+            val samples=File(outDir,"previews").apply { mkdirs() }
+            File(samples,t.id+".png").outputStream().use { sample.compress(Bitmap.CompressFormat.PNG,100,it) }
+            sample.recycle()
         }
         activity.pause().stop().destroy()
     }
@@ -448,7 +454,18 @@ class StudioRenderTest {
             render(root, 640, 1160).recycle()
             val dial = activity.findViewById<WaveSeekBar>(R.id.seekBar)
             val art = activity.findViewById<ArtworkView>(R.id.coverImage)
+            val time = activity.findViewById<View>(R.id.timeText)
+            val duration = activity.findViewById<View>(R.id.durationText)
+            val counter = activity.findViewById<View>(R.id.counterText)
+            assertSame(name,time.parent,duration.parent)
+            assertSame(name,counter.parent,duration.parent)
             assertSame(name, art.parent, dial.parent)
+            val row = time.parent as android.widget.LinearLayout
+            val group = row.parent as android.widget.LinearLayout
+            var anchor = dial.parent as View
+            while(anchor.parent !== group) anchor = anchor.parent as View
+            assertEquals(name,group.indexOfChild(anchor)+1,group.indexOfChild(row))
+            assertTrue(name,time.width>0 && duration.width>0)
             assertEquals(name, dial.width, dial.height)
             assertTrue(name, dial.width > art.width && art.width > 0)
             val rect = android.graphics.Rect(0, 0, dial.width, dial.height)
@@ -463,6 +480,54 @@ class StudioRenderTest {
         assertNotSame(activity.findViewById<View>(R.id.coverImage).parent, activity.findViewById<View>(R.id.seekBar).parent)
         ThemeManager.clearOverrides(activity)
         a.pause().stop().destroy()
+    }
+
+    @Test fun newTracksRespectMotionAndTheSelectedPosition() {
+        val ctx=org.robolectric.RuntimeEnvironment.getApplication() as Application
+        for (name in listOf("coast","p49","p12","p19","p48")) {
+            val t=ThemeCatalog.byId(name)!!
+            val view=WaveSeekBar(ctx)
+            view.setTheme(t)
+            view.setMaxDuration(10000)
+            view.setProgressMs(4810)
+            view.setAnimateAllowed(false)
+            view.setPlaying(true)
+            val still=render(view,620,104)
+            assertTrue(name,still.sameAs(render(view,620,104)))
+            view.showSample(1.7f)
+            val sample=render(view,620,104)
+            assertFalse(name,still.sameAs(sample))
+            assertEquals(name,4810,view.progress())
+            view.setProgressMs(9900)
+            val end=render(view,620,104)
+            assertFalse(name,end.sameAs(sample))
+            listOf(still,sample,end).forEach { it.recycle() }
+        }
+    }
+
+    @Test fun monochromeAndNoirKeepRealAlbumColoursAtBottomRight() {
+        val a=Robolectric.buildActivity(MainActivity::class.java)
+        val activity=a.get()
+        AppearanceSettings.setReduceMotion(activity,true)
+        shadowOf(activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val original=Bitmap.createBitmap(380,380,Bitmap.Config.ARGB_8888)
+        original.eraseColor(0xff09dc2f.toInt())
+        for ((i,id) in listOf("p07","p36").withIndex()) {
+            ThemeManager.setActive(activity,id)
+            if(i==0) a.setup() else a.pause().resume()
+            val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+            val art=activity.findViewById<ArtworkView>(R.id.coverImage)
+            art.setCover(original,"Проверка цвета")
+            val frame=render(root,780,1570)
+            val r=android.graphics.Rect(0,0,art.width,art.height)
+            root.offsetDescendantRectToMyCoords(art,r)
+            assertTrue(id,r.left>root.width/2 && r.top>root.height/2)
+            assertEquals(id,0xff09dc2f.toInt(),frame.getPixel(r.centerX(),r.centerY()))
+            assertNotEquals(id,0xff09dc2f.toInt(),frame.getPixel(390,240))
+            frame.recycle()
+        }
+        a.pause().stop().destroy()
+        original.recycle()
     }
 
     @Test fun shadeNotificationControlsDriveTheQueue() {

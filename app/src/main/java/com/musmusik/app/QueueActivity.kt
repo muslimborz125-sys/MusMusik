@@ -92,7 +92,7 @@ class QueueActivity : AppCompatActivity() {
                 bg.setDynamicColors(null, null, null)
             }
         }
-        findViewById<View>(R.id.queueRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        findViewById<View>(R.id.queueRoot)?.background = ThemeUi.gradient(ThemeUi.withAlpha(theme.background,175),ThemeUi.withAlpha(theme.background,75))
         findViewById<TextView>(R.id.queueTitle)?.let {
             it.setTextColor(theme.textPrimary)
             it.typeface = ThemeUi.typeface(theme, true, this@QueueActivity)
@@ -152,13 +152,11 @@ class QueueActivity : AppCompatActivity() {
                 else ThemeUi.normalRowBackground(theme, v.context)
                 row.clipToOutline = true
                 row.elevation = if (current && theme.glow) dp(3).toFloat() else 0f
-                if (current) {
-                    t1.setTextColor(theme.playing)
-                    t2.setTextColor(theme.playing)
-                } else {
-                    t1.setTextColor(theme.textPrimary)
-                    t2.setTextColor(theme.textSecondary)
-                }
+                t1.setTextColor(ThemeUi.trackInk(theme,current))
+                t2.setTextColor(ThemeUi.trackInk(theme,current,true))
+                number.background = if (current && Atelier.custom(theme.controlFinish)) MaterialFace(theme,true) else null
+                if(current && number.background != null) number.setTextColor(MaterialFace.symbol(theme,true))
+                number.minHeight = dp(34)
                 val meta = MetadataStore.get(q[position])
                 t1.text = meta?.title?.takeIf { it.isNotBlank() }
                     ?: PlayerEngine.queueTitleAt(position)

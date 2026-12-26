@@ -24,12 +24,20 @@ internal class GlassPanel(context: Context, private val source: BackgroundView) 
     private var frame: Bitmap? = null
     private var overlay: Drawable? = null
     private var refract = false
+    private var separate = false
+    private val childLocation = IntArray(2)
+    private val bevel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x99ffffff.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = resources.displayMetrics.density
+    }
 
     init { setWillNotDraw(false) }
 
     fun style(t: AppTheme) {
         refract = !AppearanceSettings.effectsOff(context)
-        overlay = ThemeUi.lens(t, 26f, open = true)
+        separate = t.controlFinish == "crystal"
+        overlay = if (separate) null else ThemeUi.lens(t, 26f, open = true)
         if (!refract) releaseShader()
         invalidate()
     }
@@ -68,6 +76,31 @@ internal class GlassPanel(context: Context, private val source: BackgroundView) 
             val y = pos[1] - origin[1]
             val w = width.toFloat()
             val h = height.toFloat()
+            if (separate) {
+                // Refraction belongs to the individual lenses. Leave the space
+                // between controls and the art open to the original photograph.
+                fun lens(child: android.view.View) {
+                    if (child.visibility != VISIBLE) return
+                    if (child is android.view.ViewGroup) {
+                        for (i in 0 until child.childCount) lens(child.getChildAt(i))
+                        return
+                    }
+                    if (child !is android.widget.ImageButton && child !is ArtworkView) return
+                    child.getLocationInWindow(childLocation)
+                    val l = (childLocation[0] - pos[0]).toFloat()
+                    val top = (childLocation[1] - pos[1]).toFloat()
+                    pane.set(l,top,l+child.width,top+child.height)
+                    val zoom = if (child is ArtworkView) 1.075f else 1.24f
+                    val r = if (child is ArtworkView) radius else pane.height()/2
+                    matrix.setScale(source.width*zoom/image.width,source.height*zoom/image.height)
+                    matrix.postTranslate((1-zoom)*pane.centerX()-x*zoom,(1-zoom)*pane.centerY()-y*zoom)
+                    paint.shader?.setLocalMatrix(matrix)
+                    canvas.drawRoundRect(pane,r,r,paint)
+                    canvas.drawRoundRect(pane,r,r,bevel)
+                }
+                for(i in 0 until childCount) lens(getChildAt(i))
+                return
+            }
             // The narrow bevel bends the light more than the centre of the pane.
             // Both samples reuse the bounded background and the same shader.
             for (i in 0..1) {

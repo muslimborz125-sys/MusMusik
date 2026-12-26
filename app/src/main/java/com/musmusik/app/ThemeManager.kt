@@ -509,11 +509,37 @@ object ThemeUi {
             }
         }
 
-    fun playingRowBackground(theme: AppTheme, context: Context): Drawable =
-        rounded(blend(theme.surface, theme.accent, .115f), cornerRadius(theme, 15f))
+    fun playingRowBackground(theme: AppTheme, context: Context): Drawable {
+        val surface = blend(theme.surface, theme.accent,.09f)
+        val active = gradient(blend(surface,theme.accent,.09f),surface,GradientDrawable.Orientation.LEFT_RIGHT)
+        active.cornerRadius = dpF(context,cornerRadius(theme,15f))
+        active.setStroke(dp(context,1),withAlpha(theme.accent,135))
+        return active
+    }
 
-    fun normalRowBackground(theme: AppTheme, context: Context): Drawable =
-        rounded(withAlpha(theme.surface, if (theme.libraryLayout == "minimal") 178 else 210), cornerRadius(theme, 13f))
+    fun normalRowBackground(theme: AppTheme, context: Context): Drawable {
+        val row = glassCard(theme,13f,39,strong=true)
+        if(theme.libraryLayout=="minimal") row.setColor(withAlpha(theme.surface,180))
+        return row
+    }
+
+    fun styleRowMenu(view: ImageView, theme: AppTheme, active: Boolean) {
+        val decorated = Atelier.custom(theme.controlFinish) && (active || theme.libraryLayout == "cards")
+        view.background = if (decorated) MaterialFace(theme,false) else null
+        view.imageTintList = ColorStateList.valueOf(if (decorated) MaterialFace.symbol(theme,false)
+            else readable(theme.textSecondary,theme.surface))
+        view.isSoundEffectsEnabled = false
+    }
+
+    fun trackInk(t: AppTheme,playing: Boolean,detail: Boolean = false): Int {
+        val bg = if(playing) blend(t.surface,t.accent,.12f) else t.surface
+        val color = when {
+            detail -> t.textSecondary
+            playing -> t.playing
+            else -> t.textPrimary
+        }
+        return readable(color,bg)
+    }
 
     fun miniBackground(t: AppTheme): GradientDrawable {
         val radius = when (t.miniStyle) { "strip" -> 3f; "float" -> 32f; "sleeve" -> 12f; else -> 20f }
@@ -682,8 +708,13 @@ object ThemeUi {
     }
 
     fun styleTab(view: TextView, theme: AppTheme, selected: Boolean) {
-        view.background = if (selected) rounded(withAlpha(theme.accent, 36), cornerRadius(theme, 14f)) else null
-        view.setTextColor(if (selected) theme.textPrimary else theme.textSecondary)
+        view.background = when {
+            !selected -> null
+            Atelier.custom(theme.controlFinish) -> MaterialFace(theme,false)
+            else -> rounded(withAlpha(theme.accent,36),cornerRadius(theme,14f))
+        }
+        view.setTextColor(if (selected && Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,false)
+            else readable(if(selected) theme.textPrimary else theme.textSecondary,theme.background))
         view.typeface = typeface(theme, selected, view.context)
         view.isSelected = selected
         view.letterSpacing = .01f

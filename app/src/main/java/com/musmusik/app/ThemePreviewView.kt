@@ -73,20 +73,28 @@ class ThemePreviewView @JvmOverloads constructor(
         if (running) postInvalidateDelayed(50)
         val fraction = if (running) (.42f + .38f * kotlin.math.sin(phase * 1.4f)) else .42f
         val w = 360f
-        val h = height * w / width
-        val portrait = h > 405f
+        // Preserve the portrait composition in landscape editor slots. The space
+        // beside it shows the selected components enlarged for easier inspection.
+        val wide = whole && height * w / width < 525f
+        val sceneWidth = if (wide) (height/2).coerceAtLeast(1) else width
+        val h = height * w / sceneWidth
         val layout = t.playerLayout
-        val wide = !portrait && whole
         val outer = min(width, height) * .067f
         c.save()
         c.clipPath(Path().apply { addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), outer, outer, Path.Direction.CW) })
+        if (wide) c.drawColor(t.background)
+        c.save()
+        c.clipRect(0,0,sceneWidth,height)
         if (whole && layout == StudioCollection.IMMERSIVE && t.imageUri.isBlank()) {
             val identity = PlayerEngine.currentUri() ?: t.id
-            album.draw(c, t, PlayerEngine.cover, identity.hashCode(), width, height, 430)
+            album.draw(c, t, PlayerEngine.cover, identity.hashCode(), sceneWidth, height, 430)
         } else if (component !in listOf("coverStyle", "visualizer", "progressStyle", "typography", "buttonShape", "controlFinish")) {
-            scene.draw(c, t, width, height, if (width > height) 640 else 430)
+            scene.draw(c, t, sceneWidth, height, if (width > height) 640 else 430)
         } else c.drawColor(t.background)
-        c.scale(width / w, width / w)
+        c.restore()
+        c.save()
+        c.clipRect(0,0,sceneWidth,height)
+        c.scale(sceneWidth / w, sceneWidth / w)
 
         fun box(x: Float, y: Float, bw: Float, bh: Float, radius: Float, color: Int) {
             ink.color = color
@@ -130,6 +138,7 @@ class ThemePreviewView @JvmOverloads constructor(
             if (t.visualizer == AppTheme.VIS_OFF) return
             analyzer.setTheme(t)
             analyzer.setMode(t.visualizer)
+            analyzer.setReducedMotion(!running)
             analyzer.setPreviewSample(phase)
             if (t.visualizerOpacity < 100) c.saveLayerAlpha(x, y, x + width, y + height, t.visualizerOpacity * 255 / 100)
             widget(c, analyzer, x, y, width, height)
@@ -159,8 +168,7 @@ class ThemePreviewView @JvmOverloads constructor(
             key(R.drawable.ic_repeat, cx + 113*scale, 42*scale, 19*scale)
         }
         val list = component == "libraryLayout"
-        val linear = t.visualizer in Atelier.linear || t.visualizer in listOf("bars", "mirror", "wave", "lines", "spectrum_wave",
-            "wave_particle", "frequency_band", "spatial_3d", "heart_beat", "meter")
+        val linear = linearVis(t.visualizer)
         when {
             component == "coverStyle" || component == "coverSize" -> {
                 val side = min(w, h) * when (t.coverSize) { "small" -> .54f; "medium" -> .7f; "large" -> .99f; else -> .89f }
@@ -207,6 +215,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 if (pulse) {
                     analyzer.setTheme(t)
                     analyzer.setMode("mini")
+                    analyzer.setReducedMotion(!running)
                     analyzer.setPreviewSample(phase)
                     widget(c, analyzer, 188f, h * .5f - 19, 42f, 38f)
                 }
@@ -238,78 +247,113 @@ class ThemePreviewView @JvmOverloads constructor(
             }
             component in listOf("backgroundStyle", "texture", "decoration") -> Unit
             else -> {
-                val station = layout == StudioCollection.STATION
-                val deck = layout == StudioCollection.DECK
                 val reactor = layout == StudioCollection.REACTOR
+                val gallery = layout == StudioCollection.GALLERY
                 val print = layout in listOf(StudioCollection.TYPE, "poster", "magazine")
-                val sideText = layout in listOf(StudioCollection.SCENE, StudioCollection.IMMERSIVE, "compact", "split", StudioCollection.DECK) || station
-                val rightHandArt = !wide && (layout == StudioCollection.IMMERSIVE ||
-                    (layout == StudioCollection.SCENE && t.backgroundStyle in rightAlignedScenes))
-                val baseSide = when {
-                    wide -> min(h*.66f, 137f)
-                    sideText -> if (deck || layout == "split") 99f else 77f
-                    layout == StudioCollection.GALLERY -> 104f
-                    reactor -> 70f
-                    layout == "minimal" -> 130f
-                    else -> min(h*.40f, 246f)
+                val sideText = layout in listOf(StudioCollection.SCENE, StudioCollection.IMMERSIVE,
+                    "compact","split",StudioCollection.DECK,StudioCollection.STATION)
+                val right = layout == StudioCollection.IMMERSIVE ||
+                    (layout == StudioCollection.SCENE && t.backgroundStyle in rightAlignedScenes)
+                val galleryEnd = gallery && t.backgroundStyle in listOf("scene_b1","scene_g6","scene_c2")
+                val radial = !linear && t.visualizer != "off"
+                val area = if (sideText || reactor) 114f else if (layout==StudioCollection.SLEEVE) 210f else 322f
+                val natural = coverPixels(t,w,h,1f).toFloat()
+                val room = if (print) h-345f else h-322f
+                val maxSide = min(area,room.coerceAtLeast(92f))
+                val stage = min(maxSide,when {
+                    t.hasDial -> natural*if(radial) 1.52f else 1.23f
+                    radial -> natural*1.32f
+                    else -> natural+6f
+                })
+                val side = when {
+                    t.hasDial && radial -> stage*.78f
+                    t.hasDial -> stage
+                    radial -> stage*.66f
+                    else -> min(natural,stage)
                 }
-                val sizeFactor = when (t.coverSize) { "small" -> .76f; "medium" -> .9f; "large" -> 1.12f; else -> 1f }
-                val densityFactor = when (t.density) { "compact" -> .86f; "spacious" -> 1.08f; else -> 1f }
-                val side = (baseSide * t.coverScale / 100f * densityFactor * sizeFactor)
-                    .coerceAtMost(if (wide) min(130f, h*.85f) else if (sideText) 107f else min(h*.45f, 297f))
-                val cx = if (wide) 242f else when (t.controlsAlign) { "start" -> 153f; "end" -> 207f; else -> 180f }
-                val cy = if (wide) h*.78f else if (t.controlsPosition == "top") 86f else h - 80f
-                val ty = when {
-                    wide -> h*.35f
-                    print || reactor -> 92f
-                    layout == "split" || layout == "compact" -> h*.355f
-                    else -> h - 226f
+                val topControls = t.controlsPosition == "top"
+                val cx = when(t.controlsAlign) { "start" -> 149f; "end" -> 211f; else -> 180f }
+                val cy = when {
+                    topControls -> 96f
+                    reactor || layout==StudioCollection.TYPE -> h-168
+                    else -> h-106
                 }
-                val left = when {
-                    wide -> 13f
-                    rightHandArt -> w - 20 - side
-                    sideText || layout == StudioCollection.GALLERY || reactor -> 18f
-                    layout == StudioCollection.TYPE || layout == StudioCollection.SLEEVE -> w - 24 - side
-                    else -> (w-side)/2
+                val seekY = if (reactor || layout==StudioCollection.TYPE || topControls) h-121 else h-191
+                val textFirst = print || reactor
+                val topStart = if(topControls) 162f else 88f
+                val titleY = when {
+                    textFirst -> topStart+14
+                    layout=="compact" || layout=="split" -> (h-160f)*.58f
+                    t.hasDial && !sideText -> h-199f
+                    else -> seekY - if(linear) 81f else 56f
                 }
-                val top = when {
-                    wide -> (h-side)/2f
-                    sideText -> ty-32f
-                    reactor -> h-245f
-                    layout == StudioCollection.GALLERY -> ty-side-6
-                    print -> 144f
-                    else -> (h-side-212f)*.51f + 24
+                val x = when {
+                    right || galleryEnd || layout==StudioCollection.TYPE || layout==StudioCollection.SLEEVE -> w-stage-19
+                    sideText || reactor || gallery -> 18f
+                    else -> (w-stage)/2
                 }
-                if (wide || layout == "glass") {
-                    val l = if (wide) 142f else 11f
-                    val y = if (wide) 8f else if (layout == "glass") 55f else ty - 50
-                    box(l, y, w-l-10, h-y-12, 21f, ThemeUi.withAlpha(t.surface, if (wide) 190 else 96))
+                val y = when {
+                    sideText -> titleY-stage*.5f+6
+                    reactor -> cy-stage-42f
+                    gallery -> titleY-stage-40
+                    print -> topStart+65f
+                    else -> maxOf(topStart,(titleY-stage-35f)*.52f)
                 }
-                if (!wide) {
-                    icon(R.drawable.ic_arrow_back, 30f, 31f, 25f)
-                    text(t.name, 58f, 38f, 191f, 17f, true, t.textPrimary)
-                    icon(R.drawable.ic_palette, 283f, 31f, 24f)
-                    icon(R.drawable.ic_queue, 330f, 31f, 25f)
+                val sideFace = reusableSide ?: Transport.face(t,false,1f).also { reusableSide=it }
+                val sideTint = if(Atelier.custom(t.controlFinish)) MaterialFace.symbol(t,false) else t.textPrimary
+                fun secondary(res: Int, x: Float, y: Float) {
+                    material(sideFace,x-19,y-19,38f,38f,1f)
+                    icon(res,x,y,21f,sideTint)
                 }
-                if (!linear) vis(left-side*.26f, top-side*.26f, side*1.52f, side*1.52f)
-                art(left, top, side)
-                if (layout == StudioCollection.SLEEVE && !wide) art(16f, top + side*.05f, side*.89f, "plain")
-                val tx = if (wide) 153f else if (sideText && !rightHandArt) left+side+10 else 23f
-                val available = if (rightHandArt) left - tx - 8f else w - tx - 20f
-                val label = PlayerEngine.title.ifBlank { if (seed == t.name) "After the Rain" else seed }
-                text(label, tx, ty, available, if (wide) 19f else if (print) 32f else 23f, true, t.textPrimary)
-                text(PlayerEngine.artist ?: "MusMusik", tx, ty+23, available, if (wide) 13f else 16f, false, t.textSecondary)
-                if (!wide) {
-                    icon(R.drawable.heart_empty, 105f, h-22f, 19f)
-                    text("Таймер", 151f, h-17f, 67f, 14f, true, t.textSecondary)
-                    icon(R.drawable.ic_stop, 255f, h-22f, 18f)
+                secondary(R.drawable.ic_arrow_back,31f,31f)
+                text(t.name,58f,38f,191f,16f,true,t.textPrimary)
+                secondary(R.drawable.ic_palette,282f,31f)
+                secondary(R.drawable.ic_queue,330f,31f)
+                if (radial) vis(x,y,stage,stage)
+                val gap = (stage-side)/2
+                if (layout==StudioCollection.SLEEVE && t.hasDial) art(16f,y+side*.05f,side*.8f,"plain")
+                art(x+gap,y+gap,side)
+                if (layout==StudioCollection.SLEEVE && !t.hasDial) art(16f,y+side*.05f,side*.89f,"plain")
+                val tx = if(sideText && !right) x+stage+8f else 20f
+                val available = if(right) x-tx-8f else w-tx-20f
+                val label = PlayerEngine.title.ifBlank { if(seed==t.name) "After the Rain" else seed }
+                text(label,tx,titleY,available,if(print) 32f else 22f,true,t.textPrimary)
+                text(PlayerEngine.artist ?: "MusMusik",tx,titleY+23,available,15f,false,t.textSecondary)
+                secondary(R.drawable.heart_empty,97f,h-34f)
+                material(sideFace,137f,h-53f,86f,38f,1f)
+                text("Таймер",153f,h-29f,62f,13f,true,sideTint)
+                secondary(R.drawable.ic_stop,262f,h-34f)
+                if (linear) {
+                    val vh = if(t.visualizer=="meter") 49f else 32f
+                    when {
+                        reactor -> vis(x+stage+12,y+stage*.22f,w-x-stage-29f,vh)
+                        layout=="split" -> vis(tx,titleY+29,available,vh)
+                        layout==StudioCollection.TYPE -> vis(23f,cy-78f,w-46,vh)
+                        else -> vis(23f,seekY-vh-2f,w-46,vh)
+                    }
                 }
-                if (linear && !wide) {
-                    if (reactor) vis(104f, h-238f, 226f, 56f)
-                    else vis(25f, h-191f, w-50, if (t.visualizer == "meter") 49f else 36f)
-                }
-                if (!t.hasDial) seek(if (wide) 148f else 12f, if (wide) h*.47f else h-155, if (wide) 196f else 336f, if (wide) 32f else 39f)
-                controls(cx, cy, (if (wide) .68f else 1f) * densityFactor.coerceAtMost(1.05f))
+                if (!t.hasDial) seek(12f,seekY,336f,46f)
+                val clockY = if(t.hasDial) y+stage+15f else seekY+52
+                val clockX = if(t.hasDial) (w-maxOf(stage,199f))/2 else 22f
+                text("1:33",clockX,clockY,47f,12f,false,t.textPrimary)
+                text("3:45",w-clockX-31f,clockY,47f,12f,false,t.textPrimary)
+                controls(cx,cy,when(t.density){ "compact" -> .9f; "spacious" -> 1.05f; else -> 1f })
+            }
+        }
+        c.restore()
+        if (wide) {
+            val scale = min((width-sceneWidth)/346f,height/220f)
+            c.translate((width+sceneWidth)/2f-173f*scale,height/2f-110f*scale)
+            c.scale(scale,scale)
+            text(t.name,26f,32f,305f,25f,true,t.textPrimary)
+            text(ThemeChoices.label(ThemeChoices.finishes,t.controlFinish),26f,58f,298f,16f,false,t.textSecondary)
+            if(t.hasDial) {
+                val diameter = 122f
+                art(16f,79f,diameter)
+                controls(240f,142f,.68f)
+            } else {
+                seek(14f,69f,318f,50f)
+                controls(173f,167f,1.04f)
             }
         }
         c.restore()

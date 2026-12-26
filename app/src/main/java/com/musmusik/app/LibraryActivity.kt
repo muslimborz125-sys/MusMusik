@@ -468,15 +468,18 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         findViewById<ImageButton>(R.id.barPrev).setOnClickListener {
+            TouchFeedback.trigger(it, libraryTheme)
             PlayerEngine.playPrev()
             updateNowPlayingBar()
         }
         barPlay.setOnClickListener {
+            TouchFeedback.trigger(it, libraryTheme, true)
             if (PlayerEngine.isPrepared) {
                 if (PlayerEngine.isPlaying()) PlayerEngine.pause() else PlayerEngine.resume()
             }
         }
         findViewById<ImageButton>(R.id.barNext).setOnClickListener {
+            TouchFeedback.trigger(it, libraryTheme)
             PlayerEngine.playNext()
             updateNowPlayingBar()
         }
@@ -571,13 +574,12 @@ class LibraryActivity : AppCompatActivity() {
         }
         applyDynamicBackground(theme)
         findViewById<ImageView>(R.id.brandBadge)?.let { badge ->
-            badge.background = ThemeUi.rounded(theme.accent, ThemeUi.cornerRadius(theme, 16f))
+            badge.background = ThemeUi.iconButtonBackground(theme,this,true)
             badge.setOnClickListener {
                 startActivity(Intent(this, ThemeSettingsActivity::class.java))
             }
-            badge.imageTintList = ColorStateList.valueOf(
-                ThemeCustomization.contrastText(theme.accent)
-            )
+            badge.imageTintList = ColorStateList.valueOf(if (Atelier.custom(theme.controlFinish))
+                MaterialFace.symbol(theme,true) else ThemeCustomization.contrastText(theme.accent))
             badge.elevation = if (theme.glow) dp(4).toFloat() else 0f
         }
         findViewById<TextView>(R.id.libraryTitle)?.let {
@@ -604,7 +606,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         findViewById<ArtworkView>(R.id.accessRecord).apply {
             setTheme(theme)
-            setForcedStyle(AppTheme.COVER_STYLE_VINYL)
+            setForcedStyle(null)
             setCover(null, "MusMusik")
             setAnimateAllowed(false)
         }
@@ -2214,10 +2216,8 @@ class LibraryActivity : AppCompatActivity() {
                 val plays = if (count > 0) " · слушали: $count" else ""
                 t2.text = "${t.artist} · ${formatDuration(t.duration)}$plays"
                 val playing = PlayerEngine.isPrepared && PlayerEngine.currentUri() == t.uri
-                t1.setTextColor(if (playing) theme.playing else theme.textPrimary)
-                t2.setTextColor(
-                    if (playing) ThemeUi.withAlpha(theme.playing, 225) else theme.textSecondary
-                )
+                t1.setTextColor(ThemeUi.trackInk(theme,playing))
+                t2.setTextColor(ThemeUi.trackInk(theme,playing,true))
                 t1.setTypeface(ThemeUi.typeface(theme, playing, this@LibraryActivity))
                 t2.setTypeface(ThemeUi.typeface(theme, false, this@LibraryActivity))
                 val artView = v.findViewById<ImageView>(R.id.albumArt)
@@ -2336,8 +2336,9 @@ class LibraryActivity : AppCompatActivity() {
                     check.visibility = View.GONE
                 }
                 val more = v.findViewById<ImageView>(R.id.menuMore)
-                more.imageTintList = ColorStateList.valueOf(theme.textSecondary)
+                ThemeUi.styleRowMenu(more,theme,playing)
                 more.setOnClickListener {
+                    TouchFeedback.trigger(it,theme)
                     showTrackMenu(t)
                 }
                 return v

@@ -104,7 +104,7 @@ internal class ArtFrames {
                     c.drawCircle(x,119f,9f,fill(0xffeee3c5.toInt()))
                     c.drawCircle(x,119f,5.9f,fill(0xff27232a.toInt()))
                     c.save()
-                    c.rotate(angle*(if(i==0) 1f else 1.26f),x,119f)
+                    c.rotate(if (i == 0) angle else angle * 4f / 3f, x, 119f)
                     repeat(6) {
                         c.rotate(60f,x,119f)
                         c.drawRect(x-1f,111f,x+1f,115.5f,fill(0xffeee3c5.toInt()))

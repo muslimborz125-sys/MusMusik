@@ -28,7 +28,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 
 /**
- * Theme catalog: realistic live-composed previews of all 50 designer presets,
+ * Theme catalog: realistic live-composed previews of all 54 designer presets,
  * search, category filters, favourites, custom themes, independent component
  * mixing and appearance/performance switches. One tap applies a full theme.
  */
@@ -725,7 +725,16 @@ class ThemeSettingsActivity : AppCompatActivity() {
         appearanceContainer.background = ThemeUi.glassCard(theme, 22f, 40)
         appearanceContainer.clipToOutline = true
         data class ToggleRow(val title: String, val subtitle: String, val value: Boolean, val set: (Boolean) -> Unit)
+        val settings = ThemeManager.prefs(this)
+        fun feedbackOption(key: String, title: String, note: String, default: Boolean = false) =
+            ToggleRow(title,note,settings.getBoolean(key,default)) {
+                settings.edit().putBoolean(key,it).apply()
+            }
         val rows = listOf(
+            feedbackOption(TouchFeedback.SOUND,"Звуки кнопок","Короткие звуки управления в плеере и мини-плеере"),
+            feedbackOption(TouchFeedback.MUTE,"Тишина во время музыки","Отключать звуки кнопок при воспроизведении",true),
+            feedbackOption(TouchFeedback.TOUCH,"Тактильный отклик","Учитывает настройку вибрации Android"),
+            feedbackOption(TouchFeedback.FIRM,"Выразительный отклик","Более отчётливое нажатие, если устройство поддерживает"),
             ToggleRow("Режим производительности", "Отключает тяжёлые эффекты и анимации", AppearanceSettings.performanceMode(this)) {
                 AppearanceSettings.setPerformanceMode(this, it)
                 renderAll()
@@ -769,13 +778,60 @@ class ThemeSettingsActivity : AppCompatActivity() {
             col.addView(sub)
             row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
             val sw = SwitchCompat(this).apply {
+                contentDescription = rowDef.title
                 isChecked = rowDef.value
                 tintSwitch(theme)
                 setOnCheckedChangeListener { _, checked -> rowDef.set(checked) }
             }
             row.addView(sw, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
+            row.setOnClickListener { sw.toggle() }
+            row.minimumHeight = dp(48)
             appearanceContainer.addView(row)
         }
+        val packs = TouchFeedback.packs
+        fun packLabel() = "Звук · " + packs[settings.getInt(TouchFeedback.PACK,0).coerceIn(packs.indices)]
+        val packButton = Button(this).apply {
+            isAllCaps = false
+            text = packLabel()
+            ThemeUi.styleTextButton(this,theme,false)
+            setOnClickListener {
+                AlertDialog.Builder(this@ThemeSettingsActivity).setTitle("Звук кнопок")
+                    .setSingleChoiceItems(packs.toTypedArray(),settings.getInt(TouchFeedback.PACK,0)) { dialog,index ->
+                        settings.edit().putInt(TouchFeedback.PACK,index).apply()
+                        text = packLabel()
+                        dialog.dismiss()
+                    }.showThemed(theme)
+            }
+        }
+        appearanceContainer.addView(packButton,LinearLayout.LayoutParams(MATCH,WRAP))
+        val volume = TextView(this).apply {
+            setTextColor(theme.textPrimary)
+            text = "Громкость отклика · " + settings.getInt(TouchFeedback.VOLUME,30) + "%"
+        }
+        appearanceContainer.addView(volume)
+        appearanceContainer.addView(android.widget.SeekBar(this).apply {
+            contentDescription = "Громкость отклика"
+            max = 100
+            progress = settings.getInt(TouchFeedback.VOLUME,30)
+            minimumHeight = dp(48)
+            progressTintList = ColorStateList.valueOf(theme.accent)
+            thumbTintList = progressTintList
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(view: android.widget.SeekBar, value: Int, user: Boolean) {
+                    volume.text = "Громкость отклика · $value%"
+                    if(user) settings.edit().putInt(TouchFeedback.VOLUME,value).apply()
+                }
+                override fun onStartTrackingTouch(view: android.widget.SeekBar) = Unit
+                override fun onStopTrackingTouch(view: android.widget.SeekBar) = Unit
+            })
+        },LinearLayout.LayoutParams(MATCH,dp(48)))
+        appearanceContainer.addView(Button(this).apply {
+            text = "Прослушать пример"
+            isAllCaps = false
+            isSoundEffectsEnabled = false
+            ThemeUi.styleTextButton(this,theme,true)
+            setOnClickListener { TouchFeedback.trigger(this,theme,demo=true) }
+        },LinearLayout.LayoutParams(MATCH,WRAP))
     }
 
     private fun renderTools(theme: AppTheme) {

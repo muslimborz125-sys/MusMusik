@@ -11,7 +11,9 @@ import kotlin.math.*
  * palette gets a new raster. Pressed relief is drawn live over the material. */
 internal class MaterialFace(private val t: AppTheme, private val primary: Boolean, private val variant: Int = 0) : Drawable() {
     private val k = t.controlFinish
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        if (k=="crystal" && t.playerLayout == "glass") alpha=if (primary) 215 else 166
+    }
     private var tile: Bitmap? = null
     private var down = false
 

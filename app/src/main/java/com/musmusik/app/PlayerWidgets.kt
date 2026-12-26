@@ -107,9 +107,14 @@ object Motion {
         val ctx = view.context
         if (!enabled(ctx, theme)) return
         view.animate().cancel()
+        val squash = when(theme.controlFinish) {
+            "mercury", "bubble", "toffee", "crystal", "seafoam", "uv" -> .0016f
+            "letterpress", "swiss", "matte", "cad", "cement" -> .00035f
+            else -> .0008f
+        }
         view.animate()
-            .scaleX(1f - .0008f * theme.motionIntensity)
-            .scaleY(1f - .0008f * theme.motionIntensity)
+            .scaleX(1f - (if (squash > .001f) -.0004f else squash) * theme.motionIntensity)
+            .scaleY(1f - squash * theme.motionIntensity)
             .setDuration(duration(ctx, theme, 90L))
             .withEndAction {
                 view.animate()

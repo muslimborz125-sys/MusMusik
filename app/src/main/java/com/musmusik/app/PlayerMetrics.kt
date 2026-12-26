@@ -1,0 +1,56 @@
+package com.musmusik.app
+
+/** Shared by the full player, catalog, component picker and editor. */
+internal fun linearVis(mode: String): Boolean = mode in Atelier.linear || when (mode) {
+        AppTheme.VIS_BARS, AppTheme.VIS_MIRROR, AppTheme.VIS_WAVE,
+        AppTheme.VIS_LINES, AppTheme.VIS_SPECTRUM_WAVE, AppTheme.VIS_FREQUENCY_BAND,
+        AppTheme.VIS_WAVE_PARTICLE, AppTheme.VIS_SPATIAL_3D, AppTheme.VIS_HEART_BEAT, "meter" -> true
+        else -> false
+    }
+
+
+internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: Float): Int {
+        fun dp(n: Int) = (n*density).toInt()
+        val layoutFactor = when (t.playerLayout) {
+            StudioCollection.SCENE -> .225f
+            StudioCollection.STATION -> .26f
+            StudioCollection.REACTOR -> .22f
+            StudioCollection.IMMERSIVE -> .19f
+            StudioCollection.GALLERY -> .39f
+            StudioCollection.DECK -> .29f
+            StudioCollection.ORBIT -> if (t.hasDial) .60f else .53f
+            StudioCollection.SLEEVE -> .56f
+            StudioCollection.TYPE -> .53f
+            AppTheme.LAYOUT_MINIMAL -> 0.42f
+            AppTheme.LAYOUT_COMPACT -> 0.30f
+            AppTheme.LAYOUT_SPLIT -> 0.36f
+            AppTheme.LAYOUT_HERO -> 0.82f
+            AppTheme.LAYOUT_CINEMATIC -> 0.90f
+            AppTheme.LAYOUT_POSTER -> 0.62f
+            AppTheme.LAYOUT_MAGAZINE -> 0.62f
+            AppTheme.LAYOUT_GLASS -> 0.66f
+            AppTheme.LAYOUT_VINYL -> 0.72f
+            AppTheme.LAYOUT_CIRCLE -> 0.62f
+            AppTheme.LAYOUT_CASSETTE -> 0.55f
+            else -> if (t.bigCover) 0.70f else 0.56f
+        }
+        val densityScale = when (t.density) {
+            AppTheme.DENSITY_COMPACT -> 0.86f
+            AppTheme.DENSITY_SPACIOUS -> 1.06f
+            else -> 1f
+        }
+        val coverScale = when (t.coverSize) {
+            AppTheme.COVER_SIZE_SMALL -> 0.76f
+            AppTheme.COVER_SIZE_MEDIUM -> 0.9f
+            AppTheme.COVER_SIZE_LARGE -> 1.12f
+            else -> 1f
+        }
+        val base = minOf(screenW * layoutFactor, screenH * 0.42f) * densityScale * coverScale * (t.coverScale / 100f)
+        val limit = when (t.playerLayout) {
+            AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW * .34f
+            StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW * .25f
+            StudioCollection.SLEEVE -> screenW * .60f
+            else -> screenW - dp(64)
+        }
+        return base.toInt().coerceIn(dp(42), minOf(limit.toInt(), dp(380)).coerceAtLeast(dp(42)))
+    }

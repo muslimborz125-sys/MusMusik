@@ -240,15 +240,18 @@ class SectionActivity : AppCompatActivity() {
         }
 
         findViewById<ImageButton>(R.id.barPrev).setOnClickListener {
+            TouchFeedback.trigger(it, sectionTheme)
             PlayerEngine.playPrev()
             updateNowPlayingBar()
         }
         barPlay.setOnClickListener {
+            TouchFeedback.trigger(it, sectionTheme, true)
             if (PlayerEngine.isPrepared) {
                 if (PlayerEngine.isPlaying()) PlayerEngine.pause() else PlayerEngine.resume()
             }
         }
         findViewById<ImageButton>(R.id.barNext).setOnClickListener {
+            TouchFeedback.trigger(it, sectionTheme)
             PlayerEngine.playNext()
             updateNowPlayingBar()
         }
@@ -926,10 +929,8 @@ class SectionActivity : AppCompatActivity() {
                     val count = prefs.getInt("play_${e.uri}", 0)
                     val plays = if (count > 0) " · слушали: $count" else ""
                     t2.text = "${e.artist} · ${formatDuration(e.duration)}$plays"
-                    t1.setTextColor(if (playing) theme.playing else theme.textPrimary)
-                    t2.setTextColor(
-                        if (playing) ThemeUi.withAlpha(theme.playing, 225) else theme.textSecondary
-                    )
+                    t1.setTextColor(ThemeUi.trackInk(theme,playing))
+                    t2.setTextColor(ThemeUi.trackInk(theme,playing,true))
                     row.background = if (playing) ThemeUi.playingRowBackground(theme, v.context)
                     else ThemeUi.normalRowBackground(theme, v.context)
                     row.clipToOutline = true
@@ -950,8 +951,8 @@ class SectionActivity : AppCompatActivity() {
                     }
                 } else {
                     t2.text = "файл не найден"
-                    t1.setTextColor(0xFF6B6B6B.toInt())
-                    t2.setTextColor(0xFF6B6B6B.toInt())
+                    t1.setTextColor(ThemeUi.trackInk(theme,false))
+                    t2.setTextColor(ThemeUi.trackInk(theme,false,true))
                     row.background = ThemeUi.normalRowBackground(theme, v.context)
                     row.clipToOutline = true
                     row.elevation = 0f
@@ -978,8 +979,9 @@ class SectionActivity : AppCompatActivity() {
                     check.visibility = View.GONE
                 }
                 val more = v.findViewById<ImageView>(R.id.menuMore)
-                more.imageTintList = ColorStateList.valueOf(theme.textSecondary)
+                ThemeUi.styleRowMenu(more,theme,playing)
                 more.setOnClickListener {
+                    TouchFeedback.trigger(it,theme)
                     if (e.available) showTrackMenu(e)
                 }
                 return v
