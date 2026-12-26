@@ -221,6 +221,7 @@ class WaveSeekBar @JvmOverloads constructor(
         for (i in peaks.indices) peaks[i] = .15f + .72f * kotlin.math.abs(sin(i * .49f + phase * 3f) * cos(i * .27f))
         for (i in samples.indices) samples[i] = sin(i * .51f + phase * 5) * cos(i * .16f + phase)
     }
+    private val artTrack = ArtTrack()
     private val peaks = FloatArray(36)
     private val samples = FloatArray(64)
     private val painter = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -306,7 +307,7 @@ class WaveSeekBar @JvmOverloads constructor(
     private fun updateTicker() {
         val need = attached && windowVisible && visibility == View.VISIBLE && animateAllowed &&
             playing && when (style) {
-                AppTheme.PROGRESS_MOVING -> true
+                in Atelier.animated, AppTheme.PROGRESS_MOVING -> true
                 AppTheme.PROGRESS_PULSE, AppTheme.PROGRESS_WAVE,
                 AppTheme.PROGRESS_WAVE_ANIMATED, AppTheme.PROGRESS_SPECTRUM,
                 AppTheme.PROGRESS_SPECTRUM_RADAR, AppTheme.PROGRESS_BLOCKS_DYNAMIC -> signalAvailable
@@ -475,6 +476,8 @@ class WaveSeekBar @JvmOverloads constructor(
         val t = (timeMs % 3600000L) / 1000f
         val r = ratio()
         when (style) {
+            in Atelier.trackKeys -> artTrack.draw(canvas, style, theme, w, h, dp(1f), r, t, dragging,
+                previewPhase != null || animateAllowed)
             AppTheme.PROGRESS_MINIMAL_LINE -> drawLineTrack(canvas, w, h, r, t, 1.25f, false, false)
             AppTheme.PROGRESS_GLASS -> {
                 drawLineTrack(canvas, w, h, r, t, 10f, false, false)
@@ -765,6 +768,16 @@ class WaveSeekBar @JvmOverloads constructor(
         canvas.drawCircle(cx + radius, cy, marker, p)
         p.color = ThemeCustomization.contrastText(theme.accent)
         canvas.drawCircle(cx + radius, cy, marker * .38f, p)
+        if (style == AppTheme.PROGRESS_RING_DUAL) {
+            val x = cx + radius
+            p.color = theme.accent
+            for (sign in intArrayOf(-1, 1)) {
+                val y = cy + marker * 2f * sign
+                canvas.drawRect(x - marker * .6f, y - marker * .65f, x + marker * .6f, y + marker * .65f, p)
+                p.strokeWidth = weight * .35f
+                canvas.drawLine(x,cy+sign*marker,x,y,p)
+            }
+        }
         canvas.restore()
     }
 }
@@ -789,6 +802,14 @@ class ArtworkView @JvmOverloads constructor(
     private var attached = false
     private var windowVisible = true
     private var rotation = 0f
+    private val frames = ArtFrames()
+    private var playbackFraction = 0f
+    fun setPlaybackFraction(value: Float) {
+        val next = value.coerceIn(0f,1f)
+        if (playbackFraction == next) return
+        playbackFraction = next
+        if (effectiveStyle() == "tape_deck" || effectiveStyle() == "vinyl") invalidate()
+    }
     private var bob = 0f
     private var timeMs = 0L
     private var placeholder: PlaceholderArtDrawable? = null
@@ -803,7 +824,7 @@ class ArtworkView @JvmOverloads constructor(
             val dt = ((now - timeMs).coerceAtMost(60L)) / 1000f
             timeMs = now
             val style = effectiveStyle()
-            if (playing && style == AppTheme.COVER_STYLE_VINYL) {
+            if (playing && (style == AppTheme.COVER_STYLE_VINYL || style == "tape_deck")) {
                 rotation = (rotation + 55f * dt) % 360f
             }
             if (style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS) {
@@ -860,7 +881,7 @@ class ArtworkView @JvmOverloads constructor(
 
     private fun updateTicker() {
         val style = effectiveStyle()
-        val animatedStyle = style == AppTheme.COVER_STYLE_VINYL ||
+        val animatedStyle = style == "tape_deck" || style == AppTheme.COVER_STYLE_VINYL ||
             style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS
         val need = attached && windowVisible && visibility == View.VISIBLE &&
             animateAllowed && playing && animatedStyle
@@ -944,9 +965,11 @@ class ArtworkView @JvmOverloads constructor(
 
         if (style == AppTheme.COVER_STYLE_VINYL) {
             drawVinyl(canvas, cx, cy, size * 0.47f)
+            if (theme.playerLayout == StudioCollection.SLEEVE) frames.arm(canvas, cx, cy, size*.47f, playbackFraction, theme.accent)
             return
         }
 
+        if (frames.draw(canvas, theme, style, size, playbackFraction, rotation, ::drawArtworkContent)) return
         val bobOffset = if (animateAllowed && playing && (style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS)) {
             sin(t * 1.6f) * dp(3f)
         } else 0f
@@ -1044,11 +1067,19 @@ class ArtworkView @JvmOverloads constructor(
                     strokeWidth = dp(1.2f)
                 }
                 canvas.drawRoundRect(innerRect, dp(2f), dp(2f), inner)
-                // corner ornaments
-                val d = dp(5f)
-                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accent }
-                for ((px, py) in listOf(rect.left to rect.top, rect.right to rect.top, rect.left to rect.bottom, rect.right to rect.bottom)) {
-                    canvas.drawCircle(px, py, d, fill)
+                val d = min(dp(9f),rect.width()*.071f)
+                inner.strokeWidth = d*.16f
+                for (i in 0..3) {
+                    canvas.save()
+                    canvas.rotate(i*90f,cx,cy)
+                    canvas.translate(rect.left,rect.top)
+                    canvas.drawLine(0f,d*3f,d*3f,0f,inner)
+                    canvas.drawArc(-d,-d,d,d,0f,90f,false,inner)
+                    if (theme.controlFinish == "velvet") {
+                        canvas.drawArc(d,d,d*4f,d*4f,180f,270f,false,inner)
+                        canvas.drawArc(0f,0f,d*6f,d*6f,0f,90f,false,inner)
+                    }
+                    canvas.restore()
                 }
             }
             AppTheme.COVER_STYLE_METAL -> {
@@ -1300,7 +1331,12 @@ class ArtworkView @JvmOverloads constructor(
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             paint.isFilterBitmap = mode != AppTheme.COVER_STYLE_ART_PIXEL
-            canvas.drawBitmap(bmp, src, rect, paint)
+            if (mode == "print") {
+                val fit = min(rect.width()/bw,rect.height()/bh)
+                val dx = bw*fit/2
+                val dy = bh*fit/2
+                canvas.drawBitmap(bmp,null,RectF(rect.centerX()-dx,rect.centerY()-dy,rect.centerX()+dx,rect.centerY()+dy),paint)
+            } else canvas.drawBitmap(bmp, src, rect, paint)
         } else {
             if (placeholder == null || placeholderSeed != seedText) {
                 placeholder = PlaceholderArtDrawable(theme, seedText)

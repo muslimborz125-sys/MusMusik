@@ -1,7 +1,7 @@
 name: Studio checks
 on:
   push:
-    branches: [design/aurora-studio, design/studio-refinement]
+    branches: [design/aurora-studio, design/studio-refinement, design/atelier-ii]
 permissions:
   contents: read
 jobs:

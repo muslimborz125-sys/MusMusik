@@ -81,7 +81,16 @@ internal object SceneArt {
         fun tint(a: Int) = ThemeUi.withAlpha(shade, a)
         val atTop = theme.playerLayout in listOf(StudioCollection.TYPE, "poster", "magazine", StudioCollection.REACTOR) ||
             theme.controlsPosition == "top"
-        val airy = theme.playerLayout == StudioCollection.STATION
+        val airy = theme.playerLayout == StudioCollection.STATION || theme.backgroundStyle in openScenes
+        // Leave the red sun and ink untouched. Only the text zones need a wash.
+        if (theme.backgroundStyle == "scene_d2" || theme.backgroundStyle == "scene_b1" ||
+            theme.backgroundStyle == "scene_g5" || theme.backgroundStyle == "scene_e4") {
+            p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(tint(132), tint(0), tint(0), tint(150), tint(198)),
+                floatArrayOf(0f, .115f, .5f, .71f, 1f), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, p)
+            p.shader = null
+            return
+        }
         p.shader = LinearGradient(0f, 0f, 0f, h,
             intArrayOf(tint(223), tint(if (atTop) 182 else 90), tint(if (atTop) 132 else 10),
                 tint(if (airy) 8 else 36), tint(if (light) 224 else 201), tint(246)),

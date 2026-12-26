@@ -400,7 +400,7 @@ class VisualizerView @JvmOverloads constructor(
         val bass = signal(AudioVisualizerEngine.bass, .8f)
         val mid = signal(AudioVisualizerEngine.mid, 2.8f)
         val treble = signal(AudioVisualizerEngine.treble, 4.1f)
-        val t = if (!active || reducedMotion) 0f else (timeMs % 3600000L) / 1000f
+        val t = if (!active || reducedMotion) 0f else (timeMs % 3600000L) / 1000f * theme.motionSpeed / 100f
         val cx = if (stageCx >= 0f) stageCx else w / 2f
         val cy = if (stageCy >= 0f) stageCy else h / 2f
         val scale = theme.visualizerScale / 100f
@@ -433,7 +433,9 @@ class VisualizerView @JvmOverloads constructor(
             AppTheme.VIS_WAVE -> drawWave(canvas, w, h, wave, level, active)
             AppTheme.VIS_LIQUID -> drawLiquid(canvas, cx, cy, min(baseR, bounded * .64f), bands, bass, level, t, active)
             AppTheme.VIS_PARTICLES -> drawParticles(canvas, cx, cy, min(baseR, bounded * .65f), bands, bass, level, treble, t, active)
-            AppTheme.VIS_SHAPES -> drawShapes(canvas, cx, cy, min(baseR, bounded * .57f), bass, mid, treble, level, t, active)
+            AppTheme.VIS_SHAPES -> drawShapes(canvas,cx,cy,baseR,bounded,bands,bass,mid,treble,t)
+            "flames" -> drawFire(canvas,cx,cy,baseR,bounded,bands,bass,t)
+            in Atelier.linear -> drawSceneSignal(canvas,w,h,bands,wave,t)
             AppTheme.VIS_LINES -> drawLines(canvas, w, h, bands, level, t, active)
             AppTheme.VIS_SPECTRUM_WAVE -> drawSpectrumWave(canvas, w, h, bands, active)
             AppTheme.VIS_AMBIENT -> drawAmbient(canvas, w, h, bass, mid, treble, level, t, active)
@@ -800,40 +802,150 @@ class VisualizerView @JvmOverloads constructor(
         }
     }
 
-    private fun drawShapes(c: Canvas, cx: Float, cy: Float, r: Float, bass: Float, mid: Float, treble: Float, level: Float, t: Float, active: Boolean) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (i in 0 until 7) {
-            val ang = i * (PI * 2 / 7).toFloat() + (if (reducedMotion) 0f else t * (0.12f + i * 0.02f))
-            val dist = r * (0.9f + i * 0.13f) * (1f + (if (active) level * 0.16f else 0f))
-            val x = cx + cos(ang) * dist
-            val y = cy + sin(ang) * dist
-            val size = r * (0.12f + i * 0.015f) * (1f + (if (active) bass * 0.7f + treble * 0.3f else 0f))
-            val sides = 3 + (i % 4)
-            val path = Path()
-            val rot = if (reducedMotion) 0f else t * (0.4f + i * 0.1f) * (if (active) 1f + level * 2f else 0.2f)
-            for (s in 0 until sides) {
-                val a = rot + s * (PI * 2 / sides).toFloat()
-                val px = x + cos(a) * size
-                val py = y + sin(a) * size
-                if (s == 0) path.moveTo(px, py) else path.lineTo(px, py)
-            }
-            path.close()
-            val col = if (i % 2 == 0) accent() else secondary()
-            p.color = alpha(col, 120 + (if (active) (level * 120).toInt() else 0))
-            p.strokeWidth = max(1.5f, r * 0.018f)
-            c.drawPath(path, p)
-            if (i % 3 == 0) {
-                fill.color = alpha(col, if (active) 25 + (bass * 45).toInt() else 12)
-                c.drawPath(path, fill)
+    /** Confine each centre to its own angular sector. Different velocities
+     * used to accumulate phase error until all shapes collapsed onto a ray. */
+    private fun drawShapes(c: Canvas, cx: Float, cy: Float, inner: Float, outer: Float,
+                           bands: FloatArray, bass: Float, mid: Float, treble: Float, time: Float) {
+        val p = detailPaint
+        p.shader = null
+        val room = (outer-inner).coerceAtLeast(1f)
+        for (i in 0 until 12) {
+            val signal = when (i%3) { 0 -> bass; 1 -> mid; else -> treble }
+            val energy = (signal*.45f + bands[i*5]*.55f).coerceIn(0f,1f)
+            val phase = i*2.39f + time*(.48f+i*.052f)
+            val angle = i*.523599f + .115f*sin(phase)
+            val radius = inner+room*(.51f+.13f*cos(phase*1.7f))
+            val size = min(radius*.12f, room*(.19f+energy*.14f))
+            val x = cx+cos(angle)*radius
+            val y = cy+sin(angle)*radius
+            p.color = when(i%3) { 0 -> accent(); 1 -> secondary(); else -> 0xffe6a51a.toInt() }
+            p.style = if(i%4==0) Paint.Style.STROKE else Paint.Style.FILL
+            p.strokeWidth = max(1f, size*.22f)
+            if (i%4==1) {
+                c.drawCircle(x,y,size,p)
+            } else {
+                val n = if (i%2==0) 3 else 4
+                val rotation = phase*(if (i%3==0) -1.7f else .93f)+energy*.55f
+                trace.rewind()
+                for(j in 0 until n) {
+                    val a = rotation+6.283185f*j/n
+                    val xx = x+size*cos(a)
+                    val yy = y+size*sin(a)
+                    if(j==0) trace.moveTo(xx,yy) else trace.lineTo(xx,yy)
+                }
+                trace.close()
+                c.drawPath(trace,p)
             }
         }
-        if (active) {
-            val core = Paint(Paint.ANTI_ALIAS_FLAG)
-            core.shader = RadialGradient(cx, cy, r * (0.5f + bass * 0.5f),
-                intArrayOf(alpha(playingAccent(), 100), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, r * (0.5f + bass * 0.5f), core)
+    }
+
+    private fun drawFire(c: Canvas, x: Float, y: Float, radius: Float, limit: Float,
+                         bins: FloatArray, low: Float, t: Float) {
+        val p = detailPaint
+        p.style = Paint.Style.FILL
+        p.shader = null
+        val span = (limit-radius).coerceAtLeast(0f)
+        c.save()
+        for(i in 0 until 64) {
+            c.rotate(5.625f,x,y)
+            val amp = (bins[i]*.78f+low*.22f).coerceIn(0f,1f)
+            val len = span*(.06f+amp*.94f)
+            val drift = .24f*len*sin(i*1.8f+t*4f)
+            val start = y-radius
+            val half = .054f*radius
+            trace.rewind()
+            trace.moveTo(x-half,start)
+            trace.cubicTo(x-half,start-len*.5f,x+drift,start-len*.6f,x-drift,start-len)
+            trace.quadTo(x+half,start-len*.56f,x+half,start)
+            p.color = ThemeUi.blend(0xffbb3112.toInt(),0xffffda55.toInt(),amp)
+            c.drawPath(trace,p)
+            if (amp>.39f && i%4==0) c.drawCircle(x+drift,start-len*.55f-span*.31f,span*.033f,p)
         }
+        c.restore()
+    }
+
+    private fun drawSceneSignal(c: Canvas, w: Float, h: Float, bands: FloatArray, wave: FloatArray, t: Float) {
+        val p=detailPaint
+        p.shader=null
+        p.style=Paint.Style.STROKE
+        p.strokeCap=Paint.Cap.ROUND
+        val a=accent()
+        val b=secondary()
+        var lastX=0f
+        var lastY=h*.6f
+        val n=if(mode=="vaults") 15 else if(mode=="star_map") 19 else 48
+        val dx=w/n
+        for(i in 0 until n) {
+            val index=if(mode=="vaults") abs(i-7)*8 else i*64/n
+            val amp=bands[index].coerceIn(0f,1f)
+            val x=(i+.5f)*dx
+            val y=h*(.84f-amp*.72f)
+            val color = ThemeUi.blend(a,b,i.toFloat()/n)
+            p.color=color
+            p.strokeWidth=max(1f,h*.029f)
+            when(mode) {
+                "vaults" -> {
+                    trace.rewind()
+                    trace.moveTo(x-dx*.45f,h*.95f)
+                    trace.quadTo(x-dx*.45f,y+h*.16f,x,y)
+                    trace.quadTo(x+dx*.45f,y+h*.16f,x+dx*.45f,h*.95f)
+                    c.drawPath(trace,p)
+                }
+                "star_map" -> {
+                    val yy=y*.73f+h*(.12f+.11f*sin(i*7.9f))
+                    p.color=alpha(color,145)
+                    if(i>0) c.drawLine(lastX,lastY,x,yy,p)
+                    p.color=Color.WHITE
+                    c.drawCircle(x,yy,h*(.018f+.032f*amp),p)
+                    lastY=yy
+                }
+                "reed" -> {
+                    val offset=dx*sin(i*.7f+t)*.55f
+                    trace.rewind()
+                    trace.moveTo(x,h*.92f)
+                    trace.quadTo(x+offset*2,h*.75f,x+offset,y)
+                    c.drawPath(trace,p)
+                    c.drawOval(x+offset-dx*.27f,y-h*.043f,x+offset+dx*.27f,y+h*.05f,p)
+                }
+                "caustics" -> for(j in 0..2) {
+                    val yy = h*(.29f+j*.19f + sin(x/w*24f+t+j)*(.04f+amp*.125f))
+                    p.color=alpha(color,65+(amp*190).toInt())
+                    c.drawLine(x-dx*.45f,yy,x+dx*.39f,yy+h*.014f,p)
+                }
+                "quanta" -> {
+                    p.style=Paint.Style.FILL
+                    for(j in 0..(amp*7).toInt()) {
+                        val yy=h*(.9f-j*.116f)
+                        p.color=if(j>4) b else a
+                        c.drawRect(x-dx*.4f,yy-h*.08f,x+dx*.4f,yy,p)
+                    }
+                }
+                "curtains" -> {
+                    val yy=h*(.46f+.2f*sin(i*.2f+t*.68f))
+                    p.strokeWidth=dx*1.06f
+                    for(j in 0..6) {
+                        p.color=alpha(color,186-28*j)
+                        val length=h*(.11f+amp*.31f)
+                        c.drawLine(x,yy+length*.48f-j*length/6,x,yy+length*.48f-(j+1)*length/6,p)
+                    }
+                }
+                "brush" -> {
+                    val yy=h*(.5f+.31f*wave[index])
+                    p.strokeWidth=h*(.014f+amp*.073f)
+                    if(i>0) c.drawLine(lastX,lastY,x,yy,p)
+                    lastY=yy
+                }
+                else -> {
+                    c.drawLine(lastX,lastY,x,y,p)
+                    p.color=alpha(color,83)
+                    c.drawLine(x,y,x,h*.91f,p)
+                    lastY=y
+                }
+            }
+            lastX=x
+        }
+        p.strokeCap=Paint.Cap.BUTT
+        p.style=Paint.Style.FILL
     }
 
     private fun drawLines(c: Canvas, w: Float, h: Float, bands: FloatArray, level: Float, t: Float, active: Boolean) {

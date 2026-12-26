@@ -37,10 +37,13 @@ object ThemeChoices {
         AppTheme.PROGRESS_WAVE_ANIMATED to "Волна анимированная",
         AppTheme.PROGRESS_SPECTRUM_RADAR to "Спектр радар",
         AppTheme.PROGRESS_MINIMAL_LINE to "Тонкая линия минимализм"
-    )
+    ) + Atelier.tracks
 
     val visualizers: List<Pair<String, String>> = listOf(
         "meter" to "Стрелочные индикаторы",
+        "brush" to "Штрихи тушью", "vaults" to "Своды", "flames" to "Пламя",
+        "ridge" to "Горный рельеф", "star_map" to "Созвездие", "reed" to "Травы",
+        "caustics" to "Блики воды", "curtains" to "Сияние", "quanta" to "Пиксельный спектр",
         AppTheme.VIS_BARS to "Столбики",
         AppTheme.VIS_MIRROR to "Зеркальные столбики",
         AppTheme.VIS_CIRCLE to "Круг",
@@ -87,7 +90,9 @@ object ThemeChoices {
         AppTheme.COVER_STYLE_ART_GLASS_BLOCK to "Стекло-мозаика",
         AppTheme.COVER_STYLE_ART_MOSAIC to "Мозаика",
         AppTheme.COVER_STYLE_ART_BLUR to "Размытие",
-        AppTheme.COVER_STYLE_ART_GRAD_OVERLAY to "Тонирование"
+        AppTheme.COVER_STYLE_ART_GRAD_OVERLAY to "Тонирование",
+        "lancet" to "Стрельчатая арка", "print" to "Фотокарточка",
+        "enso" to "Рисунок тушью", "tape_deck" to "Кассета", "stitched" to "Нашивка"
     )
 
     val animations: List<Pair<String, String>> = listOf(
@@ -118,7 +123,7 @@ object ThemeChoices {
         "metal" to "Алюминий", "lens" to "Линза", "neon" to "Неон",
         "enamel" to "Фарфор", "arcade" to "Аркада", "thread" to "Вышивка",
         "opal" to "Перламутр", "vinyl" to "Пластинка"
-    )
+    ) + Atelier.finishes
 
     val typography: List<Pair<String, String>> = listOf(
         AppTheme.FONT_SANS to "Sans",
@@ -131,6 +136,7 @@ object ThemeChoices {
     )
 
     val backgrounds: List<Pair<String, String>> = StudioCollection.scenes + listOf(
+        "neutral" to "Нейтральная бумага", "silver_lines" to "Серебряные линии", "vaults" to "Соборные своды",
         AppTheme.BG_GRADIENT to "Градиент",
         AppTheme.BG_MESH to "Меш",
         AppTheme.BG_NEBULA to "Туманность",

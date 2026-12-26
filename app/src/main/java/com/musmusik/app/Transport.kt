@@ -24,6 +24,7 @@ internal object Transport {
 
     fun face(t: AppTheme, primary: Boolean, density: Float): Drawable {
         val finish = material(t)
+        if (Atelier.custom(finish)) return MaterialFace(t, primary)
         val ink = if (primary) t.buttonBg else t.surface
         val accent = if (primary) t.accent else t.textPrimary
         fun px(dp: Float) = (dp * density).roundToInt().coerceAtLeast(1)
@@ -102,6 +103,17 @@ internal object Transport {
 
     fun apply(button: ImageButton, t: AppTheme, primary: Boolean) {
         val d = button.resources.displayMetrics.density
+        if (Atelier.custom(t.controlFinish)) {
+            val tint = MaterialFace.symbol(t, primary)
+            button.imageTintList = ColorStateList.valueOf(tint)
+            button.backgroundTintList = null
+            val stone = if (t.controlFinish in listOf("malachite","wood","cement","velvet","sandstone","obsidian"))
+                button.id.takeIf { it != -1 } ?: button.contentDescription?.hashCode() ?: 0 else 0
+            button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(tint, 53)),
+                MaterialFace(t, primary, stone),null)
+            button.elevation = 0f
+            return
+        }
         val face = face(t, primary, d)
         val mask = GradientDrawable().apply {
             setColor(Color.WHITE)

@@ -169,6 +169,9 @@ object ArtRenderer {
 
     private fun drawBase(c: Canvas, t: AppTheme, w: Float, h: Float) {
         when (t.backgroundStyle) {
+            "neutral" -> fillV(c,t.background,t.backgroundEnd,w,h)
+            "silver_lines" -> AlbumBackdrop().draw(c, t.copy(backgroundStyle = AppTheme.BG_BLACK), null, 73, w.toInt(), h.toInt())
+            "vaults" -> Cathedral.background(c, t, w, h)
             AppTheme.BG_MESH -> drawMesh(c, t, w, h)
             AppTheme.BG_NEBULA -> drawNebula(c, t, w, h)
             AppTheme.BG_STARS -> drawStarsBg(c, t, w, h)
@@ -1132,7 +1135,6 @@ object ArtRenderer {
 
     private fun drawZen(c: Canvas, t: AppTheme, w: Float, h: Float) {
         fillV(c, t.background, t.backgroundEnd, w, h)
-        val rnd = Random(seedOf(t))
         val rake = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = withAlpha(blend(t.textSecondary, t.background, 0.4f), 70)
@@ -1154,9 +1156,7 @@ object ArtRenderer {
             }
             c.drawPath(path, rake)
         }
-        // stone
-        val stone = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(t.textPrimary, 150) }
-        c.drawOval(RectF(w * 0.36f, h * 0.34f, w * 0.64f, h * 0.50f), stone)
+        // Leave the centre free for the album and title.
         blob(c, w * 0.5f, h * 0.36f, w * 0.18f, 0xFFFFFFFF.toInt(), 35)
         grain(c, w, h, seedOf(t), 380, t.textSecondary, 35)
     }
@@ -2025,7 +2025,21 @@ class PlaceholderArtDrawable(
         val ink = Paint(Paint.ANTI_ALIAS_FLAG)
         val cx = w * (.12f + rnd.nextFloat() * .76f)
         val cy = h * (.22f + rnd.nextFloat() * .47f)
-        when (seed % 4) {
+        when (if (theme.controlFinish == "glitch") 4 else seed % 4) {
+            4 -> {
+                canvas.drawColor(theme.background)
+                for (i in 0..51) {
+                    val y=h*i/52
+                    val offset=rnd.nextFloat()*w*.42f
+                    ink.color=withAlpha(if (i%2==0) theme.accentSecondary else theme.accent,50+rnd.nextInt(141))
+                    canvas.drawRect(offset,y,offset+w*rnd.nextFloat()*.76f,y+h*.012f,ink)
+                }
+                ink.color = theme.textPrimary
+                ink.typeface = android.graphics.Typeface.MONOSPACE
+                ink.textSize = h*.42f
+                ink.textAlign=Paint.Align.CENTER
+                canvas.drawText(seedText.take(2).uppercase(),w*.5f,h*.65f,ink)
+            }
             0 -> { // Screen-printed, layered landscape
                 ink.color = withAlpha(theme.textPrimary, 200)
                 canvas.drawCircle(cx, cy, w * .18f, ink)

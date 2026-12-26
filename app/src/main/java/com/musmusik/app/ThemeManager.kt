@@ -576,6 +576,8 @@ object ThemeUi {
     }
 
     fun buttonBackground(theme: AppTheme, context: Context, primary: Boolean = true): Drawable {
+        if (Atelier.custom(theme.controlFinish)) return RippleDrawable(
+            ColorStateList.valueOf(withAlpha(MaterialFace.symbol(theme,primary),55)), MaterialFace(theme,primary),null)
         val radius = when (theme.buttonShape) {
             AppTheme.SHAPE_CIRCLE -> 28f
             AppTheme.SHAPE_SQUARE -> 7f
@@ -588,6 +590,7 @@ object ThemeUi {
 
     /** Background for square ImageButtons: circle/rounded/square from theme. */
     fun iconButtonBackground(theme: AppTheme, context: Context, accentFill: Boolean = false): Drawable {
+        if (Atelier.custom(theme.controlFinish)) return buttonBackground(theme,context,accentFill)
         val base = GradientDrawable()
         when (theme.buttonShape) {
             AppTheme.SHAPE_CIRCLE -> base.shape = GradientDrawable.OVAL
@@ -626,9 +629,11 @@ object ThemeUi {
     }
 
     fun styleTextButton(button: Button, theme: AppTheme, primary: Boolean = true) {
+        button.backgroundTintList = null
         button.background = buttonBackground(theme, button.context, primary)
         button.setTextColor(
-            if (primary) readable(theme.buttonIcon, theme.accent) else readable(theme.textPrimary, theme.surface)
+            if (Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,primary)
+            else if (primary) readable(theme.buttonIcon, theme.accent) else readable(theme.textPrimary, theme.surface)
         )
         button.typeface = typeface(theme, true, button.context)
         button.letterSpacing = when (theme.typography) {
@@ -647,6 +652,11 @@ object ThemeUi {
         accentFill: Boolean = false,
         iconTint: Int? = null
     ) {
+        if (Atelier.custom(theme.controlFinish)) {
+            Transport.apply(button,theme,accentFill)
+            if (iconTint != null) button.imageTintList = ColorStateList.valueOf(MaterialFace.symbol(theme,accentFill,iconTint))
+            return
+        }
         button.background = iconButtonBackground(theme, button.context, accentFill)
         val tint = iconTint ?: if (!accentFill) theme.textPrimary else {
             val delta = kotlin.math.abs(ThemeCustomization.luminance(theme.buttonIcon) - ThemeCustomization.luminance(theme.buttonBg))
@@ -657,13 +667,15 @@ object ThemeUi {
     }
 
     fun chipBackground(theme: AppTheme, selected: Boolean): Drawable =
-        if (selected) primaryGradient(theme, 100f)
+        if (Atelier.custom(theme.controlFinish)) MaterialFace(theme,selected)
+        else if (selected) primaryGradient(theme, 100f)
         else glassCard(theme, 100f, 40)
 
     fun styleChip(view: TextView, theme: AppTheme, selected: Boolean) {
         view.background = chipBackground(theme, selected)
         view.setTextColor(
-            if (selected) readable(theme.buttonIcon, theme.accent) else readable(theme.textSecondary, theme.surface)
+            if (Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,selected)
+            else if (selected) readable(theme.buttonIcon, theme.accent) else readable(theme.textSecondary, theme.surface)
         )
         view.typeface = typeface(theme, true, view.context)
         view.elevation = if (selected && theme.glow) dpF(view.context, 3f) else 0f

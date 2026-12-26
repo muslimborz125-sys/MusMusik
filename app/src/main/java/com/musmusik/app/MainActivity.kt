@@ -117,6 +117,7 @@ class MainActivity : AppCompatActivity() {
                     seekBar.setMaxDuration(duration)
                     if (!seekBar.isDragging) seekBar.setProgressMs(position)
                     if (!seekBar.isDragging) timeText.text = formatTime(position)
+                    artwork.setPlaybackFraction(seekBar.progress().toFloat()/duration)
                     if (displayDuration != duration) {
                         durationText.text = formatTime(duration)
                         displayDuration = duration
@@ -320,8 +321,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateHeart() {
         val uri = PlayerEngine.currentUri()
+        val etched = Atelier.custom(theme.controlFinish)
+        val ink = if (etched) MaterialFace.symbol(theme,false) else theme.textPrimary
         if (uri == null) {
-            btnHeart.setColorFilter(theme.textPrimary)
+            btnHeart.setColorFilter(ink)
             btnHeart.alpha = 0.5f
             btnHeart.setImageResource(R.drawable.heart_empty)
             shownFav = false
@@ -332,7 +335,11 @@ class MainActivity : AppCompatActivity() {
             shownFav = fav
             btnHeart.setImageResource(if (fav) R.drawable.heart_filled else R.drawable.heart_empty)
         }
-        btnHeart.setColorFilter(if (fav) theme.playing else theme.textPrimary)
+        btnHeart.setColorFilter(when {
+            !fav -> ink
+            etched -> MaterialFace.symbol(theme,false,theme.playing)
+            else -> theme.playing
+        })
         btnHeart.alpha = if (fav) 1f else 0.82f
         btnHeart.contentDescription = if (fav) "Убрать из избранного" else "Добавить в избранное"
     }
@@ -429,6 +436,7 @@ class MainActivity : AppCompatActivity() {
             durationText.text = "0:00"
             displayDuration = 0
             counterText.text = ""
+            artwork.setPlaybackFraction(0f)
             seekBar.setMaxDuration(1)
             seekBar.setProgressMs(0)
             artwork.setCover(null, "MusMusik")
@@ -485,7 +493,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun styleTimer(t: AppTheme, active: Boolean) {
         ThemeUi.styleChip(timerButton, t, active)
-        if (!active) {
+        if (!active && !Atelier.custom(t.controlFinish)) {
             timerButton.background = ThemeUi.rounded(ThemeUi.withAlpha(t.surface, 64), 22f,
                 ThemeUi.withAlpha(t.textSecondary, 72), 1f)
             timerButton.setTextColor(ThemeUi.readable(t.textSecondary, t.background))
@@ -510,7 +518,7 @@ class MainActivity : AppCompatActivity() {
             setImageResource(res)
             contentDescription = desc
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             background = null
             setOnClickListener { Motion.press(this, this@MainActivity.theme); click() }
         }
@@ -571,6 +579,7 @@ class MainActivity : AppCompatActivity() {
             override fun onSeek(progress: Int, fromUser: Boolean) {
                 if (fromUser && PlayerEngine.isPrepared) {
                     timeText.text = formatTime(progress)
+                    artwork.setPlaybackFraction(progress.toFloat()/PlayerEngine.duration().coerceAtLeast(1))
                 }
             }
             override fun onStopTracking() {
@@ -608,13 +617,13 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        btnStop = makeIcon(R.drawable.ic_stop, "Стоп") { onStopClicked() }.apply { id = R.id.btnStop }
+        btnStop = makeIcon(R.drawable.ic_stop, "Остановить воспроизведение") { onStopClicked() }.apply { id = R.id.btnStop }
         timerButton = TextView(this).apply {
             text = "Таймер"
             textSize = 12f
             gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0)
-            minHeight = dp(46)
+            minHeight = dp(48)
             setOnClickListener { showTimerDialog() }
         }
         secondaryRow.addView(btnHeart, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -643,8 +652,8 @@ class MainActivity : AppCompatActivity() {
             lastTrackBar.visibility = View.GONE
         }.apply { id = R.id.btnLastClose }
         lastTrackBar.addView(lastTrackName, LinearLayout.LayoutParams(0, WRAP, 1f))
-        lastTrackBar.addView(btnLastPlay, LinearLayout.LayoutParams(dp(40), dp(40)))
-        lastTrackBar.addView(btnLastClose, LinearLayout.LayoutParams(dp(40), dp(40)))
+        lastTrackBar.addView(btnLastPlay, LinearLayout.LayoutParams(dp(48), dp(48)))
+        lastTrackBar.addView(btnLastClose, LinearLayout.LayoutParams(dp(48), dp(48)))
     }
 
     private fun detachView(v: View) {
@@ -667,12 +676,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun headerLabel(t: AppTheme): String = when {
         draft != null -> "Примерка · " + t.name
-        t.playerLayout == StudioCollection.DECK -> "MUS / HI-FI"
+        t.coverStyle == "tape_deck" -> "CASSETTE  /  A"
+        t.playerLayout == StudioCollection.DECK && t.backgroundStyle != AppTheme.BG_BLUEPRINT -> "MUS / HI-FI"
         t.playerLayout == StudioCollection.TYPE -> "MUSMUSIK  /  LP"
         else -> t.name
     }
 
-    private fun linearVis(mode: String): Boolean = when (mode) {
+    private fun linearVis(mode: String): Boolean = mode in Atelier.linear || when (mode) {
         AppTheme.VIS_BARS, AppTheme.VIS_MIRROR, AppTheme.VIS_WAVE,
         AppTheme.VIS_LINES, AppTheme.VIS_SPECTRUM_WAVE, AppTheme.VIS_FREQUENCY_BAND,
         AppTheme.VIS_WAVE_PARTICLE, AppTheme.VIS_SPATIAL_3D, AppTheme.VIS_HEART_BEAT, "meter" -> true
@@ -694,18 +704,14 @@ class MainActivity : AppCompatActivity() {
         else -> 54
     }
 
-    private fun seekHeightDp(style: String): Int = when (style) {
-        AppTheme.PROGRESS_WAVE, AppTheme.PROGRESS_SPECTRUM -> 46
-        AppTheme.PROGRESS_THICK -> 36
-        else -> 40
-    }
+    private fun seekHeightDp(style: String) = if (style == "sail" || style == "lava") 54 else 48
 
     private fun computeCoverSize(t: AppTheme): Int {
         val dm = resources.displayMetrics
         val screenW = screenWidthDp() * dm.density
         val screenH = resources.configuration.screenHeightDp * dm.density
         val layoutFactor = when (t.playerLayout) {
-            StudioCollection.SCENE -> .205f
+            StudioCollection.SCENE -> .225f
             StudioCollection.STATION -> .26f
             StudioCollection.REACTOR -> .22f
             StudioCollection.IMMERSIVE -> .19f
@@ -752,12 +758,12 @@ class MainActivity : AppCompatActivity() {
         detachView(topBar)
         topBar.removeAllViews()
         headerText.text = headerLabel(t)
-        topBar.addView(btnBack, LinearLayout.LayoutParams(dp(40), dp(40)))
+        topBar.addView(btnBack, LinearLayout.LayoutParams(dp(48), dp(48)))
         topBar.addView(headerText, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
             marginStart = dp(6); marginEnd = dp(6)
         })
-        topBar.addView(btnTheme, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(6) })
-        topBar.addView(btnQueue, LinearLayout.LayoutParams(dp(40), dp(40)))
+        topBar.addView(btnTheme, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) })
+        topBar.addView(btnQueue, LinearLayout.LayoutParams(dp(48), dp(48)))
     }
 
     private fun prepareControlsRow(t: AppTheme) {
@@ -765,13 +771,13 @@ class MainActivity : AppCompatActivity() {
         controlsRow.removeAllViews()
         val narrow = isNarrow()
         val playMargin = if (narrow) 2 else 7
-        controlsRow.addView(btnShuffle, LinearLayout.LayoutParams(dp(40), dp(40)))
+        controlsRow.addView(btnShuffle, LinearLayout.LayoutParams(dp(48), dp(48)))
         controlsRow.addView(btnPrev, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(4) })
         controlsRow.addView(btnPlay, LinearLayout.LayoutParams(dp(72), dp(72)).apply {
             marginStart = dp(playMargin); marginEnd = dp(playMargin)
         })
         controlsRow.addView(btnNext, LinearLayout.LayoutParams(dp(46), dp(46)))
-        controlsRow.addView(btnRepeat, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(4) })
+        controlsRow.addView(btnRepeat, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
         controlsRow.gravity = Gravity.CENTER_VERTICAL or when (t.controlsAlign) {
             AppTheme.ALIGN_START -> Gravity.START
             AppTheme.ALIGN_END -> Gravity.END
@@ -856,7 +862,8 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(1), 0, dp(1), dp(3))
             }
             if (!dial) col.addView(seekBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(seekHeightDp(t.progressStyle))))
-            col.addView(timesRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP))
+            if (dial) col.visibility = View.GONE
+            else col.addView(timesRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP))
             return col
         }
 
@@ -917,7 +924,7 @@ class MainActivity : AppCompatActivity() {
                     addBar(0)
                     titleWithCover(true)
                 } else {
-                    titleWithCover(right = t.backgroundStyle in listOf("scene_d4", "scene_e7", "scene_g4"))
+                    titleWithCover(right = t.backgroundStyle in rightAlignedScenes)
                     addBar(0)
                 }
                 add(progressBlock(), matchWrap(3))
@@ -1291,6 +1298,23 @@ class MainActivity : AppCompatActivity() {
                 addLast()
             }
         }
+        // Follow the cover through embedded rows, jackets and framed layouts.
+        if (dial) {
+            var anchor = seekBar.parent as View
+            while ((anchor.parent as? LinearLayout)?.orientation != LinearLayout.VERTICAL) {
+                anchor = anchor.parent as View
+            }
+            val group = anchor.parent as LinearLayout
+            val wide = resources.configuration.fontScale > 1.15f
+            val clockWidth = if (wide) MATCH_PARENT else minOf(available - group.paddingLeft - group.paddingRight,
+                maxOf(dialSize, dp(219)))
+            val align = (anchor.layoutParams as LinearLayout.LayoutParams).gravity
+            group.addView(timesRow, group.indexOfChild(anchor) + 1,
+                LinearLayout.LayoutParams(clockWidth, WRAP).apply {
+                    gravity = if (align == -1) Gravity.CENTER_HORIZONTAL else align
+                    bottomMargin = dp(6)
+                })
+        }
         if (StudioCollection.layouts.none { it.first == t.playerLayout }) {
             val gap = if (t.playerLayout in listOf("split", "compact", "minimal")) 1f else .62f
             val index = if (content.getChildAt(0) === topBar) 1 else 0
@@ -1388,6 +1412,9 @@ class MainActivity : AppCompatActivity() {
             else -> 0.06f
         }
         headerText.textSize = if (narrow) 12f else 13f
+        headerText.background = if (t.backgroundStyle in listOf("scene_d2","scene_b1","scene_g5"))
+            ThemeUi.rounded(ThemeUi.withAlpha(t.background,204),12f) else null
+        headerText.setPadding(dp(6),dp(5),dp(6),dp(5))
         headerText.isAllCaps = t.typography == AppTheme.FONT_MONO
 
         artwork.setTheme(t)
@@ -1448,7 +1475,7 @@ class MainActivity : AppCompatActivity() {
             trackName.setShadowLayer(dp(4).toFloat(), 0f, 1f, shadow)
             artistText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
             headerText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
-            titleBlock.background = ThemeUi.gradient(ThemeUi.withAlpha(t.background, if (startAligned) 130 else 96),
+            titleBlock.background = if (t.backgroundStyle in openScenes) null else ThemeUi.gradient(ThemeUi.withAlpha(t.background, if (startAligned) 130 else 96),
                 ThemeUi.withAlpha(t.background, if (startAligned) 0 else 96),
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = dp(12).toFloat() }
         } else {
@@ -1459,7 +1486,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         titleBlock.setPadding(dp(6), dp(4), dp(6), dp(4))
-        btnHeart.background = ThemeUi.iconButtonBackground(t, this, false)
+        ThemeUi.styleIconButton(btnHeart, t)
         btnHeart.imageTintList = null
 
         seekBar.setTheme(t)
@@ -1478,6 +1505,8 @@ class MainActivity : AppCompatActivity() {
             clock.includeFontPadding = true
             clock.setPadding(0, dp(2), 0, dp(3))
         }
+        timesRow.background = if (photo) ThemeUi.rounded(ThemeUi.withAlpha(t.background,99),10f) else null
+        timesRow.setPadding(dp(6),0,dp(6),0)
         counterText.ellipsize = android.text.TextUtils.TruncateAt.END
         val timeSize = if (narrow) 12f else 13f
         timeText.textSize = timeSize
@@ -1562,7 +1591,7 @@ class MainActivity : AppCompatActivity() {
             AppTheme.DENSITY_SPACIOUS -> 1.06f
             else -> 1f
         }
-        val room = (screenWidthDp().toInt() - if (narrow) 64 else 86).coerceAtLeast(140)
+        val room = (screenWidthDp().toInt() - if (narrow) 64 else 82).coerceAtLeast(140)
         val play = dp(((if (narrow) 60f else 72f) * dScale).toInt().coerceIn(52, 82).coerceAtMost(room / 3))
         val side = minOf(dp(52), (dp(room) - play) / 4)
         val small = minOf(dp(48), side)

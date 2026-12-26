@@ -108,6 +108,7 @@ class ThemePreviewView @JvmOverloads constructor(
             cover.setTheme(t)
             cover.setForcedStyle(style)
             cover.setCover(PlayerEngine.cover, seed)
+            cover.setPlaybackFraction(fraction)
             if (t.hasDial && whole && style == t.coverStyle) {
                 val diameter = side * t.dialCoverFraction()
                 val pad = (side - diameter) * .5f
@@ -149,7 +150,7 @@ class ThemePreviewView @JvmOverloads constructor(
             fun key(res: Int, x: Float, size: Float, symbol: Float) {
                 val primary = res == R.drawable.ic_play
                 material(if (primary) main else other, x-size/2f, cy-size/2f, size, size, 1f)
-                icon(res, x, cy, symbol, if (primary) ThemeUi.readable(t.buttonIcon, t.buttonBg) else t.textPrimary)
+                icon(res, x, cy, symbol, if (Atelier.custom(t.controlFinish)) MaterialFace.symbol(t, primary) else if (primary) ThemeUi.readable(t.buttonIcon, t.buttonBg) else t.textPrimary)
             }
             key(R.drawable.ic_play, cx, r*2, r)
             key(R.drawable.ic_prev, cx - 62*scale, 46*scale, 24*scale)
@@ -158,7 +159,7 @@ class ThemePreviewView @JvmOverloads constructor(
             key(R.drawable.ic_repeat, cx + 113*scale, 42*scale, 19*scale)
         }
         val list = component == "libraryLayout"
-        val linear = t.visualizer in listOf("bars", "mirror", "wave", "lines", "spectrum_wave",
+        val linear = t.visualizer in Atelier.linear || t.visualizer in listOf("bars", "mirror", "wave", "lines", "spectrum_wave",
             "wave_particle", "frequency_band", "spatial_3d", "heart_beat", "meter")
         when {
             component == "coverStyle" || component == "coverSize" -> {
@@ -243,7 +244,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 val print = layout in listOf(StudioCollection.TYPE, "poster", "magazine")
                 val sideText = layout in listOf(StudioCollection.SCENE, StudioCollection.IMMERSIVE, "compact", "split", StudioCollection.DECK) || station
                 val rightHandArt = !wide && (layout == StudioCollection.IMMERSIVE ||
-                    (layout == StudioCollection.SCENE && t.backgroundStyle in listOf("scene_d4", "scene_e7", "scene_g4")))
+                    (layout == StudioCollection.SCENE && t.backgroundStyle in rightAlignedScenes))
                 val baseSide = when {
                     wide -> min(h*.66f, 137f)
                     sideText -> if (deck || layout == "split") 99f else 77f
