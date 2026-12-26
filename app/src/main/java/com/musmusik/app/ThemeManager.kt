@@ -330,6 +330,8 @@ object ThemeUi {
     }
 
     fun typeface(theme: AppTheme, bold: Boolean = false, context: Context? = null): Typeface {
+        if (!bold && KeyArt.supports(theme) && theme.typography in listOf(AppTheme.FONT_SERIF,AppTheme.FONT_DISPLAY))
+            return Typeface.create("sans-serif", Typeface.NORMAL)
         val res = when (theme.typography) {
             AppTheme.FONT_DISPLAY -> R.font.prata
             AppTheme.FONT_ROUNDED -> R.font.marmelad
@@ -540,6 +542,15 @@ object ThemeUi {
 
     fun playingRowBackground(theme: AppTheme, context: Context): Drawable {
         if (theme.isStandard) return rounded(blend(theme.background, theme.accent, .10f), 14f)
+        if (KeyArt.supports(theme)) {
+            val color = if (theme.controlFinish == "malachite") theme.accentSecondary else theme.accent
+            val radius = when (theme.controlFinish) {
+                "deco","lathe" -> 6f
+                "seafoam","velvet" -> 19f
+                else -> 12f
+            }
+            return rounded(blend(theme.background,color,.105f),radius,withAlpha(color,if (theme.stoneSplit) 188 else 77),1f)
+        }
         val surface = blend(theme.surface, theme.accent,.09f)
         val active = gradient(blend(surface,theme.accent,.09f),surface,GradientDrawable.Orientation.LEFT_RIGHT)
         active.cornerRadius = dpF(context,cornerRadius(theme,15f))
@@ -554,7 +565,7 @@ object ThemeUi {
     }
 
     fun styleRowMenu(view: ImageView, theme: AppTheme, active: Boolean) {
-        val decorated = Atelier.custom(theme.controlFinish) && (active || theme.libraryLayout == "cards")
+        val decorated = !KeyArt.supports(theme) && Atelier.custom(theme.controlFinish) && (active || theme.libraryLayout == "cards")
         view.background = if (decorated) MaterialFace(theme,false) else null
         view.imageTintList = ColorStateList.valueOf(if (decorated) MaterialFace.symbol(theme,false)
             else readable(theme.textSecondary,theme.surface))
@@ -573,6 +584,24 @@ object ThemeUi {
 
     fun miniBackground(t: AppTheme): GradientDrawable {
         val radius = when (t.miniStyle) { "strip" -> 3f; "float" -> 32f; "sleeve" -> 12f; else -> 20f }
+        if (KeyArt.supports(t)) {
+            val end = when (t.controlFinish) {
+                "washi","lamplight" -> blend(t.background,t.accent,.11f)
+                "seafoam" -> blend(t.background,t.accent,.21f)
+                "petals" -> blend(t.background,t.accent,.12f)
+                "deco" -> 0xff13110f.toInt()
+                "velvet" -> blend(t.surface,0xff82142c.toInt(),.29f)
+                "ivory" -> blend(t.surface,Color.WHITE,.44f)
+                else -> t.surface
+            }
+            val keyline = if(t.controlFinish=="malachite") t.accentSecondary else t.accent
+            val alpha = if (t.miniStyle=="glass") 221 else 255
+            return gradient(withAlpha(end,alpha),withAlpha(t.background,alpha),
+                GradientDrawable.Orientation.LEFT_RIGHT).apply {
+                cornerRadius = radius * globalDensity()
+                if (t.miniStyle != "strip") setStroke(globalDensity().toInt().coerceAtLeast(1), withAlpha(keyline,89))
+            }
+        }
         return when (t.miniStyle) {
             "dock" -> rounded(blend(t.surface, t.accent, .10f), 16f)
             "glass" -> lens(t, radius)
@@ -712,11 +741,19 @@ object ThemeUi {
         accentFill: Boolean = false,
         iconTint: Int? = null
     ) {
+        if (KeyArt.supports(theme) && button !is PlayerButton && !accentFill) {
+            button.background = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(withAlpha(theme.accent,60)),null,circle(Color.WHITE))
+            button.imageTintList = ColorStateList.valueOf(readable(iconTint ?: theme.textPrimary,theme.background))
+            button.elevation = 0f
+            return
+        }
         if (Atelier.custom(theme.controlFinish)) {
             Transport.apply(button,theme,accentFill)
             if (iconTint != null) button.imageTintList = ColorStateList.valueOf(MaterialFace.symbol(theme,accentFill,iconTint))
             return
         }
+        if (button is PlayerButton) button.finish = null
         button.background = iconButtonBackground(theme, button.context, accentFill)
         val tint = iconTint ?: if (!accentFill) theme.textPrimary else {
             val delta = kotlin.math.abs(ThemeCustomization.luminance(theme.buttonIcon) - ThemeCustomization.luminance(theme.buttonBg))
@@ -744,10 +781,13 @@ object ThemeUi {
     fun styleTab(view: TextView, theme: AppTheme, selected: Boolean) {
         view.background = when {
             !selected -> null
+            KeyArt.supports(theme) -> rounded(blend(theme.background,theme.accent,.17f),
+                if(theme.controlFinish=="deco" || theme.controlFinish=="lathe") 5f else 30f)
             Atelier.custom(theme.controlFinish) -> MaterialFace(theme,false)
             else -> rounded(withAlpha(theme.accent,36),cornerRadius(theme,14f))
         }
-        view.setTextColor(if (selected && Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,false)
+        view.setTextColor(if (KeyArt.supports(theme)) readable(if(selected) theme.textPrimary else theme.textSecondary,theme.background,6.0)
+            else if (selected && Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,false)
             else readable(if(selected) theme.textPrimary else theme.textSecondary,theme.background))
         view.typeface = typeface(theme, selected, view.context)
         view.isSelected = selected

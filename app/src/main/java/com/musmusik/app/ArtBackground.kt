@@ -2009,6 +2009,7 @@ class PlaceholderArtDrawable(
     private val seedText: String
 ) : Drawable() {
     private val print = if (theme.isStandard) RecordPrint(seedText) else null
+    private val sleeve = if (!theme.isStandard && KeyArt.supports(theme)) SleevePrint(theme,seedText) else null
     private var alphaValue = 255
 
     override fun draw(canvas: Canvas) {
@@ -2019,6 +2020,11 @@ class PlaceholderArtDrawable(
         canvas.save()
         canvas.translate(b.left.toFloat(), b.top.toFloat())
         canvas.clipRect(0f, 0f, w, h)
+        if (sleeve != null) {
+            sleeve.draw(canvas,w,h,alphaValue)
+            canvas.restore()
+            return
+        }
         if (print != null) {
             print.draw(canvas, w, h, alphaValue)
             canvas.restore()

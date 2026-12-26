@@ -53,6 +53,7 @@ internal object TouchFeedback {
     }
 
     fun trigger(view: View, t: AppTheme, strong: Boolean = false, demo: Boolean = false) {
+        if (!demo) KeyResponse.play(view,t)
         val context = view.context.applicationContext
         val prefs = ThemeManager.prefs(context)
         if (prefs.getBoolean(TOUCH,false)) {

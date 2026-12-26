@@ -501,6 +501,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun styleTimer(t: AppTheme, active: Boolean) {
+        if (KeyArt.supports(t)) {
+            timerButton.background = KeyArt.timer(t,active,resources.displayMetrics.density)
+            timerButton.setTextColor(if(active) ThemeCustomization.contrastText(t.accent) else ThemeUi.readable(t.textPrimary,t.background))
+            timerButton.elevation = 0f
+            return
+        }
         ThemeUi.styleChip(timerButton, t, active)
         if (!active && !Atelier.custom(t.controlFinish)) {
             timerButton.background = ThemeUi.rounded(ThemeUi.withAlpha(t.surface, 64), 22f,
@@ -523,7 +529,7 @@ class MainActivity : AppCompatActivity() {
     // ───────────────────────── component setup ─────────────────────────
 
     private fun makeIcon(res: Int, desc: String, click: () -> Unit): ImageButton =
-        ImageButton(this).apply {
+        PlayerButton(this).apply {
             setImageResource(res)
             contentDescription = desc
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -710,6 +716,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun barHeightDp(t: AppTheme): Int = if (t.visualizer == "meter") 88 else when (t.playerLayout) {
         AppTheme.LAYOUT_HERO -> 62
+        StudioCollection.TYPE -> if (KeyArt.supports(t) && resources.configuration.screenHeightDp < 700) 26 else 54
         StudioCollection.STATION -> 32
         StudioCollection.SCENE -> 38
         AppTheme.LAYOUT_CINEMATIC -> 72
@@ -796,7 +803,10 @@ class MainActivity : AppCompatActivity() {
         val radial = circularVis(t.visualizer) && visualizerAllowed()
         val dial = t.hasDial
         val available = dp(screenWidthDp().toInt() - 2 * hPad)
-        val maxStage = when (t.playerLayout) {
+        val monitor = t.hifiDeck && resources.configuration.screenHeightDp >= 720
+        val maxStage = if (monitor) minOf((available*.66f).toInt(),dp(resources.configuration.screenHeightDp-553))
+        else if (t.hifiDeck || t.stoneSplit) (available * .51f).toInt()
+        else when (t.playerLayout) {
             StudioCollection.SLEEVE -> (available * .66f).toInt()
             StudioCollection.DECK, StudioCollection.SCENE, StudioCollection.STATION,
             StudioCollection.IMMERSIVE, AppTheme.LAYOUT_COMPACT -> (available * .31f).toInt()
@@ -805,7 +815,16 @@ class MainActivity : AppCompatActivity() {
             AppTheme.LAYOUT_MAGAZINE, AppTheme.LAYOUT_POSTER -> available - dp(18)
             else -> available
         }.coerceAtLeast(dp(42))
-        val stageW = minOf(maxStage, when {
+        // Reserve space for two title lines and both control rows even with a radial field.
+        val height = resources.configuration.screenHeightDp
+        val budget = if (!KeyArt.supports(t)) maxStage else when (t.playerLayout) {
+            StudioCollection.GALLERY -> dp(height - 501)
+            StudioCollection.ORBIT -> dp(height - 450)
+            AppTheme.LAYOUT_HERO -> dp(height - 476)
+            StudioCollection.TYPE -> dp(height - 525)
+            else -> maxStage
+        }.coerceAtLeast(dp(76))
+        val stageW = minOf(maxStage, budget, when {
             dial -> (coverSizePx * (if (radial) 1.52f else 1.23f)).toInt()
             radial -> (coverSizePx * 1.32f).toInt()
             else -> coverSizePx + dp(6)
@@ -958,8 +977,11 @@ class MainActivity : AppCompatActivity() {
             }
             StudioCollection.DECK -> {
                 add(topBar, matchWrap())
-                space(.54f, 12)
-                titleWithCover(right = t.backgroundStyle == "scene_f4")
+                space(if(t.hifiDeck) .35f else .54f, 10)
+                if (monitor) {
+                    add(stageFrame(), LinearLayout.LayoutParams(stageW,stageW).apply { gravity=Gravity.CENTER_HORIZONTAL })
+                    addTitle(content,12)
+                } else titleWithCover(right = t.backgroundStyle == "scene_f4")
                 space(.46f, 8)
                 rule()
                 addBar(12)
@@ -985,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
             }
             StudioCollection.GALLERY -> {
                 add(topBar, matchWrap())
-                space(1f, 26)
+                space(1f, if (height < 700 && KeyArt.supports(t)) 4 else 26)
                 val museum = stageFrame()
                 add(museum, LinearLayout.LayoutParams(stageW, stageW).apply {
                     gravity = if (t.backgroundStyle in listOf("scene_b1", "scene_g6", "scene_c2")) Gravity.END else Gravity.START
@@ -1000,7 +1022,7 @@ class MainActivity : AppCompatActivity() {
             StudioCollection.TYPE -> {
                 add(topBar, matchWrap())
                 rule()
-                addTitle(content, 12)
+                addTitle(content, if (height<700 && KeyArt.supports(t)) 4 else 12)
                 space(.55f, 8)
                 val art = stageFrame()
                 add(art, LinearLayout.LayoutParams(stageW, stageW).apply { gravity = Gravity.END })
@@ -1416,12 +1438,13 @@ class MainActivity : AppCompatActivity() {
         artwork.setAnimateAllowed(Motion.enabled(this, t))
         artwork.setPlaying(PlayerEngine.isPlaying())
 
-        val startAligned = (t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO) || t.playerLayout in listOf(
+        val startAligned = !(t.hifiDeck && resources.configuration.screenHeightDp >= 720) &&
+            ((t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO) || t.playerLayout in listOf(
             StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.GALLERY, StudioCollection.DECK,
             StudioCollection.REACTOR, StudioCollection.TYPE, StudioCollection.IMMERSIVE, StudioCollection.SLEEVE,
             AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_MAGAZINE,
             AppTheme.LAYOUT_POSTER, AppTheme.LAYOUT_MINIMAL, AppTheme.LAYOUT_CASSETTE
-        )
+        ))
         titleBlock.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
         trackName.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
         artistText.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
@@ -1433,8 +1456,8 @@ class MainActivity : AppCompatActivity() {
         trackName.maxLines = 2
         trackName.textSize = when (t.playerLayout) {
             AppTheme.LAYOUT_HERO -> if (t.isStandard) (if (narrow) 22f else 25f) else 21f
-            StudioCollection.TYPE -> if (narrow) 29f else 36f
-            StudioCollection.GALLERY, StudioCollection.SLEEVE -> 29f
+            StudioCollection.TYPE -> if (narrow && KeyArt.supports(t)) 24f else if (narrow) 29f else 36f
+            StudioCollection.GALLERY, StudioCollection.SLEEVE -> if(narrow && KeyArt.supports(t)) 24f else 29f
             StudioCollection.IMMERSIVE -> 28f
             StudioCollection.STATION, StudioCollection.DECK -> if (narrow) 17f else 20f
             StudioCollection.REACTOR, StudioCollection.SCENE -> 23f
@@ -1471,7 +1494,7 @@ class MainActivity : AppCompatActivity() {
             trackName.setShadowLayer(dp(4).toFloat(), 0f, 1f, shadow)
             artistText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
             headerText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
-            titleBlock.background = if (t.backgroundStyle in openScenes) null else ThemeUi.gradient(ThemeUi.withAlpha(t.background, if (startAligned) 130 else 96),
+            titleBlock.background = if (t.backgroundStyle in openScenes || t.backgroundStyle=="scene_g6") null else ThemeUi.gradient(ThemeUi.withAlpha(t.background, if (startAligned) 130 else 96),
                 ThemeUi.withAlpha(t.background, if (startAligned) 0 else 96),
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = dp(12).toFloat() }
         } else {
@@ -1538,7 +1561,7 @@ class MainActivity : AppCompatActivity() {
         }
         secondaryRow.gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
         styleTimer(t, sleepTimerEndAt > 0L)
-        timerButton.typeface = ThemeUi.typeface(t, true, this@MainActivity)
+        timerButton.typeface = ThemeUi.typeface(t, !KeyArt.supports(t), this@MainActivity)
 
         for ((view, kind) in styledCards) {
             when (kind) {

@@ -9,6 +9,7 @@ import kotlin.math.*
  * part is clipped. Markers stay centred on the same coordinate used for touch. */
 internal class ArtTrack {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val foam = Path()
     private val path = Path()
     private val rect = RectF()
     private var gradient: Shader? = null
@@ -91,13 +92,15 @@ internal class ArtTrack {
                         sea -> white
                         else -> blend(a,white,.43f)
                     }
-                    c.drawPath(path,line(withAlpha(edge, if (layer==0) 245 else 170),2f))
+                    if (!sea) c.drawPath(path,line(withAlpha(edge, if (layer==0) 245 else 170),2f))
+                    if (sea) foam.set(path)
                     path.lineTo(width,6f)
                     path.lineTo(0f,6f)
                     path.close()
                     fill(white).shader = gradient
                     p.alpha = if (layer==0) 203 else 255
                     c.drawPath(path,p)
+                    if (sea) c.drawPath(foam,line(withAlpha(white,if (layer==0) 240 else 154),1.25f))
                 }
                 for (i in 0..24) {
                     val u = (i*37f + t*8f) % width
@@ -207,6 +210,18 @@ internal class ArtTrack {
         val scale = if (dragging && motion) 1.16f else 1f
         c.scale(scale,scale)
         when(key) {
+            "lamp" -> {
+                val pulse = .9f + .1f*cos(t*2.7f)
+                c.drawCircle(0f,1f,11f*pulse,fill(withAlpha(a,57)))
+                path.rewind()
+                path.moveTo(0f,-10f)
+                path.cubicTo(2f,-5f,6f,-3f,6f,1f)
+                path.cubicTo(6f,9f,-6f,9f,-6f,1f)
+                path.quadTo(-6f,-2f,0f,-10f)
+                c.drawPath(path,fill(a))
+                c.drawPath(path,line(0xffffebbd.toInt(),1f))
+                c.drawCircle(-2f,1.4f,1.45f,fill(white))
+            }
             "sail" -> boat(c,t,dragging)
             "lava" -> {
                 c.drawCircle(0f,0f,8f,fill(0xcd8c260b.toInt()))

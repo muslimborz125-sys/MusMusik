@@ -718,23 +718,38 @@ class LibraryActivity : AppCompatActivity() {
             bg.setPlaying(PlayerEngine.isPlaying())
         }
         val artHeader = theme.backgroundStyle.startsWith("scene_") || theme.imageUri.isNotEmpty()
-        val sheet = ThemeUi.withAlpha(theme.background, if (artHeader) 226 else 165)
+        val headerAlpha = when (theme.controlFinish) {
+            "lamplight" -> 56
+            "petals","seafoam" -> 128
+            "deco" -> 164
+            else -> 90
+        }
+        val panelAlpha = when (theme.controlFinish) {
+            "lamplight" -> 193
+            "seafoam" -> 201
+            "petals" -> 208
+            "washi","velvet","malachite" -> 218
+            "deco" -> 247
+            "ivory" -> 253
+            else -> if (artHeader) 226 else 165
+        }
+        val sheet = ThemeUi.withAlpha(theme.background, panelAlpha)
         findViewById<View>(R.id.libraryRoot).background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(ThemeUi.withAlpha(theme.background, 85), sheet, sheet)
+            intArrayOf(ThemeUi.withAlpha(theme.background, headerAlpha), sheet, sheet)
         ).apply {
             if (android.os.Build.VERSION.SDK_INT >= 29) setColors(
-                intArrayOf(ThemeUi.withAlpha(theme.background, 90), sheet, ThemeUi.withAlpha(theme.backgroundEnd, 235)),
+                intArrayOf(ThemeUi.withAlpha(theme.background, headerAlpha), sheet, ThemeUi.withAlpha(theme.backgroundEnd, 235)),
                 floatArrayOf(0f, .22f, 1f)
             )
         }
         applyDynamicBackground(theme)
         findViewById<ImageView>(R.id.brandBadge)?.let { badge ->
-            badge.background = ThemeUi.iconButtonBackground(theme, this, !theme.isStandard)
+            badge.background = if(KeyArt.supports(theme)) null else ThemeUi.iconButtonBackground(theme, this, !theme.isStandard)
             badge.setOnClickListener {
                 startActivity(Intent(this, ThemeSettingsActivity::class.java))
             }
-            badge.imageTintList = ColorStateList.valueOf(if (theme.isStandard) theme.textPrimary
+            badge.imageTintList = ColorStateList.valueOf(if (theme.isStandard || KeyArt.supports(theme)) theme.textPrimary
                 else if (Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,true) else ThemeCustomization.contrastText(theme.accent))
             badge.elevation = if (theme.glow) dp(4).toFloat() else 0f
         }
@@ -815,7 +830,18 @@ class LibraryActivity : AppCompatActivity() {
             trackList.horizontalSpacing = if (gridMode) dp(8) else 0
             trackList.verticalSpacing = if (gridMode) dp(10) else 0
             trackList.selector = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            if (changeMode) rebuildList(true)
+            if (changeMode) {
+                // A sectioned list and an album grid have different row indices and recycling pools.
+                // Discard the pending GridView layout before reusing the adapter with new columns.
+                val first = trackList.firstVisiblePosition.coerceAtLeast(0)
+                val anchor = shown.asSequence().drop(first).filterIsInstance<Row.TrackRow>().firstOrNull()?.track?.uri
+                trackList.adapter = trackAdapter
+                rebuildList(false)
+                if (first > 0 && anchor != null) {
+                    val target = shown.indexOfFirst { it is Row.TrackRow && it.track.uri == anchor }
+                    if (target >= 0) trackList.setSelection(target)
+                }
+            }
             val hPad = when (theme.libraryLayout) {
                 AppTheme.LIB_COMPACT -> 8
                 AppTheme.LIB_CARDS, AppTheme.LIB_GRID -> 10
@@ -2373,7 +2399,8 @@ class LibraryActivity : AppCompatActivity() {
                     v.tag = "header"
                     val ht = v.findViewById<TextView>(R.id.headerText)
                     ht.text = row.label
-                    ht.setTextColor(libraryTheme.accent)
+                    ht.setTextColor(if (KeyArt.supports(libraryTheme))
+                        ThemeUi.readable(libraryTheme.accent, libraryTheme.background) else libraryTheme.accent)
                     return v
                 }
                 val t = (row as Row.TrackRow).track
@@ -2394,7 +2421,7 @@ class LibraryActivity : AppCompatActivity() {
                 val playing = PlayerEngine.isPrepared && PlayerEngine.currentUri() == t.uri
                 t1.setTextColor(ThemeUi.trackInk(theme,playing))
                 t2.setTextColor(ThemeUi.trackInk(theme,playing,true))
-                t1.setTypeface(ThemeUi.typeface(theme, playing, this@LibraryActivity))
+                t1.setTypeface(ThemeUi.typeface(theme, playing && !KeyArt.supports(theme), this@LibraryActivity))
                 t2.setTypeface(ThemeUi.typeface(theme, false, this@LibraryActivity))
                 val artView = v.findViewById<ImageView>(R.id.albumArt)
                 when (mode) {
@@ -2482,7 +2509,15 @@ class LibraryActivity : AppCompatActivity() {
                 val cardMode = mode == AppTheme.LIB_CARDS || gridMode
                 rowRoot.background = when {
                     playing -> ThemeUi.playingRowBackground(theme, v.context)
-                    cardMode -> ThemeUi.glassCard(theme, 18f, 46, strong = false)
+                    theme.controlFinish=="deco" && !gridMode -> android.graphics.drawable.LayerDrawable(
+                        arrayOf(android.graphics.drawable.ColorDrawable(ThemeUi.withAlpha(theme.accent,62)))
+                    ).apply {
+                        setLayerHeight(0,1)
+                        setLayerGravity(0,android.view.Gravity.BOTTOM or android.view.Gravity.FILL_HORIZONTAL)
+                        setLayerInsetLeft(0,dp(72))
+                    }
+                    theme.controlFinish=="malachite" && cardMode -> ThemeUi.rounded(ThemeUi.withAlpha(theme.surface,66),10f)
+                    cardMode && !KeyArt.supports(theme) -> ThemeUi.glassCard(theme, 18f, 46, strong = false)
                     else -> null
                 }
                 rowRoot.clipToOutline = true
@@ -2532,7 +2567,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         adapter.notifyDataSetChanged()
         if (shown.isNotEmpty() && !isUserScrolling()) {
-            if (preservePosition) trackList.setSelectionFromTop(first.coerceIn(shown.indices), top)
+            if (preservePosition && first > 0) trackList.setSelectionFromTop(first.coerceIn(shown.indices), top)
             else trackList.setSelection(0)
         }
     }

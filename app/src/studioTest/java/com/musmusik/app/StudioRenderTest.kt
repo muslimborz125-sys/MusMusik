@@ -225,6 +225,196 @@ class StudioRenderTest {
         a.pause().stop().destroy()
     }
 
+    private val firstCollection = listOf("lofi","coast","summer","matsuri","p01","p02","p03","p04","p05")
+
+    @Test fun collectionMaterialsAndSignalsRemainIndependent() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val known = ThemeChoices.visualizers.map { it.first }.toSet()
+        val shapes = mutableListOf<Bitmap>()
+        for (t in ThemeCatalog.presets.filter { it.id in firstCollection }) {
+            assertTrue(t.id,t.visualizer in known)
+            val remix = requireNotNull(ThemeJson.fromJson(t.copy(id = "custom_"+t.id, visualizer = "off").toJson()))
+            assertTrue(KeyArt.supports(remix))
+            assertEquals(t.controlFinish,remix.controlFinish)
+            fun key(theme: AppTheme, icon: Int): Bitmap {
+                val bmp = Bitmap.createBitmap(116,116,Bitmap.Config.ARGB_8888)
+                KeyArt.draw(Canvas(bmp),app,theme,icon,58f,58f,116f)
+                return bmp
+            }
+            val play = key(t,R.drawable.ic_play)
+            assertFalse(t.id,shapes.any { play.sameAs(it) })
+            shapes.add(play)
+            val copy = key(remix,R.drawable.ic_play)
+            assertTrue(t.id,play.sameAs(copy))
+            copy.recycle()
+            val pause = key(t,R.drawable.ic_pause)
+            assertFalse(t.id,play.sameAs(pause))
+            pause.recycle()
+            val inactive = key(t,R.drawable.heart_empty)
+            val active = key(t,R.drawable.heart_filled)
+            assertEquals(t.id,0,inactive.getPixel(58,58) ushr 24)
+            assertTrue(t.id,(active.getPixel(58,58) ushr 24)>120)
+            assertEquals(t.id,0,active.getPixel(7,7) ushr 24)
+            active.recycle()
+            inactive.recycle()
+            val pair = listOf("Огни на воде","Тихая бухта").map { title ->
+                val bmp = Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+                PlaceholderArtDrawable(t,title).apply { setBounds(0,0,128,128) }.draw(Canvas(bmp))
+                bmp
+            }
+            assertFalse(t.id,pair[0].sameAs(pair[1]))
+            pair.forEach { it.recycle() }
+            val sample = VisualizerView(app)
+            sample.setTheme(t)
+            sample.setMode(t.visualizer)
+            sample.setPreviewSample(.2f)
+            val first = render(sample,360,if(linearVis(t.visualizer)) 100 else 360)
+            sample.setPreviewSample(.9f)
+            val second = render(sample,360,first.height)
+            assertFalse(t.id,first.sameAs(second))
+            first.recycle()
+            second.recycle()
+        }
+        assertEquals(9,shapes.size)
+        shapes.forEach { it.recycle() }
+        val pointer = CollectionSignal()
+        assertEquals(0f,pointer.needle(0,0f,100L,false),.0001f)
+        val attack = pointer.needle(0,1f,133L,false)
+        val release = pointer.needle(0,0f,166L,false)
+        assertTrue(attack in 0.1f..0.9f && release>0 && release<attack)
+        assertEquals(0f,pointer.needle(1,0f,166L,false),.0001f)
+        assertEquals(.5f,pointer.needle(0,.5f,199L,true),.0001f)
+        pointer.clear()
+        assertEquals(0f,pointer.needle(0,0f,200L,false),.0001f)
+    }
+
+    @Test fun collectionLibraryMiniAndActions() {
+        val a = Robolectric.buildActivity(LibraryActivity::class.java)
+        val screen = a.get()
+        val app = screen.application
+        org.robolectric.util.ReflectionHelpers.setStaticField(PlayerEngine::class.java, "appContext", app)
+        ThemeManager.prefs(app).edit().putBoolean("auto_metadata", false).apply()
+        ThemeManager.setActive(app, "lofi")
+        AppearanceSettings.setReduceMotion(app, true)
+        shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_AUDIO,
+            android.Manifest.permission.POST_NOTIFICATIONS)
+        Robolectric.buildContentProvider(MusicProvider::class.java).create("media")
+        val item = "content://media/external/audio/media/1"
+        MetadataStore.init(app)
+        MetadataStore.put(item, TrackMeta(title = "Огни на воде", artist = "Вера Север", album = "Отражения"), false)
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(item),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(225000, 0)
+        )
+        a.setup()
+        try {
+            screen.findViewById<View>(R.id.navHome).performClick()
+            val home = screen.findViewById<android.widget.LinearLayout>(R.id.homeRows)
+            val strip = home.getChildAt(1) as android.widget.HorizontalScrollView
+            (strip.getChildAt(0) as android.widget.LinearLayout).getChildAt(0).performClick()
+            assertTrue(PlayerEngine.isPrepared)
+            PlayerEngine.seekTo(93000)
+            PlayerEngine.pause()
+            screen.findViewById<View>(R.id.navLibrary).performClick()
+            for (id in firstCollection) {
+                ThemeManager.setActive(app,id)
+                a.pause().resume()
+                val t = ThemeManager.library(screen)
+                val play = screen.findViewById<PlayerButton>(R.id.barPlay)
+                assertEquals(id,t.id)
+                assertEquals(id,t.controlFinish,play.finish?.controlFinish)
+                assertTrue(id, play.isShown && play.hasOnClickListeners())
+                capture(screen, "list-"+id)
+                assertEquals(item, PlayerEngine.currentUri())
+                KeyResponse.play(play,t)
+                assertNull(play.getTag(R.id.keyResponse))
+            }
+            // Keep a visible song through a list → gallery → list transition after scrolling.
+            val grid = screen.findViewById<android.widget.GridView>(R.id.trackList)
+            val root = screen.findViewById<View>(android.R.id.content)
+            grid.setSelection(6)
+            render(root,780,1570).recycle()
+            val first = (grid.firstVisiblePosition..grid.lastVisiblePosition)
+                .first { grid.adapter.getItemViewType(it)==1 }
+            val key = grid.adapter.getItemId(first)
+            ThemeManager.setActive(app,"p02")
+            a.pause().resume()
+            render(root,780,1570).recycle()
+            assertTrue((grid.firstVisiblePosition..grid.lastVisiblePosition).any { grid.adapter.getItemId(it)==key })
+            ThemeManager.setActive(app,"p05")
+            a.pause().resume()
+            render(root,780,1570).recycle()
+            a.pause()
+            val full = Robolectric.buildActivity(MainActivity::class.java).setup()
+            val player = full.get()
+            val heart = player.findViewById<PlayerButton>(R.id.btnHeart)
+            heart.performClick()
+            for (id in firstCollection) {
+                ThemeManager.setActive(app,id)
+                full.pause().resume()
+                assertTrue(id,PlayerEngine.isFavorite())
+                assertEquals(id,"Убрать из избранного",heart.contentDescription)
+                assertEquals(id,heart.finish?.id)
+                assertEquals(item,PlayerEngine.currentUri())
+                assertEquals(93000,PlayerEngine.position())
+                capture(player,"favorite-"+id)
+            }
+            heart.performClick()
+            assertFalse(PlayerEngine.isFavorite())
+            full.pause().stop().destroy()
+            a.resume()
+            AppearanceSettings.setReduceMotion(app,false)
+            val play = screen.findViewById<PlayerButton>(R.id.barPlay)
+            val t = ThemeManager.library(screen)
+            KeyResponse.play(play, t.copy(motionIntensity=0))
+            assertNull(play.getTag(R.id.keyResponse))
+            KeyResponse.play(play,t)
+            KeyResponse.play(play,t)
+            shadowOf(Looper.getMainLooper()).idleFor(2,java.util.concurrent.TimeUnit.SECONDS)
+            assertNull(play.getTag(R.id.keyResponse))
+            ThemeManager.setActive(app,StandardDesign.LIGHT)
+            a.pause().resume()
+            assertNull(play.finish)
+            assertEquals(item,PlayerEngine.currentUri())
+        } finally {
+            PlayerEngine.stop()
+            a.pause().stop().destroy()
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-port-xhdpi")
+    fun collectionSmallPlayer() {
+        val a = Robolectric.buildActivity(MainActivity::class.java)
+        val screen = a.get()
+        AppearanceSettings.setReduceMotion(screen,true)
+        shadowOf(screen.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        for ((i,id) in firstCollection.withIndex()) {
+            ThemeManager.setActive(screen,id)
+            if(i==0) a.setup() else a.pause().resume()
+            val root = screen.findViewById<android.view.ViewGroup>(android.R.id.content)
+            screen.findViewById<TextView>(R.id.trackName).text = "Горизонт за последним поворотом"
+            render(root,640,1160).recycle()
+            SceneArt.request(screen,ThemeManager.current(screen),89,177) {}.get(15,java.util.concurrent.TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            screen.findViewById<ArtworkView>(R.id.coverImage).setCover(null,"Горизонт за последним поворотом")
+            val image = render(root,640,1160)
+            val dir = File("build/studio/small").apply { mkdirs() }
+            File(dir,id+".png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
+            image.recycle()
+            for (vId in listOf(R.id.btnPrev,R.id.btnPlay,R.id.btnNext,R.id.btnStop,R.id.btnHeart,
+                    R.id.btnShuffle,R.id.btnRepeat,R.id.btnQueue)) {
+                val v = screen.findViewById<PlayerButton>(vId)
+                val box = android.graphics.Rect(0,0,v.width,v.height)
+                root.offsetDescendantRectToMyCoords(v,box)
+                assertEquals(id,id,v.finish?.id)
+                assertTrue(id+" "+screen.resources.getResourceEntryName(vId)+" "+box,
+                    v.hasOnClickListeners() && box.width() >= 64 && box.height() >= 64 &&
+                        box.left >= 0 && box.right <= root.width && box.top>=0 && box.bottom<=root.height)
+            }
+        }
+        a.pause().stop().destroy()
+    }
+
     @Test fun allPlayersInflateAndRender() {
         val activity = Robolectric.buildActivity(MainActivity::class.java)
         val screen = activity.get()
@@ -239,8 +429,9 @@ class StudioRenderTest {
             if (i == 0) activity.setup() else activity.pause().resume()
             val root = screen.findViewById<View>(android.R.id.content)
             val title = screen.findViewById<TextView>(R.id.trackName)
-            title.text = "After the Rain"
-            screen.findViewById<TextView>(R.id.artistText).text = "Тихий океан"
+            title.text = if(t.id in firstCollection) "Огни на воде" else "After the Rain"
+            screen.findViewById<ArtworkView>(R.id.coverImage).setCover(null,title.text.toString())
+            screen.findViewById<TextView>(R.id.artistText).text = if(t.id in firstCollection) "Вера Север" else "Тихий океан"
             val seek = screen.findViewById<WaveSeekBar>(R.id.seekBar)
             seek.setMaxDuration(225000)
             seek.setProgressMs(93000)
@@ -266,9 +457,21 @@ class StudioRenderTest {
             File(outDir, t.id + ".png").outputStream().use {
                 frame.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
+            if (t.id in firstCollection) {
+                val play = screen.findViewById<PlayerButton>(R.id.btnPlay)
+                assertEquals(t.id,play.finish?.id)
+                val box = android.graphics.Rect(0,0,play.width,play.height)
+                (root as android.view.ViewGroup).offsetDescendantRectToMyCoords(play,box)
+                // Freeze the same foreground pass at 40% for a reproducible still, without a timer.
+                val canvas = Canvas(frame)
+                canvas.translate(box.exactCenterX(),box.exactCenterY())
+                KeyResponse(t,0,box.width()*.5f).apply { progress=.40f }.paintFrame(canvas)
+                File(outDir,"touch-"+t.id+".png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG,100,it) }
+            }
             frame.recycle()
             val preview = ThemePreviewView(screen)
             preview.setTheme(t)
+            if(t.id in firstCollection) preview.setSeedText(title.text.toString())
             render(preview, 308, 526).recycle()
             SceneArt.request(screen,t,89,177) {}.get(15,java.util.concurrent.TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idle()

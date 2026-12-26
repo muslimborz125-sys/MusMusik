@@ -103,6 +103,15 @@ internal object Transport {
 
     fun apply(button: ImageButton, t: AppTheme, primary: Boolean) {
         if (button.id == R.id.barPlay || button.id == R.id.barPrev || button.id == R.id.barNext) button.isSoundEffectsEnabled = false
+        if (button is PlayerButton) {
+            button.finish = t.takeIf { KeyArt.supports(it) }
+            if (button.finish != null) {
+                button.backgroundTintList = null
+                button.background = null
+                button.elevation = 0f
+                return
+            }
+        }
         val d = button.resources.displayMetrics.density
         if (Atelier.custom(t.controlFinish)) {
             val tint = MaterialFace.symbol(t, primary)

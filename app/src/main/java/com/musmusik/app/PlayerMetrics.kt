@@ -9,6 +9,9 @@ internal fun linearVis(mode: String): Boolean = mode in Atelier.linear || when (
     }
 
 
+internal val AppTheme.hifiDeck get() = playerLayout == StudioCollection.DECK && backgroundStyle == AppTheme.BG_CHROME
+internal val AppTheme.stoneSplit get() = playerLayout == AppTheme.LAYOUT_SPLIT && backgroundStyle == "scene_f1"
+
 internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: Float): Int {
         fun dp(n: Int) = (n*density).toInt()
         val layoutFactor = when (t.playerLayout) {
@@ -17,13 +20,13 @@ internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: F
             StudioCollection.REACTOR -> .22f
             StudioCollection.IMMERSIVE -> .19f
             StudioCollection.GALLERY -> .39f
-            StudioCollection.DECK -> .29f
+            StudioCollection.DECK -> if (t.hifiDeck) .55f else .29f
             StudioCollection.ORBIT -> if (t.hasDial) .60f else .53f
             StudioCollection.SLEEVE -> .56f
             StudioCollection.TYPE -> .53f
             AppTheme.LAYOUT_MINIMAL -> 0.42f
             AppTheme.LAYOUT_COMPACT -> 0.30f
-            AppTheme.LAYOUT_SPLIT -> 0.36f
+            AppTheme.LAYOUT_SPLIT -> if (t.stoneSplit) .50f else 0.36f
             AppTheme.LAYOUT_HERO -> 0.82f
             AppTheme.LAYOUT_CINEMATIC -> 0.90f
             AppTheme.LAYOUT_POSTER -> 0.62f
@@ -47,7 +50,7 @@ internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: F
         }
         val base = minOf(screenW * layoutFactor, screenH * 0.42f) * densityScale * coverScale * (t.coverScale / 100f)
         val limit = when (t.playerLayout) {
-            AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW * .34f
+            AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW * if (t.stoneSplit) .50f else .34f
             StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW * .25f
             StudioCollection.SLEEVE -> screenW * .60f
             else -> screenW - dp(64)

@@ -54,10 +54,10 @@ object StudioCollection {
     fun arrange(originals: List<AppTheme>): List<AppTheme> {
         val catalog = originals.map { t ->
             when (t.id) {
-                "p01" -> t.scene("b2", GALLERY, "mirror", "thin", "art_deco", "list", "serif")
+                "p01" -> t.scene("b2", GALLERY, "fan_rays", "thin", "art_deco", "list", "serif")
                 "p02" -> t.copy(playerLayout = DECK, visualizer = "meter", progressStyle = "minimal_line", glow = false)
-                "p03" -> t.scene("f0", "hero", "rings", "glass", "frame", "art", "display")
-                "p04" -> t.scene("f1", "split", "ambient_nova", "moving", "gem", "cards", "display")
+                "p03" -> t.scene("f0", "hero", "silk_rings", "glass", "frame", "art", "display")
+                "p04" -> t.scene("f1", "split", "mineral", "moving", "gem", "cards", "display")
                 "p05" -> t.copy(playerLayout = TYPE, decoration = "none", texture = "paper", glow = false)
                 "p06" -> t.copy(playerLayout = TYPE, libraryLayout = "minimal", coverSize = "medium", background = 0xfffafaf8.toInt(), backgroundEnd = 0xffe6e7e5.toInt(), decoration = "none", backgroundStyle = "neutral", glow = false)
                 "p07" -> t.copy(playerLayout = SCENE, backgroundStyle = "silver_lines", visualizer = "off", decoration = "none", coverSize = "large")
@@ -127,9 +127,9 @@ object StudioCollection {
             ).scene(art, layout, vis, bar, cover, "list", font, particles)
         val additions = listOf(
             anime("lofi", "Tokyo Lo-Fi", "a1", 0xffffba7b.toInt(), STATION, "wave", "thin", "vinyl", "serif", "rain"),
-            anime("coast", "Blue Line", "e3", 0xff92e4ff.toInt(), SCENE, "caustics", "gradient", "rounded", "sans"),
-            anime("summer", "Sunflower", "g6", 0xffffda63.toInt(), GALLERY, "mirror", "thin", "art_organic", "display"),
-            anime("matsuri", "Matsuri", "g7", 0xffff907f.toInt(), ORBIT, "ambient_nova", "moving", "circle", "serif", "stars")
+            anime("coast", "Blue Line", "e3", 0xff92e4ff.toInt(), SCENE, "tide", "gradient", "rounded", "sans"),
+            anime("summer", "Sunflower", "g6", 0xffffda63.toInt(), GALLERY, "wind_petals", "thin", "art_organic", "display"),
+            anime("matsuri", "Matsuri", "g7", 0xffff907f.toInt(), ORBIT, "festival", "moving", "circle", "serif", "stars")
         )
         val order = listOf("lofi", "p11", "p32", "p17", "p28", "p06", "p01", "p30", "coast", "p40", "p13", "p16")
         return (catalog + additions).map { theme ->

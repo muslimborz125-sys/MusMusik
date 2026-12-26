@@ -274,6 +274,7 @@ class VisualizerView @JvmOverloads constructor(
         }
     }
 
+    private val collection = CollectionSignal()
     private val bandsBuffer = FloatArray(64)
     private val waveBuffer = FloatArray(64)
     private val silentBuffer = FloatArray(64)
@@ -306,6 +307,7 @@ class VisualizerView @JvmOverloads constructor(
     fun setMode(mode: String) {
         if (this.mode == mode) return
         this.mode = mode
+        collection.clear()
         updateTicker()
         invalidate()
     }
@@ -313,6 +315,7 @@ class VisualizerView @JvmOverloads constructor(
     fun setPlaying(playing: Boolean) {
         if (this.playing == playing) return
         this.playing = playing
+        if (!playing) collection.clear()
         updateTicker()
         invalidate()
     }
@@ -435,6 +438,12 @@ class VisualizerView @JvmOverloads constructor(
             AppTheme.VIS_PARTICLES -> drawParticles(canvas, cx, cy, min(baseR, bounded * .65f), bands, bass, level, treble, t, active)
             AppTheme.VIS_SHAPES -> drawShapes(canvas,cx,cy,baseR,bounded,bands,bass,mid,treble,t)
             "flames" -> drawFire(canvas,cx,cy,baseR,bounded,bands,bass,t)
+            "tide" -> collection.tide(canvas,w,h,bands,wave,t,accent())
+            "wind_petals" -> collection.wind(canvas,w,h,bands,t,accent(),level)
+            "fan_rays" -> collection.fan(canvas,w,h,bands,accent())
+            "festival" -> collection.festival(canvas,cx,cy,baseR,bounded,bands,t,accent())
+            "silk_rings" -> collection.velvet(canvas,cx,cy,baseR,bounded,bass,mid,accent())
+            "mineral" -> collection.mineral(canvas,cx,cy,baseR,bounded,bands,accent(),secondary())
             in Atelier.linear -> drawSceneSignal(canvas,w,h,bands,wave,t)
             AppTheme.VIS_LINES -> drawLines(canvas, w, h, bands, level, t, active)
             AppTheme.VIS_SPECTRUM_WAVE -> drawSpectrumWave(canvas, w, h, bands, active)
@@ -476,7 +485,8 @@ class VisualizerView @JvmOverloads constructor(
                             ox + sin(angle) * inner, pivot - cos(angle) * inner, p)
                     }
                     val v = if (i == 0) low else (body + high) * .7f
-                    val a = -.84f + 1.68f * kotlin.math.sqrt(v.coerceIn(0f, 1f))
+                    val reading = collection.needle(i,v,timeMs,sampleFrame || reducedMotion || !playing || effectsOff)
+                    val a = -.84f + 1.68f * kotlin.math.sqrt(reading)
                     p.color = theme.textPrimary
                     p.strokeWidth = h * .017f
                     c.drawLine(ox, pivot, ox + sin(a) * length, pivot - cos(a) * length, p)

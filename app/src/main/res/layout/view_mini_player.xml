@@ -53,7 +53,7 @@
         android:importantForAccessibility="no"
         android:visibility="gone"/>
 
-    <ImageButton
+    <com.musmusik.app.PlayerButton
         android:id="@+id/barPrev"
         android:layout_width="48dp"
         android:layout_height="48dp"
@@ -62,7 +62,7 @@
         app:tint="#FFF3F4F8"
         android:contentDescription="Назад" />
 
-    <ImageButton
+    <com.musmusik.app.PlayerButton
         android:id="@+id/barPlay"
         android:layout_width="48dp"
         android:layout_height="48dp"
@@ -73,7 +73,7 @@
         app:tint="#FFFFFFFF"
         android:contentDescription="Пауза" />
 
-    <ImageButton
+    <com.musmusik.app.PlayerButton
         android:id="@+id/barNext"
         android:layout_width="48dp"
         android:layout_height="48dp"
