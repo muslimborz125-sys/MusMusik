@@ -2488,8 +2488,11 @@ class LibraryActivity : AppCompatActivity() {
                     rowRoot.setPadding(dp(6), dp(6), 0, dp(6))
                     itemRoot.setPadding(0, 0, 0, dp(2))
                 }
+                val platinum = gridMode && theme.controlFinish == "lathe"
                 if (gridMode) {
                     val cols = trackList.numColumns.coerceAtLeast(1)
+                    // Align captions to the sleeve. The second line belongs to the artist.
+                    v.findViewById<View>(R.id.trackCaption).setPaddingRelative(if (platinum) 0 else dp(6),0,0,0)
                     val cell = (parent.width - trackList.paddingStart - trackList.paddingEnd -
                         (cols - 1) * dp(8)) / cols
                     val inset = if (mode == AppTheme.LIB_GALLERY) 0 else dp(5)
@@ -2502,10 +2505,10 @@ class LibraryActivity : AppCompatActivity() {
                     t1.textSize = if (cols >= 3) 12f else 14f
                     t2.textSize = 11f
                     t2.text = t.artist.ifBlank { formatDuration(t.duration) }
-                    t2.visibility = if (cols >= 3) View.GONE else View.VISIBLE
+                    t2.visibility = if (cols >= 3 && !platinum) View.GONE else View.VISIBLE
                 }
-                t1.maxLines = if (mode == AppTheme.LIB_COMPACT || mode == AppTheme.LIB_MINIMAL) 1 else 2
-                t1.minLines = if (gridMode) 2 else 1
+                t1.maxLines = if (platinum || mode == AppTheme.LIB_COMPACT || mode == AppTheme.LIB_MINIMAL) 1 else 2
+                t1.minLines = if (gridMode && !platinum) 2 else 1
                 val cardMode = mode == AppTheme.LIB_CARDS || gridMode
                 rowRoot.background = when {
                     playing -> ThemeUi.playingRowBackground(theme, v.context)

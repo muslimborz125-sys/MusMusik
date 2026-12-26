@@ -12,7 +12,8 @@
             <View android:id="@+id/playingBar" android:layout_width="match_parent"
                 android:layout_height="3dp" android:layout_gravity="bottom" android:visibility="gone"/>
         </FrameLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        <LinearLayout android:id="@+id/trackCaption"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:gravity="center_vertical" android:paddingStart="6dp">
             <LinearLayout android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="wrap_content" android:orientation="vertical">

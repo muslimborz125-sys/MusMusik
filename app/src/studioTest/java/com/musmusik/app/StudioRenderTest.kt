@@ -325,6 +325,16 @@ class StudioRenderTest {
                 assertEquals(id,t.controlFinish,play.finish?.controlFinish)
                 assertTrue(id, play.isShown && play.hasOnClickListeners())
                 capture(screen, "list-"+id)
+                if (id=="p02") {
+                    val gallery = screen.findViewById<android.widget.GridView>(R.id.trackList)
+                    val caption = (0 until gallery.childCount).map { gallery.getChildAt(it) }
+                        .first { it.findViewById<TextView>(R.id.text1).text.toString()=="Невесомость" }
+                    val name = caption.findViewById<TextView>(R.id.text1)
+                    val artist = caption.findViewById<TextView>(R.id.text2)
+                    assertEquals(1,name.lineCount)
+                    assertEquals(0,name.layout.getEllipsisCount(0))
+                    assertTrue(artist.isShown && artist.text.isNotBlank())
+                }
                 assertEquals(item, PlayerEngine.currentUri())
                 KeyResponse.play(play,t)
                 assertNull(play.getTag(R.id.keyResponse))
