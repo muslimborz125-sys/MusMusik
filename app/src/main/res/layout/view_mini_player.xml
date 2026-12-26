@@ -1,0 +1,85 @@
+<com.musmusik.app.MiniPlayerBar xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nowPlayingBar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="14dp"
+    android:layout_marginEnd="14dp"
+    android:layout_marginBottom="4dp"
+    android:layout_marginTop="4dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:padding="10dp"
+    android:background="#FF222532"
+    android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/nowPlayingCover"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:padding="0dp"
+        android:background="#FF2B2F40"
+        android:scaleType="centerCrop"
+        android:contentDescription="Обложка" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="4dp"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/nowPlayingText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textStyle="bold"
+            android:textSize="15sp" />
+        <TextView
+            android:id="@+id/nowPlayingArtist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <com.musmusik.app.VisualizerView
+        android:id="@+id/miniSpectrum"
+        android:layout_width="38dp"
+        android:layout_height="28dp"
+        android:importantForAccessibility="no"
+        android:visibility="gone"/>
+
+    <ImageButton
+        android:id="@+id/barPrev"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_prev"
+        app:tint="#FFF3F4F8"
+        android:contentDescription="Назад" />
+
+    <ImageButton
+        android:id="@+id/barPlay"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="2dp"
+        android:layout_marginEnd="2dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_play"
+        app:tint="#FFFFFFFF"
+        android:contentDescription="Пауза" />
+
+    <ImageButton
+        android:id="@+id/barNext"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_next"
+        app:tint="#FFF3F4F8"
+        android:contentDescription="Вперёд" />
+
+</com.musmusik.app.MiniPlayerBar>

@@ -115,7 +115,8 @@ class ThemePreviewView @JvmOverloads constructor(
         fun art(x: Float, y: Float, side: Float, style: String = t.coverStyle) {
             cover.setTheme(t)
             cover.setForcedStyle(style)
-            cover.setCover(PlayerEngine.cover, seed)
+            val artworkLabel = PlayerEngine.title.ifBlank { if (seed == t.name) "After the Rain" else seed }
+            cover.setCover(PlayerEngine.cover, artworkLabel)
             cover.setPlaybackFraction(fraction)
             if (t.hasDial && whole && style == t.coverStyle) {
                 val diameter = side * t.dialCoverFraction()
@@ -211,7 +212,11 @@ class ThemePreviewView @JvmOverloads constructor(
                 material(ThemeUi.miniBackground(t), 8f, top, 344f, mh, resources.displayMetrics.density)
                 art(15f, top + 5, mh - 10)
                 val pulse = t.miniStyle == "pulse"
-                text("Nocturne", mh + 10f, h * .5f + 7, (if (pulse) 170f else 225f) - mh, 23f, true, t.textPrimary)
+                val textWidth = (if (pulse) 170f else 225f) - mh
+                text("Nocturne", mh + 10f, h * .5f - 3, textWidth, 19f, true, t.textPrimary)
+                text("MusMusik", mh + 10f, h * .5f + 16, textWidth, 14f, false, t.textSecondary)
+                box(24f, top + mh - 3, 312f, 3f, 1f, ThemeUi.withAlpha(t.textPrimary, 42))
+                box(24f, top + mh - 3, 124f, 3f, 1f, t.accent)
                 if (pulse) {
                     analyzer.setTheme(t)
                     analyzer.setMode("mini")
@@ -306,7 +311,7 @@ class ThemePreviewView @JvmOverloads constructor(
                     icon(res,x,y,21f,sideTint)
                 }
                 secondary(R.drawable.ic_arrow_back,31f,31f)
-                text(t.name,58f,38f,191f,16f,true,t.textPrimary)
+                text(if (t.isStandard) "Сейчас играет" else t.name,58f,38f,191f,16f,true,t.textPrimary)
                 secondary(R.drawable.ic_palette,282f,31f)
                 secondary(R.drawable.ic_queue,330f,31f)
                 if (radial) vis(x,y,stage,stage)
@@ -315,11 +320,13 @@ class ThemePreviewView @JvmOverloads constructor(
                 art(x+gap,y+gap,side)
                 if (layout==StudioCollection.SLEEVE && !t.hasDial) art(16f,y+side*.05f,side*.89f,"plain")
                 val tx = if(sideText && !right) x+stage+8f else 20f
-                val available = if(right) x-tx-8f else w-tx-20f
+                val titleHeart = t.isStandard && layout == AppTheme.LAYOUT_HERO
+                val available = if (titleHeart) w-tx-60f else if(right) x-tx-8f else w-tx-20f
                 val label = PlayerEngine.title.ifBlank { if(seed==t.name) "After the Rain" else seed }
                 text(label,tx,titleY,available,if(print) 32f else 22f,true,t.textPrimary)
                 text(PlayerEngine.artist ?: "MusMusik",tx,titleY+23,available,15f,false,t.textSecondary)
-                secondary(R.drawable.heart_empty,97f,h-34f)
+                if (titleHeart) secondary(R.drawable.heart_empty, w-36f, titleY+6)
+                else secondary(R.drawable.heart_empty,97f,h-34f)
                 material(sideFace,137f,h-53f,86f,38f,1f)
                 text("Таймер",153f,h-29f,62f,13f,true,sideTint)
                 secondary(R.drawable.ic_stop,262f,h-34f)

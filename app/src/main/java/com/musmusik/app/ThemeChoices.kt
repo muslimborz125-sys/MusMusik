@@ -225,7 +225,7 @@ object ThemeChoices {
         AppTheme.LIB_MINIMAL to "Минимализм"
     )
 
-    val miniStyles = listOf("float" to "Плавающая", "glass" to "Стекло",
+    val miniStyles = listOf("dock" to "Компактная", "float" to "Плавающая", "glass" to "Стекло",
         "pulse" to "Спектр", "strip" to "Полоса", "sleeve" to "Крупная обложка", "gradient" to "Градиент")
     val positions = listOf("bottom" to "Внизу", "top" to "Наверху")
 

@@ -59,7 +59,7 @@ class SectionActivity : AppCompatActivity() {
     private lateinit var emptyText: TextView
     private lateinit var selBar: View
     private lateinit var selCount: TextView
-    private lateinit var nowPlayingBar: View
+    private lateinit var nowPlayingBar: MiniPlayerBar
     private lateinit var nowPlayingText: TextView
     private lateinit var nowPlayingCover: ImageView
     private lateinit var barPlay: ImageButton
@@ -112,6 +112,7 @@ class SectionActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_section)
+        findViewById<View>(R.id.sectionBack).setOnClickListener { finish() }
 
         PlayerEngine.init(this)
 
@@ -308,9 +309,25 @@ class SectionActivity : AppCompatActivity() {
     private var sectionTheme = defaultTheme()
 
     private fun applyTheme() {
-        val theme = ThemeManager.current(this)
+        val theme = ThemeManager.library(this)
         sectionTheme = theme
         ThemeUi.applyWindow(this, theme)
+        ThemeUi.styleIconButton(findViewById(R.id.sectionBack), theme)
+        findViewById<TextView>(R.id.sectionKind).apply {
+            text = when (this@SectionActivity.type) {
+                "album" -> "Альбом"
+                "artist" -> "Исполнитель"
+                "genre" -> "Жанр"
+                "year" -> "Год"
+                "folder" -> "Папка"
+                "language" -> "Язык"
+                "playlist" -> "Плейлист"
+                else -> "Подборка"
+            }
+            setTextColor(theme.textPrimary)
+            typeface = ThemeUi.typeface(theme, true, context)
+        }
+        ThemeUi.applyCoverShape(findViewById(R.id.sectionArtwork), theme, 14f)
         val bg = findViewById<BackgroundView>(R.id.sectionBackground)
         if (bg != null) {
             bg.setTheme(theme)
@@ -320,7 +337,7 @@ class SectionActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.sectionRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
         findViewById<View>(R.id.sectionHero)?.let {
-            ThemeUi.styleCard(it, theme, 26f, strong = true, hero = true, elevated = true)
+            ThemeUi.styleCard(it, theme, 26f, strong = true, hero = !theme.isStandard, elevated = true)
         }
         findViewById<View>(R.id.sectionCover)?.background = ThemeUi.rounded(theme.surface, 16f)
         val artIds = intArrayOf(R.id.art1, R.id.art2, R.id.art3, R.id.art4)
@@ -449,16 +466,17 @@ class SectionActivity : AppCompatActivity() {
     private fun updateNowPlayingBar() {
         if (PlayerEngine.isPrepared && PlayerEngine.title.isNotEmpty()) {
             nowPlayingText.text = PlayerEngine.title
+            nowPlayingBar.sync()
             val art = PlayerEngine.cover
             if (art != null) {
                 nowPlayingCover.setImageBitmap(art)
                 nowPlayingCover.imageTintList = null
             } else {
-                val t = ThemeManager.current(this)
+                val t = ThemeManager.library(this)
                 nowPlayingCover.setImageDrawable(PlaceholderArtDrawable(t, PlayerEngine.title))
                 nowPlayingCover.imageTintList = null
             }
-            applyDynamicBackground(ThemeManager.current(this))
+            applyDynamicBackground(ThemeManager.library(this))
             findViewById<BackgroundView>(R.id.sectionBackground)?.setPlaying(PlayerEngine.isPlaying())
             barPlay.setImageResource(
                 if (PlayerEngine.isPlaying()) R.drawable.ic_pause else R.drawable.ic_play
@@ -648,7 +666,7 @@ class SectionActivity : AppCompatActivity() {
                     d.dismiss()
                     openEditor(e)
                 }
-                .showThemed()
+                .showThemed(ThemeManager.library(this@SectionActivity))
         }
         add("Редактировать") { openEditor(e) }
         add("Выбрать…") { enterSelection(e) }
@@ -659,7 +677,7 @@ class SectionActivity : AppCompatActivity() {
             .setItems(options.toTypedArray()) { _, which ->
                 actions.getOrNull(which)?.invoke()
             }
-            .showThemed()
+            .showThemed(ThemeManager.library(this@SectionActivity))
     }
 
     private fun showAddToPlaylistDialogFor(uris: List<String>) {
@@ -683,7 +701,7 @@ class SectionActivity : AppCompatActivity() {
                             }
                         }
                         .setNegativeButton("Отмена", null)
-                        .showThemed()
+                        .showThemed(ThemeManager.library(this@SectionActivity))
                 } else {
                     val name = names[which - 1]
                     var added = 0
@@ -693,7 +711,7 @@ class SectionActivity : AppCompatActivity() {
                     Toast.makeText(this, "Добавлено в «$name»: $added", Toast.LENGTH_SHORT).show()
                 }
             }
-            .showThemed()
+            .showThemed(ThemeManager.library(this@SectionActivity))
     }
 
     private fun loadContent() {
@@ -850,19 +868,24 @@ class SectionActivity : AppCompatActivity() {
             findViewById<ImageView>(R.id.art3),
             findViewById<ImageView>(R.id.art4)
         )
-        val t = ThemeManager.current(this)
+        val t = ThemeManager.library(this)
         val label = findViewById<TextView>(R.id.sectionTitle)?.text?.toString() ?: "MusMusik"
         val playlist = type == "playlist"
         val custom = if (playlist) PlaylistStore.coverPath(this, playlistName) else ""
         val mood = if (playlist) PlaylistMoods.byId(PlaylistStore.mood(this, playlistName)) else null
-        for ((i, art) in arts.withIndex()) {
+        val artwork = findViewById<ImageView>(R.id.sectionArtwork)
+        val single = type == "album" || list.size <= 1 || custom.isNotBlank() || mood != null
+        artwork.visibility = if (single) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.sectionMosaic).visibility = if (single) View.GONE else View.VISIBLE
+        if (!single) covers.cancel(artwork) else arts.forEach { covers.cancel(it) }
+        for ((i, art) in (if (single) listOf(artwork) else arts).withIndex()) {
             fun bindDefault() {
                 if (mood != null) {
                     covers.cancel(art)
                     art.setImageDrawable(ThemeUi.rounded(mood.color, 4f))
                 } else {
                     val id = if (list.isEmpty()) null else list[i % list.size]
-                    covers.bind(art, t, id?.toString() ?: label, id, ids[id])
+                    covers.bind(art, t, if (single) label else id?.toString() ?: label, id, ids[id])
                 }
             }
             if (custom.isBlank()) bindDefault()
@@ -963,7 +986,7 @@ class SectionActivity : AppCompatActivity() {
                 }
                 val art = v.findViewById<ImageView>(R.id.albumArt)
                 art.background = ThemeUi.rounded(theme.surface, 12f)
-                if (e.available) covers.bind(art, theme, e.album.ifBlank { e.title }, e.albumId, e.uri)
+                if (e.available) covers.bind(art, theme, e.title, e.albumId, e.uri)
                 else covers.bind(art, theme, e.title)
                 ThemeUi.applyCoverShape(art, theme, 12f)
                 val check = v.findViewById<ImageView>(R.id.selCheck)
@@ -991,8 +1014,8 @@ class SectionActivity : AppCompatActivity() {
             trackList.adapter = it
         }
         adapter.notifyDataSetChanged()
-        if (preservePosition && scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
-            trackList.setSelectionFromTop(first, top)
+        if (preservePosition && adapter.count > 0 && scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+            trackList.setSelectionFromTop(first.coerceIn(0, adapter.count - 1), top)
         }
     }
 

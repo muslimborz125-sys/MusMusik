@@ -748,7 +748,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         }
         val saved = ThemeManager.saveCustom(this, prepared)
         ThemeManager.setActive(this, saved.id)
-        ThemeManager.clearOverrides(this)
+        ThemeManager.clearPlayerOverrides(this)
         theme = saved
         original = saved
         existing = true
@@ -769,7 +769,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         )
         val saved = ThemeManager.saveCustom(this, copy)
         ThemeManager.setActive(this, saved.id)
-        ThemeManager.clearOverrides(this)
+        ThemeManager.clearPlayerOverrides(this)
         theme = saved
         original = saved
         existing = true

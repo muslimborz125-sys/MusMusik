@@ -12,7 +12,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:padding="12dp"
+        android:padding="6dp"
         android:background="#FF161923">
 
         <TextView
@@ -23,6 +23,13 @@
             android:gravity="center"
             android:textSize="12sp"
             android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/queueArt"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:scaleType="centerCrop"
+            android:importantForAccessibility="no" />
 
         <LinearLayout
             android:layout_width="0dp"

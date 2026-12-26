@@ -143,17 +143,167 @@ class LibraryActivity : AppCompatActivity() {
     private var cardSort = 0
     private var cardSortReverse = false
     private var addToPlaylist: String? = null
+    private enum class Page(val navId: Int, val title: String) {
+        HOME(R.id.navHome, "MusMusik"),
+        LIBRARY(R.id.navLibrary, "Медиатека"),
+        SEARCH(R.id.navSearch, "Поиск"),
+        FAVORITES(R.id.navFav, "Избранное")
+    }
+
+    private var page = Page.HOME
+    private var libraryTab = 0
+
+    private val pageBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            when {
+                selectionMode -> exitSelection()
+                page == Page.SEARCH && query.isNotEmpty() -> searchField.text.clear()
+                else -> navigate(Page.HOME)
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("page", page.name)
+        outState.putInt("tab", libraryTab)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun setupNavigation(state: Bundle?) {
+        val start = if (addToPlaylist == null && ThemeManager.library(this).isStandard) Page.HOME else Page.LIBRARY
+        page = Page.values().firstOrNull { it.name == state?.getString("page") } ?: start
+        libraryTab = (state?.getInt("tab") ?: 0).coerceIn(tabIds.indices)
+        currentTab = if (page == Page.LIBRARY) libraryTab else 0
+        onBackPressedDispatcher.addCallback(this, pageBack)
+        Page.values().forEach { destination ->
+            findViewById<View>(destination.navId).setOnClickListener { navigate(destination) }
+        }
+        findViewById<View>(R.id.clearSearch).setOnClickListener { searchField.text.clear() }
+        findViewById<View>(R.id.sortSummary).setOnClickListener { onSortClick() }
+        searchField.setOnEditorActionListener { _, action, _ ->
+            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                closeKeyboard()
+                true
+            } else false
+        }
+    }
+
+    private fun closeKeyboard() {
+        searchField.clearFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(searchField.windowToken, 0)
+    }
+
+    private fun navigate(destination: Page, tab: Int = libraryTab) {
+        if (selectionMode) exitSelection()
+        if (page == Page.SEARCH && destination != page) closeKeyboard()
+        page = destination
+        selectTab(if (page == Page.LIBRARY) tab else 0)
+        if (page == Page.SEARCH) {
+            searchField.requestFocus()
+            searchField.post {
+                if (searchField.isShown && searchField.hasFocus()) {
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                        ?.showSoftInput(searchField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
+    }
+
+    private fun updateNavigation() {
+        val theme = libraryTheme
+        val browsing = addToPlaylist == null && !selectionMode
+        val searching = page == Page.SEARCH || addToPlaylist != null
+        val controls = (audioPermissionGranted || currentTab == 6) && !selectionMode && page != Page.HOME
+        fun show(id: Int, visible: Boolean) {
+            findViewById<View>(id).visibility = if (visible) View.VISIBLE else View.GONE
+        }
+        show(R.id.bottomNav, browsing && audioPermissionGranted)
+        show(R.id.tabScroll, browsing && page == Page.LIBRARY && audioPermissionGranted)
+        show(R.id.searchField, controls && searching)
+        show(R.id.clearSearch, controls && searching && query.isNotEmpty())
+        show(R.id.sortSummary, controls && !searching)
+        show(R.id.btnSort, controls)
+        show(R.id.librarySubtitle, addToPlaylist != null)
+        pageBack.isEnabled = selectionMode || (audioPermissionGranted && browsing && page != Page.HOME)
+        findViewById<TextView>(R.id.libraryTitle).apply {
+            text = when {
+                !audioPermissionGranted -> "MusMusik"
+                addToPlaylist != null -> "Добавить треки"
+                else -> page.title
+            }
+            textSize = if (resources.configuration.screenWidthDp < 360) 22f else 26f
+        }
+        findViewById<TextView>(R.id.librarySubtitle).text = addToPlaylist
+        findViewById<View>(R.id.bottomNav).setBackgroundColor(theme.background)
+        Page.values().forEach { item ->
+            findViewById<TextView>(item.navId).apply {
+                isSelected = page == item
+                val color = if (isSelected) theme.accent else theme.textSecondary
+                setTextColor(ThemeUi.readable(color, theme.background))
+                compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
+                typeface = ThemeUi.typeface(theme, isSelected, this@LibraryActivity)
+                if (item == Page.FAVORITES) {
+                    setCompoundDrawablesWithIntrinsicBounds(0,
+                        if (isSelected) R.drawable.heart_filled else R.drawable.heart_empty, 0, 0)
+                }
+            }
+        }
+    }
+
+    private fun renderHome() {
+        val rows = findViewById<android.widget.LinearLayout>(R.id.homeRows)
+        val offsets = (0 until rows.childCount).map { rows.getChildAt(it).scrollX }
+        rows.removeAllViews()
+        trackList.visibility = View.GONE
+        emptyText.visibility = if (tracks.isEmpty()) View.VISIBLE else View.GONE
+        emptyText.text = "На устройстве пока нет музыки"
+        findViewById<View>(R.id.homePage).visibility = if (tracks.isEmpty()) View.GONE else View.VISIBLE
+        if (tracks.isEmpty()) return
+        val home = LibraryHome(rows, libraryTheme, covers)
+        fun entries(items: List<Track>) = items.mapIndexed { index, track ->
+            LibraryHome.Entry(track.title, track.artist, track.title, track.albumId, track.uri, {
+                markPlayed(track.uri)
+                PlayerEngine.setQueue(items.map { it.uri }, items.map { it.title }, index)
+                PlayerEngine.playAt(PlayerEngine.queuePos)
+                updateNowPlayingBar()
+            }, { showTrackMenu(track) })
+        }
+        val recent = tracks.map { it to lastPlay(it.uri) }.filter { it.second > 0 }
+            .sortedByDescending { it.second }.take(8).map { it.first }
+        val added = tracks.sortedByDescending { it.dateAdded }
+        if (recent.isNotEmpty()) {
+            home.shelf("Недавно слушали", entries(recent), true)
+        } else {
+            home.shelf("Новые треки", entries(added.take(8)), true) { navigate(Page.LIBRARY, 0) }
+        }
+        if (albums.isNotEmpty()) {
+            val cards = albums.sortedByDescending { it.uris.size }.take(8).map { a ->
+                LibraryHome.Entry(a.name, trackCount(a.uris.size), a.name, a.coverAlbumId, a.uris.firstOrNull(), {
+                    openSection("album", a.name, trackCount(a.uris.size), formatTotal(a.durations.sum()), a.uris)
+                })
+            }
+            home.shelf("Альбомы", cards, false) { navigate(Page.LIBRARY, 1) }
+        }
+        val rest = if (recent.isEmpty()) added.drop(8) else added.filterNot { it in recent }
+        home.list(if (recent.isEmpty()) "Ещё в медиатеке" else "Недавно добавлены",
+            entries(rest.take(6))) { navigate(Page.LIBRARY, 0) }
+        offsets.forEachIndexed { index, x ->
+            if (x != 0) rows.getChildAt(index)?.let { view -> view.post { view.scrollTo(x, 0) } }
+        }
+    }
+
     private var currentTab = 0
 
     private var selectionMode = false
     private val selectedUris = HashSet<String>()
 
     private val sortNames = arrayOf(
-        "НАЗВАНИЕ", "ИСПОЛНИТЕЛЬ", "АЛЬБОМ", "ГОД", "РАЗМЕР",
-        "ПРОДОЛЖИТЕЛЬНОСТЬ", "ДАТА ДОБАВЛЕНИЯ", "ДАТА ИЗМЕНЕНИЯ", "ПО СЛУШАНИЯМ"
+        "Название", "Исполнитель", "Альбом", "Год", "Размер",
+        "Длительность", "Дата добавления", "Дата изменения", "Прослушивания"
     )
 
-    private val cardSortNames = arrayOf("ПО АЛФАВИТУ", "ПО КОЛИЧЕСТВУ ПЕСЕН")
+    private val cardSortNames = arrayOf("По алфавиту", "По числу треков")
 
     private val tabIds = intArrayOf(
         R.id.tabTracks, R.id.tabAlbums, R.id.tabArtists, R.id.tabGenres,
@@ -172,10 +322,10 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var folderList: ListView
     private lateinit var emptyText: TextView
     private lateinit var searchField: EditText
-    private lateinit var btnSort: Button
+    private lateinit var btnSort: ImageButton
     private lateinit var selBar: View
     private lateinit var selCount: TextView
-    private lateinit var nowPlayingBar: View
+    private lateinit var nowPlayingBar: MiniPlayerBar
     private lateinit var nowPlayingText: TextView
     private lateinit var nowPlayingCover: ImageView
     private lateinit var barPlay: ImageButton
@@ -319,6 +469,7 @@ class LibraryActivity : AppCompatActivity() {
             findViewById<TextView>(tabIds[i]).setOnClickListener { selectTab(i) }
         }
 
+        setupNavigation(savedInstanceState)
         btnSort.setOnClickListener { onSortClick() }
 
         searchField.addTextChangedListener(object : TextWatcher {
@@ -326,7 +477,10 @@ class LibraryActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString() ?: ""
-                rebuildList()
+                if (page == Page.SEARCH || addToPlaylist != null) {
+                    updateNavigation()
+                    rebuildList()
+                }
             }
         })
 
@@ -371,26 +525,26 @@ class LibraryActivity : AppCompatActivity() {
                 1 -> {
                     val list = sortedAlbums()
                     val a = list.getOrNull(position) ?: return@setOnItemClickListener
-                    openSection("album", a.name, "${a.uris.size} Песни",
+                    openSection("album", a.name, trackCount(a.uris.size),
                         formatTotal(a.durations.sum()), a.uris)
                 }
                 3 -> {
                     val list = sortedGenres()
                     val g = list.getOrNull(position) ?: return@setOnItemClickListener
-                    openSection("genre", g.name, "${g.uris.size} Песни",
+                    openSection("genre", g.name, trackCount(g.uris.size),
                         formatTotal(g.durations.sum()), g.uris)
                 }
                 4 -> {
                     val list = sortedYears()
                     val y = list.getOrNull(position) ?: return@setOnItemClickListener
                     val title = if (y.year > 0) y.year.toString() else "Год неизвестен"
-                    openSection("year", title, "${y.uris.size} Песни",
+                    openSection("year", title, trackCount(y.uris.size),
                         formatTotal(y.durations.sum()), y.uris)
                 }
                 5 -> {
                     val list = sortedLanguages()
                     val l = list.getOrNull(position) ?: return@setOnItemClickListener
-                    openSection("language", l.name, "${l.uris.size} Песни",
+                    openSection("language", l.name, trackCount(l.uris.size),
                         formatTotal(l.durations.sum()), l.uris)
                 }
             }
@@ -400,7 +554,7 @@ class LibraryActivity : AppCompatActivity() {
             val list = sortedArtists()
             val c = list.getOrNull(position) ?: return@setOnItemClickListener
             openSection("artist", c.name,
-                "${c.albums.size} Альбомы • ${c.uris.size} Песни",
+                albumCount(c.albums.size) + " • " + trackCount(c.uris.size),
                 formatTotal(c.durations.sum()), c.uris)
         }
 
@@ -428,7 +582,7 @@ class LibraryActivity : AppCompatActivity() {
 
         folderList.setOnItemClickListener { _, _, position, _ ->
             val f = sortedFolders().getOrNull(position) ?: return@setOnItemClickListener
-            openSection("folder", f.name, "${f.uris.size} Песни", f.path, f.uris)
+            openSection("folder", f.name, trackCount(f.uris.size), f.path, f.uris)
         }
 
         findViewById<Button>(R.id.btnSelClose).setOnClickListener { exitSelection() }
@@ -493,7 +647,7 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         applyTheme()
-        selectTab(0)
+        selectTab(currentTab)
         findViewById<Button>(R.id.grantMusicAccess).setOnClickListener {
             if (hasMusicAccess()) enableLibrary()
             else if (needsSettings()) {
@@ -523,6 +677,8 @@ class LibraryActivity : AppCompatActivity() {
             refreshLibraryFromStore()
         }
         if (currentTab == 6) refreshPlaylists()
+        if (page == Page.FAVORITES || (page == Page.HOME && homeNeedsRefresh)) rebuildList(true)
+        homeNeedsRefresh = false
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -552,7 +708,7 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun applyTheme() {
-        val theme = ThemeManager.current(this)
+        val theme = ThemeManager.library(this)
         libraryTheme = theme
         ThemeUi.applyWindow(this, theme)
         val bg = findViewById<BackgroundView>(R.id.libraryBackground)
@@ -574,12 +730,12 @@ class LibraryActivity : AppCompatActivity() {
         }
         applyDynamicBackground(theme)
         findViewById<ImageView>(R.id.brandBadge)?.let { badge ->
-            badge.background = ThemeUi.iconButtonBackground(theme,this,true)
+            badge.background = ThemeUi.iconButtonBackground(theme, this, !theme.isStandard)
             badge.setOnClickListener {
                 startActivity(Intent(this, ThemeSettingsActivity::class.java))
             }
-            badge.imageTintList = ColorStateList.valueOf(if (Atelier.custom(theme.controlFinish))
-                MaterialFace.symbol(theme,true) else ThemeCustomization.contrastText(theme.accent))
+            badge.imageTintList = ColorStateList.valueOf(if (theme.isStandard) theme.textPrimary
+                else if (Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,true) else ThemeCustomization.contrastText(theme.accent))
             badge.elevation = if (theme.glow) dp(4).toFloat() else 0f
         }
         findViewById<TextView>(R.id.libraryTitle)?.let {
@@ -596,7 +752,7 @@ class LibraryActivity : AppCompatActivity() {
         if (::searchField.isInitialized) {
             ThemeUi.styleInput(searchField, theme)
             searchField.setTextColor(theme.textPrimary)
-            searchField.setHintTextColor(ThemeUi.withAlpha(theme.textSecondary, 190))
+            searchField.setHintTextColor(theme.textSecondary)
             searchField.setPadding(dp(14), 0, dp(14), 0)
             searchField.gravity = android.view.Gravity.CENTER_VERTICAL
             try {
@@ -618,7 +774,8 @@ class LibraryActivity : AppCompatActivity() {
         ThemeUi.styleTextButton(findViewById<Button>(R.id.grantMusicAccess), theme, true)
         if (::emptyText.isInitialized) emptyText.setTextColor(theme.textSecondary)
         if (::metadataProgress.isInitialized) metadataProgress.setTextColor(theme.playing)
-        if (::btnSort.isInitialized) ThemeUi.styleTextButton(btnSort, theme, false)
+        ThemeUi.styleIconButton(btnSort, theme)
+        ThemeUi.styleIconButton(findViewById(R.id.clearSearch), theme)
         findViewById<ImageButton>(R.id.btnSettings)?.let {
             ThemeUi.styleIconButton(it, theme, false)
         }
@@ -690,6 +847,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         styleTabs(theme)
         updateSortButton()
+        updateNavigation()
     }
 
     private fun applyDynamicBackground(theme: AppTheme) {
@@ -731,7 +889,10 @@ class LibraryActivity : AppCompatActivity() {
         }
     }
 
+    private var homeNeedsRefresh = false
+
     override fun onPause() {
+        homeNeedsRefresh = true
         super.onPause()
         updateMiniSpectrum(false)
         findViewById<BackgroundView>(R.id.libraryBackground)?.setPlaying(false)
@@ -786,17 +947,14 @@ class LibraryActivity : AppCompatActivity() {
         }
         pendingRefresh = false
         if (currentTab == 0) {
-            val first = trackList.firstVisiblePosition
-            val top = trackList.getChildAt(0)?.top ?: 0
             loadTracks(preservePosition = true)
-            trackList.setSelectionFromTop(first, top)
         } else {
             val grid = currentGrid()
             val first = grid?.firstVisiblePosition ?: 0
             val top = grid?.getChildAt(0)?.top ?: 0
             loadTracks()
             applyCardSort()
-            grid?.setSelectionFromTop(first, top)
+            if (grid != null && grid.count > 0) grid.setSelectionFromTop(first.coerceIn(0, grid.count - 1), top)
         }
         seenMetadataRevision = MetadataStore.revision
         PlayerEngine.onMetadataUpdated(PlayerEngine.currentUri() ?: "")
@@ -812,7 +970,7 @@ class LibraryActivity : AppCompatActivity() {
                 d.dismiss()
             }
             .setNegativeButton("Оставить") { d, _ -> d.dismiss() }
-            .showThemed()
+            .showThemed(ThemeManager.library(this@LibraryActivity))
     }
 
     private fun markPlayed(uri: String) {
@@ -877,17 +1035,21 @@ class LibraryActivity : AppCompatActivity() {
         i.putExtra("type", "playlist")
         i.putExtra("playlist_name", name)
         i.putExtra("title", name)
-        i.putExtra("sub1", "${uris.size} Песни")
+        i.putExtra("sub1", trackCount(uris.size))
         i.putExtra("sub2", "")
         i.putStringArrayListExtra("uris", ArrayList(uris))
         startActivity(i)
     }
 
-    private fun updateSortButton() {
-        if (currentTab == 0) {
-            btnSort.text = "${sortNames[sortMode]} ${if (sortReverse) "↑" else "↓"}"
-        } else {
-            btnSort.text = "${cardSortNames[cardSort]} ${if (cardSortReverse) "↑" else "↓"}"
+    private fun updateSortButton(count: Int = tracks.size) {
+        val label = if (currentTab == 0) sortNames[sortMode] else cardSortNames[cardSort]
+        val desc = if (currentTab == 0) sortReverse else (cardSort == 1) != cardSortReverse
+        val summary = label + if (desc) " ↓" else " ↑"
+        btnSort.contentDescription = "Сортировка, $summary"
+        findViewById<TextView>(R.id.sortSummary).apply {
+            text = if (currentTab == 0) trackCount(count) + "   ·   " + summary else summary
+            setTextColor(libraryTheme.textSecondary)
+            typeface = ThemeUi.typeface(libraryTheme, false, context)
         }
     }
 
@@ -907,7 +1069,7 @@ class LibraryActivity : AppCompatActivity() {
                     updateSortButton()
                     rebuildList()
                 }
-                .showThemed()
+                .showThemed(ThemeManager.library(this@LibraryActivity))
         } else {
             AlertDialog.Builder(this)
                 .setTitle("Сортировка")
@@ -923,7 +1085,7 @@ class LibraryActivity : AppCompatActivity() {
                     updateSortButton()
                     applyCardSort()
                 }
-                .showThemed()
+                .showThemed(ThemeManager.library(this@LibraryActivity))
         }
     }
 
@@ -1014,7 +1176,9 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun selectTab(index: Int) {
         currentTab = index
-        val theme = ThemeManager.current(this)
+        if (page == Page.LIBRARY) libraryTab = index
+        findViewById<View>(R.id.homePage).visibility = View.GONE
+        val theme = libraryTheme
         for (i in tabIds.indices) {
             val tv = findViewById<TextView>(tabIds[i]) ?: continue
             ThemeUi.styleTab(tv, theme, i == index)
@@ -1031,16 +1195,17 @@ class LibraryActivity : AppCompatActivity() {
         findViewById<Button>(R.id.grantMusicAccess).text =
             if (needsPermission && needsSettings()) "Открыть настройки" else "Разрешить доступ"
 
-        val isTracks = index == 0
-        searchField.visibility = if (isTracks) View.VISIBLE else View.GONE
-        if (!isTracks && selectionMode) exitSelection()
-
+        if (index != 0 && selectionMode) exitSelection()
         updateSortButton()
-        btnSort.visibility = if (selectionMode) View.GONE else View.VISIBLE
-        if (needsPermission) {
-            searchField.visibility = View.GONE
-            btnSort.visibility = View.GONE
-            return
+        updateNavigation()
+        if (needsPermission) return
+        if (page == Page.LIBRARY && addToPlaylist == null) {
+            val scroll = findViewById<android.widget.HorizontalScrollView>(R.id.tabScroll)
+            val tab = findViewById<TextView>(tabIds[index])
+            scroll.post {
+                val x = tab.left + (tab.width - scroll.width) / 2 + scroll.paddingLeft
+                scroll.scrollTo(x.coerceAtLeast(0), 0)
+            }
         }
 
         when (index) {
@@ -1076,6 +1241,7 @@ class LibraryActivity : AppCompatActivity() {
         ) { v, a ->
             val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
+            if (theme.isStandard) v.background = null
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
             ThemeUi.applyCoverShape(art, theme, 16f)
@@ -1085,7 +1251,7 @@ class LibraryActivity : AppCompatActivity() {
                 setTextColor(theme.textPrimary)
             }
             v.findViewById<TextView>(R.id.albumCount).apply {
-                text = "${a.uris.size} Песни"
+                text = trackCount(a.uris.size)
                 setTextColor(theme.textSecondary)
             }
         }
@@ -1115,6 +1281,7 @@ class LibraryActivity : AppCompatActivity() {
         ) { v, g ->
             val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
+            if (theme.isStandard) v.background = null
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
             ThemeUi.applyCoverShape(art, theme, 16f)
@@ -1124,7 +1291,7 @@ class LibraryActivity : AppCompatActivity() {
                 setTextColor(theme.textPrimary)
             }
             v.findViewById<TextView>(R.id.albumCount).apply {
-                text = "${g.uris.size} Песни"
+                text = trackCount(g.uris.size)
                 setTextColor(theme.textSecondary)
             }
         }
@@ -1164,7 +1331,7 @@ class LibraryActivity : AppCompatActivity() {
                 t.textSize = 16f
             }
             v.findViewById<TextView>(R.id.yearCount).apply {
-                text = "${y.uris.size} Песни"
+                text = trackCount(y.uris.size)
                 setTextColor(theme.textSecondary)
             }
         }
@@ -1194,6 +1361,7 @@ class LibraryActivity : AppCompatActivity() {
         ) { v, l ->
             val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
+            if (theme.isStandard) v.background = null
             val art = v.findViewById<ImageView>(R.id.albumArt)
             art.background = ThemeUi.rounded(theme.surface, 16f)
             ThemeUi.applyCoverShape(art, theme, 16f)
@@ -1203,7 +1371,7 @@ class LibraryActivity : AppCompatActivity() {
                 setTextColor(theme.textPrimary)
             }
             v.findViewById<TextView>(R.id.albumCount).apply {
-                text = "${l.uris.size} Песни"
+                text = trackCount(l.uris.size)
                 setTextColor(theme.textSecondary)
             }
         }
@@ -1233,6 +1401,7 @@ class LibraryActivity : AppCompatActivity() {
         ) { v, c ->
             val theme = libraryTheme
             ThemeUi.styleCard(v, theme, 22f, elevated = true)
+            if (theme.isStandard) v.background = null
             val art = v.findViewById<ImageView>(R.id.artistArt)
             art.background = ThemeUi.circle(
                 ThemeUi.blend(theme.surface, theme.accent, 0.30f),
@@ -1246,7 +1415,7 @@ class LibraryActivity : AppCompatActivity() {
                 setTextColor(theme.textPrimary)
             }
             v.findViewById<TextView>(R.id.artistSub).apply {
-                text = "${c.albums.size} Альбомы • ${c.uris.size} Песни"
+                text = albumCount(c.albums.size) + " • " + trackCount(c.uris.size)
                 setTextColor(theme.textSecondary)
             }
         }
@@ -1296,7 +1465,7 @@ class LibraryActivity : AppCompatActivity() {
                 val moodId = PlaylistStore.mood(this@LibraryActivity, name)
                 val mood = PlaylistMoods.byId(moodId)
                 val moodLabel = if (mood != null) " · ${mood.emoji} ${mood.label}" else ""
-                countView.text = (if (c == 0) "пусто" else "$c Песни") + moodLabel
+                countView.text = (if (c == 0) "пусто" else trackCount(c)) + moodLabel
                 countView.setTextColor(theme.textSecondary)
                 val box = v.findViewById<View>(R.id.playlistCoverBox)
                 val art = v.findViewById<ImageView>(R.id.playlistCover)
@@ -1360,7 +1529,7 @@ class LibraryActivity : AppCompatActivity() {
         val titleIds = intArrayOf(R.id.smartTitle1, R.id.smartTitle2, R.id.smartTitle3, R.id.smartTitle4, R.id.smartTitle5)
         val countIds = intArrayOf(R.id.smartCount1, R.id.smartCount2, R.id.smartCount3, R.id.smartCount4, R.id.smartCount5)
         val playIds = intArrayOf(R.id.smartPlay1, R.id.smartPlay2, R.id.smartPlay3, R.id.smartPlay4, R.id.smartPlay5)
-        val theme = ThemeManager.current(this)
+        val theme = ThemeManager.library(this)
 
         for (i in smart.indices) {
             val root = playlistList.findViewById<View>(cardIds[i]) ?: continue
@@ -1373,7 +1542,7 @@ class LibraryActivity : AppCompatActivity() {
             titleView.text = title
             ThemeUi.liftText(titleView, 8f)
             val countView = root.findViewById<TextView>(countIds[idx])
-            countView.text = if (list.isEmpty()) "пусто" else "${list.size} Песни"
+            countView.text = if (list.isEmpty()) "пусто" else trackCount(list.size)
             ThemeUi.liftText(countView, 7f)
             val playView = root.findViewById<ImageButton>(playIds[idx])
             ThemeUi.styleIconButton(playView, theme, accentFill = true)
@@ -1383,7 +1552,7 @@ class LibraryActivity : AppCompatActivity() {
                     Toast.makeText(this, "Подборка пуста", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                openSection("smart", title, "${list.size} Песни",
+                openSection("smart", title, trackCount(list.size),
                     formatTotal(list.sumOf { it.duration }), list.map { it.uri })
             }
             root.findViewById<ImageButton>(playIds[idx]).setOnClickListener {
@@ -1430,7 +1599,7 @@ class LibraryActivity : AppCompatActivity() {
                     setTextColor(theme.textPrimary)
                 }
                 v.findViewById<TextView>(R.id.folderCount).apply {
-                    text = "${f.uris.size} Песни"
+                    text = trackCount(f.uris.size)
                     setTextColor(theme.textSecondary)
                 }
                 v.findViewById<TextView>(R.id.folderMore)?.setTextColor(theme.textSecondary)
@@ -1451,11 +1620,12 @@ class LibraryActivity : AppCompatActivity() {
     private fun isFav(uri: String): Boolean = prefs.getBoolean("fav_$uri", false)
 
     private fun enterSelection(first: Track) {
+        if (page == Page.HOME) navigate(Page.LIBRARY, 0)
+        closeKeyboard()
         selectionMode = true
         selectedUris.clear()
         selectedUris.add(first.uri)
-        searchField.visibility = View.GONE
-        btnSort.visibility = View.GONE
+        updateNavigation()
         selBar.visibility = View.VISIBLE
         updateSelBar()
         trackList.invalidateViews()
@@ -1465,8 +1635,7 @@ class LibraryActivity : AppCompatActivity() {
         selectionMode = false
         selectedUris.clear()
         selBar.visibility = View.GONE
-        searchField.visibility = View.VISIBLE
-        btnSort.visibility = View.VISIBLE
+        updateNavigation()
         trackList.invalidateViews()
     }
 
@@ -1506,7 +1675,7 @@ class LibraryActivity : AppCompatActivity() {
                             prefs.edit().putBoolean("fav_${track.uri}", false)
                                 .remove("favtime_${track.uri}").apply()
                         }
-                        trackList.invalidateViews()
+                        if (page == Page.FAVORITES) rebuildList(true) else trackList.invalidateViews()
                     }
                     1 -> {
                         if (PlayerEngine.queueSize() == 0) {
@@ -1561,13 +1730,13 @@ class LibraryActivity : AppCompatActivity() {
                                 d.dismiss()
                                 openEditor(track)
                             }
-                            .showThemed()
+                            .showThemed(ThemeManager.library(this@LibraryActivity))
                     }
                     7 -> openEditor(track)
                     8 -> enterSelection(track)
                 }
             }
-            .showThemed()
+            .showThemed(ThemeManager.library(this@LibraryActivity))
     }
 
     private fun initialMetaFor(track: Track): TrackMeta {
@@ -1626,7 +1795,7 @@ class LibraryActivity : AppCompatActivity() {
                     Toast.makeText(this, "Добавлено в «$name»: $added", Toast.LENGTH_SHORT).show()
                 }
             }
-            .showThemed()
+            .showThemed(ThemeManager.library(this@LibraryActivity))
     }
 
     private fun askName(title: String, prefill: String, onOk: (String) -> Unit) {
@@ -1640,7 +1809,7 @@ class LibraryActivity : AppCompatActivity() {
                 if (name.isNotEmpty()) onOk(name)
             }
             .setNegativeButton("Отмена", null)
-            .showThemed()
+            .showThemed(ThemeManager.library(this@LibraryActivity))
     }
 
     private var spectrumAttached = false
@@ -1667,8 +1836,9 @@ class LibraryActivity : AppCompatActivity() {
     private fun updateNowPlayingBar() {
         updateMiniSpectrum(PlayerEngine.isPrepared && PlayerEngine.isPlaying())
         if (PlayerEngine.isPrepared && PlayerEngine.title.isNotEmpty()) {
-            val theme = ThemeManager.current(this)
+            val theme = ThemeManager.library(this)
             nowPlayingText.text = PlayerEngine.title
+            nowPlayingBar.sync()
             nowPlayingText.typeface = ThemeUi.typeface(theme, true, this@LibraryActivity)
             val art = PlayerEngine.cover
             if (art != null) {
@@ -1699,12 +1869,12 @@ class LibraryActivity : AppCompatActivity() {
     private fun enableLibrary() {
         if (audioPermissionGranted) return
         audioPermissionGranted = true
-        loadTracks()
+        loadTracks(render = false)
         selectTab(currentTab)
         MetadataScanner.startAuto(this)
     }
 
-    private fun loadTracks(preservePosition: Boolean = false) {
+    private fun loadTracks(preservePosition: Boolean = false, render: Boolean = true) {
         tracks.clear()
         covers.clear()
         val useGenreColumn = Build.VERSION.SDK_INT >= 30
@@ -1720,7 +1890,7 @@ class LibraryActivity : AppCompatActivity() {
         buildLanguages()
         buildFolders()
         seenMetadataRevision = MetadataStore.revision
-        if (currentTab == 0) rebuildList(preservePosition)
+        if (currentTab == 0 && render) rebuildList(preservePosition)
     }
 
     private fun queryTracks(includeGenreColumn: Boolean): List<Track> {
@@ -2106,14 +2276,18 @@ class LibraryActivity : AppCompatActivity() {
     private fun rebuildList(preservePosition: Boolean = false) {
         if (!audioPermissionGranted) return
         if (currentTab != 0) return
+        if (page == Page.HOME) {
+            renderHome()
+            return
+        }
         val first = if (preservePosition) trackList.firstVisiblePosition else 0
         val top = if (preservePosition) trackList.getChildAt(0)?.top ?: 0 else 0
         shown.clear()
-        val q = query.trim().lowercase()
+        val q = if (page == Page.SEARCH || addToPlaylist != null) query.trim() else ""
         val filtered = tracks.filter { t ->
-            q.isEmpty() ||
-                t.title.lowercase().contains(q) ||
-                t.artist.lowercase().contains(q)
+            (page != Page.FAVORITES || isFav(t.uri)) &&
+                (q.isEmpty() || t.title.contains(q, true) || t.artist.contains(q, true) ||
+                    t.album.contains(q, true) || t.genre.contains(q, true))
         }
 
         val byTitle = compareBy<Track> { if (isRu(it)) 1 else 0 }
@@ -2155,16 +2329,18 @@ class LibraryActivity : AppCompatActivity() {
         var lastLabel: String? = null
         for (t in sorted) {
             val label = headerFor(t)
-            if (!gridMode && label != lastLabel) {
+            if (!gridMode && page == Page.LIBRARY && (!libraryTheme.isStandard || sorted.size > 32) && label != lastLabel) {
                 shown.add(Row.Header(label))
                 lastLabel = label
             }
             shown.add(Row.TrackRow(t))
         }
 
+        updateSortButton(filtered.size)
         if (shown.isEmpty()) {
             emptyText.visibility = View.VISIBLE
             emptyText.text = if (q.isNotEmpty()) "Ничего не найдено по запросу"
+            else if (page == Page.FAVORITES) "Здесь появятся треки, которые вы отметите сердцем"
             else "Музыка не найдена"
             trackList.visibility = View.GONE
         } else {
@@ -2213,7 +2389,7 @@ class LibraryActivity : AppCompatActivity() {
                 val t2 = v.findViewById<TextView>(R.id.text2)
                 t1.text = t.title
                 val count = playCount(t.uri)
-                val plays = if (count > 0) " · слушали: $count" else ""
+                val plays = if (count > 0 && !theme.isStandard) " · слушали: $count" else ""
                 t2.text = "${t.artist} · ${formatDuration(t.duration)}$plays"
                 val playing = PlayerEngine.isPrepared && PlayerEngine.currentUri() == t.uri
                 t1.setTextColor(ThemeUi.trackInk(theme,playing))
@@ -2278,6 +2454,13 @@ class LibraryActivity : AppCompatActivity() {
                         itemRoot.setPadding(0, 0, 0, dp(8))
                     }
                 }
+                if (theme.isStandard && mode == AppTheme.LIB_LIST) {
+                    setArtBox(artView, 50)
+                    t1.textSize = 16f
+                    t2.textSize = 13f
+                    rowRoot.setPadding(dp(6), dp(6), 0, dp(6))
+                    itemRoot.setPadding(0, 0, 0, dp(2))
+                }
                 if (gridMode) {
                     val cols = trackList.numColumns.coerceAtLeast(1)
                     val cell = (parent.width - trackList.paddingStart - trackList.paddingEnd -
@@ -2304,7 +2487,7 @@ class LibraryActivity : AppCompatActivity() {
                 }
                 rowRoot.clipToOutline = true
                 rowRoot.elevation = if (cardMode && theme.glow) dp(1).toFloat() else 0f
-                if (playing) {
+                if (playing && !theme.isStandard) {
                     bar.visibility = View.VISIBLE
                     bar.background = ThemeUi.rounded(theme.playing, 100f)
                     pulseIndicator(bar, false)
@@ -2317,7 +2500,7 @@ class LibraryActivity : AppCompatActivity() {
                 val art = artView
                 art.background = ThemeUi.rounded(theme.surface, 12f)
                 if (art.visibility == View.VISIBLE) {
-                    covers.bind(art, theme, t.album.ifBlank { t.title }, t.albumId, t.uri)
+                    covers.bind(art, theme, t.title, t.albumId, t.uri)
                     ThemeUi.applyCoverShape(art, theme, 12f)
                 } else {
                     covers.cancel(art)
@@ -2348,8 +2531,9 @@ class LibraryActivity : AppCompatActivity() {
             trackList.adapter = it
         }
         adapter.notifyDataSetChanged()
-        if (preservePosition && !isUserScrolling()) {
-            trackList.setSelectionFromTop(first, top)
+        if (shown.isNotEmpty() && !isUserScrolling()) {
+            if (preservePosition) trackList.setSelectionFromTop(first.coerceIn(shown.indices), top)
+            else trackList.setSelection(0)
         }
     }
 
@@ -2393,13 +2577,13 @@ class LibraryActivity : AppCompatActivity() {
                     refreshPlaylists()
                 }
                 .setNegativeButton("Отмена", null)
-                .showThemed()
+                .showThemed(ThemeManager.library(this@LibraryActivity))
         }
         add("Отмена") {}
         AlertDialog.Builder(this)
             .setTitle("Настройки плейлиста «$name»")
             .setItems(labels.toTypedArray()) { _, which -> actions.getOrNull(which)?.invoke() }
-            .showThemed()
+            .showThemed(ThemeManager.library(this@LibraryActivity))
     }
 
     private fun showMoodPicker(name: String) {
@@ -2419,7 +2603,7 @@ class LibraryActivity : AppCompatActivity() {
                 refreshPlaylists()
             }
             .setNegativeButton("Отмена", null)
-            .showThemed()
+            .showThemed(ThemeManager.library(this@LibraryActivity))
     }
 
     private fun savePlaylistCoverFromGallery(name: String, uri: Uri) {

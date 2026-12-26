@@ -73,7 +73,9 @@ data class AppTheme(
     val textureStrength: Int = 100,
     val controlFinish: String = "auto",
     val miniStyle: String = "float",
-    val libraryLayout: String = LIB_LIST
+    val libraryLayout: String = LIB_LIST,
+    /** Keep the neutral layout and artwork when editing a copy or exporting it. */
+    val isStandard: Boolean = false
 ) {
     companion object {
         const val SHAPE_CIRCLE = "circle"
@@ -358,6 +360,7 @@ data class AppTheme(
         put("controlFinish", controlFinish)
         put("miniStyle", miniStyle)
         put("libraryLayout", libraryLayout)
+        if (isStandard) put("isStandard", true)
     }
 
     fun label(): String = when (playerLayout) {
@@ -439,7 +442,8 @@ object ThemeJson {
             textureStrength = o.optInt("textureStrength", 100).coerceIn(0, 180),
             controlFinish = str("controlFinish", "auto"),
             miniStyle = str("miniStyle", "float"),
-            libraryLayout = str("libraryLayout", AppTheme.LIB_LIST)
+            libraryLayout = str("libraryLayout", AppTheme.LIB_LIST),
+            isStandard = o.optBoolean("isStandard", false)
         )
     }
 

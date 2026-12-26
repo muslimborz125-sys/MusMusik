@@ -29,6 +29,202 @@ class StudioRenderTest {
         return out
     }
 
+    @Test fun standardEntryAndLibraryChoiceAreIndependent() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        assertEquals(StandardDesign.SYSTEM, ThemeManager.current(app).id)
+        assertEquals(AppTheme.VIS_OFF, ThemeManager.current(app).visualizer)
+        val all = ThemeManager.allThemes(app)
+        assertEquals(57, all.map { it.id }.distinct().size)
+        for (t in StandardDesign.all(app)) {
+            assertEquals(t, ThemeJson.fromJson(t.toJson()))
+        }
+        ThemeManager.setActive(app, "lofi")
+        assertEquals("lofi", ThemeManager.library(app).id)
+        val copy = ThemeManager.saveCustom(app, all.first().copy(id = "custom_1"))
+        ThemeManager.setLibrary(app, copy.id)
+        assertTrue(ThemeManager.library(app).isStandard)
+        ThemeManager.deleteCustom(app, copy.id)
+        assertNull(ThemeManager.libraryId(app))
+        assertEquals("lofi", ThemeManager.library(app).id)
+        ThemeManager.setLibrary(app, StandardDesign.LIGHT)
+        ThemeManager.setActive(app, StandardDesign.DARK)
+        assertEquals(StandardDesign.LIGHT, ThemeManager.library(app).id)
+        assertEquals(StandardDesign.DARK, ThemeManager.current(app).id)
+        ThemeManager.setOverride(app, "miniStyle", "pulse")
+        ThemeManager.setOverride(app, "playerLayout", "classic")
+        ThemeManager.clearPlayerOverrides(app)
+        assertEquals("pulse", ThemeManager.library(app).miniStyle)
+        assertEquals(AppTheme.LAYOUT_HERO, ThemeManager.current(app).playerLayout)
+        ThemeManager.setLibrary(app, null)
+        assertEquals(ThemeManager.current(app), ThemeManager.library(app))
+        assertEquals("1 трек", trackCount(1))
+        assertEquals("12 треков", trackCount(12))
+        assertEquals("23 трека", trackCount(23))
+        assertEquals("101 альбом", albumCount(101))
+    }
+
+    class MusicProvider : android.content.ContentProvider() {
+        override fun onCreate() = true
+        override fun getType(uri: android.net.Uri) = null
+        override fun insert(uri: android.net.Uri, values: android.content.ContentValues?) = null
+        override fun delete(uri: android.net.Uri, selection: String?, args: Array<out String>?) = 0
+        override fun update(uri: android.net.Uri, values: android.content.ContentValues?,
+                            selection: String?, args: Array<out String>?) = 0
+        override fun query(uri: android.net.Uri, projection: Array<out String>?, selection: String?,
+                           args: Array<out String>?, order: String?): android.database.Cursor? {
+            if (uri != android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI || projection == null) return null
+            val cursor = android.database.MatrixCursor(projection)
+            val titles = listOf("Огни на воде", "Невесомость", "Между нами", "Шум дождя", "Останься",
+                "Тихая бухта", "Закат", "Ветер", "В белом городе", "Причал", "Не спи", "Там, где растут сосны")
+            val artists = listOf("Вера Север", "Линии", "Илья Март", "Смена", "Свет маяка", "Кварц")
+            val albums = listOf("Отражения", "Воздух", "Наши города", "Пятый сезон", "Эхо", "Январь")
+            for ((i, title) in titles.withIndex()) {
+                val j = i % albums.size
+                val data = mapOf("_id" to i + 1, "title" to title, "artist" to artists[j],
+                    "duration" to 225000, "album_id" to j + 1, "album" to albums[j], "_size" to 5400000,
+                    "year" to 2025, "date_added" to 800 - i, "date_modified" to 900 - i,
+                    "track" to i + 1, "_data" to "/Music/" + title + ".mp3", "genre" to "Pop")
+                cursor.addRow(projection.map { data[it] })
+            }
+            return cursor
+        }
+    }
+
+    @Test fun standardPagesAndPlayback() {
+        val a = Robolectric.buildActivity(LibraryActivity::class.java)
+        val screen = a.get()
+        val app = screen.application
+        // Robolectric can recycle the Kotlin singleton across distinct Application instances.
+        org.robolectric.util.ReflectionHelpers.setStaticField(PlayerEngine::class.java, "appContext", app)
+        ThemeManager.prefs(app).edit().putBoolean("auto_metadata", false).apply()
+        ThemeManager.setActive(app, StandardDesign.LIGHT)
+        AppearanceSettings.setReduceMotion(app, true)
+        shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_AUDIO,
+            android.Manifest.permission.POST_NOTIFICATIONS)
+        Robolectric.buildContentProvider(MusicProvider::class.java).create("media")
+        val item = "content://media/external/audio/media/1"
+        MetadataStore.init(app)
+        MetadataStore.put(item, TrackMeta(title = "Огни на воде", artist = "Вера Север", album = "Отражения"), false)
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(item),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(225000, 0)
+        )
+        a.setup()
+        fun view(id: Int) = screen.findViewById<View>(id)
+        fun tap(id: Int) { assertTrue(view(id).performClick()) }
+        fun field() = screen.findViewById<android.widget.EditText>(R.id.searchField)
+        val grid = screen.findViewById<android.widget.GridView>(R.id.trackList)
+        try {
+            assertTrue(view(R.id.navHome).isSelected)
+            assertTrue(view(R.id.homePage).isShown)
+            val home = view(R.id.homeRows) as android.widget.LinearLayout
+            val strip = home.getChildAt(1) as android.widget.HorizontalScrollView
+            (strip.getChildAt(0) as android.widget.LinearLayout).getChildAt(0).performClick()
+            assertTrue(PlayerEngine.title, PlayerEngine.isPrepared)
+            assertEquals(item, PlayerEngine.currentUri())
+            PlayerEngine.seekTo(93000)
+            PlayerEngine.pause()
+            assertTrue(view(R.id.nowPlayingBar).isShown)
+            assertEquals("Вера Север", screen.findViewById<TextView>(R.id.nowPlayingArtist).text.toString())
+            capture(screen, "home-light")
+            tap(R.id.navLibrary)
+            tap(R.id.tabAlbums)
+            assertTrue(view(R.id.albumGrid).isShown)
+            capture(screen, "albums-light")
+            val albums = screen.findViewById<android.widget.GridView>(R.id.albumGrid)
+            assertTrue(albums.performItemClick(albums.getChildAt(0), 0, albums.getItemIdAtPosition(0)))
+            val intent = shadowOf(screen).nextStartedActivity
+            assertEquals("album", intent.getStringExtra("type"))
+            a.pause()
+            val section = Robolectric.buildActivity(SectionActivity::class.java, intent).setup()
+            assertTrue(section.get().findViewById<View>(R.id.sectionArtwork).isShown)
+            assertTrue(section.get().findViewById<View>(R.id.nowPlayingArtist).isShown)
+            capture(section.get(), "section-light")
+            section.pause().stop().destroy()
+            a.resume()
+            tap(R.id.navSearch)
+            field().setText("отражения")
+            assertEquals(2, grid.count)
+            capture(screen, "search-light")
+            field().setText("совпадений нет")
+            assertTrue(view(R.id.emptyText).isShown)
+            tap(R.id.clearSearch)
+            assertEquals(12, grid.count)
+            tap(R.id.navLibrary)
+            assertTrue(view(R.id.tabAlbums).isSelected)
+            tap(R.id.tabTracks)
+            capture(screen, "library-light")
+            tap(R.id.navFav)
+            assertTrue(view(R.id.emptyText).isShown)
+            a.pause()
+            val player = Robolectric.buildActivity(MainActivity::class.java).setup()
+            val full = player.get()
+            full.findViewById<View>(R.id.btnHeart).performClick()
+            assertTrue(PlayerEngine.isFavorite())
+            assertTrue(ThemeManager.prefs(screen).getBoolean("fav_$item", false))
+            shadowOf(Looper.getMainLooper()).idleFor(1800, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals("Сейчас играет", full.findViewById<TextView>(R.id.headerText).text.toString())
+            capture(full, "player-light")
+            ThemeManager.setActive(app, StandardDesign.DARK)
+            player.pause().resume()
+            capture(full, "player-dark")
+            player.pause().stop().destroy()
+            val queue = Robolectric.buildActivity(QueueActivity::class.java).setup()
+            capture(queue.get(), "queue-dark")
+            queue.pause().stop().destroy()
+            a.resume()
+            assertEquals(1, grid.count)
+            ThemeManager.prefs(screen).edit().remove("fav_$item").apply()
+            a.pause().resume()
+            assertTrue(view(R.id.emptyText).isShown)
+            tap(R.id.navLibrary)
+            capture(screen, "library-dark")
+            tap(R.id.navHome)
+            capture(screen, "home-dark")
+            a.pause()
+            val studio = Robolectric.buildActivity(ThemeSettingsActivity::class.java).setup()
+            capture(studio.get(), "studio-dark")
+            studio.pause().stop().destroy()
+            val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+            capture(settings.get(), "settings-dark")
+            settings.pause().stop().destroy()
+            a.resume()
+        } finally {
+            PlayerEngine.stop()
+            a.pause().stop().destroy()
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-port-night-xhdpi")
+    fun standardSystemPaletteAndSmallPlayer() {
+        val a = Robolectric.buildActivity(MainActivity::class.java)
+        val screen = a.get()
+        val dark = checkNotNull(StandardDesign.byId(screen, StandardDesign.DARK))
+        assertEquals(dark.background, ThemeManager.current(screen).background)
+        AppearanceSettings.setReduceMotion(screen, true)
+        shadowOf(screen.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        a.setup()
+        val root = screen.findViewById<android.view.ViewGroup>(android.R.id.content)
+        screen.findViewById<TextView>(R.id.trackName).text = "Очень длинное название композиции из нескольких частей"
+        screen.findViewById<TextView>(R.id.artistText).text = "Первый исполнитель и второй исполнитель"
+        val frame = render(root, 640, 1160)
+        val dir = File("build/studio").apply { mkdirs() }
+        File(dir, "small-dark.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        frame.recycle()
+        for (id in listOf(R.id.btnPrev, R.id.btnNext, R.id.btnHeart, R.id.btnPlay, R.id.btnRepeat, R.id.btnStop)) {
+            val view = screen.findViewById<View>(id)
+            val rect = android.graphics.Rect(0, 0, view.width, view.height)
+            root.offsetDescendantRectToMyCoords(view, rect)
+            assertTrue(screen.resources.getResourceEntryName(id) + " " + rect,
+                rect.left >= 0 && rect.right <= root.width && rect.bottom <= root.height && rect.width() >= 90)
+        }
+        ThemeManager.setActive(screen, "lofi")
+        a.pause().resume()
+        render(root, 640, 1160).recycle()
+        assertTrue(screen.findViewById<View>(R.id.btnHeart).isShown)
+        a.pause().stop().destroy()
+    }
+
     @Test fun allPlayersInflateAndRender() {
         val activity = Robolectric.buildActivity(MainActivity::class.java)
         val screen = activity.get()

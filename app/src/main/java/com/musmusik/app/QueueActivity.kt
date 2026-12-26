@@ -16,6 +16,7 @@ import androidx.appcompat.app.AppCompatActivity
 
 class QueueActivity : AppCompatActivity() {
 
+    private val covers = AlbumThumbnails()
     private lateinit var listView: ListView
     private lateinit var emptyText: TextView
 
@@ -42,6 +43,7 @@ class QueueActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_queue)
 
+        findViewById<View>(R.id.queueBack).setOnClickListener { finish() }
         listView = findViewById(R.id.queueList)
         emptyText = findViewById(R.id.emptyText)
 
@@ -75,6 +77,7 @@ class QueueActivity : AppCompatActivity() {
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
         ThemeUi.applyWindow(this, theme)
+        ThemeUi.styleIconButton(findViewById(R.id.queueBack), theme)
         val bg = findViewById<BackgroundView>(R.id.queueBackground)
         if (bg != null) {
             bg.setTheme(theme)
@@ -118,9 +121,17 @@ class QueueActivity : AppCompatActivity() {
         MetadataScanner.removeListener(metadataListener)
     }
 
+    override fun onDestroy() {
+        refreshHandler.removeCallbacksAndMessages(null)
+        covers.close()
+        super.onDestroy()
+    }
+
     private fun refresh() {
         val q = PlayerEngine.queueSnapshot()
         val pos = PlayerEngine.queuePos
+        findViewById<TextView>(R.id.queueSubtitle).text = if (q.isEmpty()) ""
+            else trackCount(q.size) + "  ·  Удерживайте трек, чтобы убрать"
         if (q.isEmpty()) {
             emptyText.visibility = View.VISIBLE
             listView.visibility = View.GONE
@@ -149,7 +160,7 @@ class QueueActivity : AppCompatActivity() {
                 number.setTextColor(ThemeUi.readable(if (current) theme.playing else theme.textSecondary, theme.surface))
                 number.contentDescription = if (current) "Текущий трек" else number.text
                 row.background = if (current) ThemeUi.playingRowBackground(theme, v.context)
-                else ThemeUi.normalRowBackground(theme, v.context)
+                else if (theme.isStandard) null else ThemeUi.normalRowBackground(theme, v.context)
                 row.clipToOutline = true
                 row.elevation = if (current && theme.glow) dp(3).toFloat() else 0f
                 t1.setTextColor(ThemeUi.trackInk(theme,current))
@@ -160,7 +171,15 @@ class QueueActivity : AppCompatActivity() {
                 val meta = MetadataStore.get(q[position])
                 t1.text = meta?.title?.takeIf { it.isNotBlank() }
                     ?: PlayerEngine.queueTitleAt(position)
-                t2.text = meta?.artist.orEmpty()
+                val art = v.findViewById<android.widget.ImageView>(R.id.queueArt)
+                ThemeUi.applyCoverShape(art, theme, 9f)
+                val image = if (current) PlayerEngine.cover else null
+                if (image != null) {
+                    covers.cancel(art)
+                    art.setImageBitmap(image)
+                } else covers.bind(art, theme, t1.text.toString(), uri = q[position])
+                t2.text = meta?.artist?.takeIf { it.isNotBlank() }
+                    ?: (if (current) PlayerEngine.artist else null).orEmpty()
                 t2.visibility = if (t2.text.isBlank()) View.GONE else View.VISIBLE
                 return v
             }

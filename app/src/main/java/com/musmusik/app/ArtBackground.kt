@@ -106,7 +106,7 @@ object ArtRenderer {
         if (theme.darken > 0f) {
             canvas.drawColor(Color.argb((theme.darken * 255).toInt().coerceIn(0, 230), 0, 0, 0))
         }
-        if (isScene || ThemeCustomization.luminance(theme.textPrimary) < .48) {
+        if (isScene || theme.isStandard || ThemeCustomization.luminance(theme.textPrimary) < .48) {
             canvas.restore()
             return
         }
@@ -284,6 +284,10 @@ object ArtRenderer {
     }
 
     private fun drawGradientBg(c: Canvas, t: AppTheme, w: Float, h: Float) {
+        if (t.isStandard) {
+            fillV(c, t.background, t.backgroundEnd, w, h)
+            return
+        }
         fillDiag(c, blend(t.background, t.accent, 0.12f), t.backgroundEnd, w, h)
         blob(c, w * 0.82f, h * 0.12f, w * 0.7f, t.accent, 55)
         blob(c, w * 0.1f, h * 0.85f, w * 0.6f, t.accentSecondary, 40)
@@ -2004,6 +2008,7 @@ class PlaceholderArtDrawable(
     private val theme: AppTheme,
     private val seedText: String
 ) : Drawable() {
+    private val print = if (theme.isStandard) RecordPrint(seedText) else null
     private var alphaValue = 255
 
     override fun draw(canvas: Canvas) {
@@ -2014,6 +2019,11 @@ class PlaceholderArtDrawable(
         canvas.save()
         canvas.translate(b.left.toFloat(), b.top.toFloat())
         canvas.clipRect(0f, 0f, w, h)
+        if (print != null) {
+            print.draw(canvas, w, h, alphaValue)
+            canvas.restore()
+            return
+        }
         val seed = (seedText.hashCode() xor theme.accent) and Int.MAX_VALUE
         val rnd = Random(seed.toLong())
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)

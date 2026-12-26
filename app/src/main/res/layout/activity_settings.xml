@@ -25,22 +25,78 @@
             android:paddingTop="18dp"
             android:paddingBottom="28dp">
 
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Настройки"
-                android:textColor="#FFF3F4F8"
-                android:textSize="26sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.01" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <ImageButton
+                    android:id="@+id/settingsUp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="Назад"
+                    android:src="@drawable/ic_arrow_back"/>
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:layout_height="wrap_content"
+                    android:text="Настройки"
+                    android:textColor="#FFF3F4F8"
+                    android:textSize="26sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.01" />
+            </LinearLayout>
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="Метаданные, ИИ и внешний вид"
+                android:text="Внешний вид и данные треков"
                 android:textColor="#FFB8BCC8"
                 android:textSize="12.5sp" />
+
+            <LinearLayout
+                android:tag="card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="#FF161923">
+
+                <TextView
+                    android:tag="accent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="ОФОРМЛЕНИЕ"
+                    android:textColor="#FFB388FF"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.14" />
+
+                <Button
+                    android:id="@+id/btnThemes"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="10dp"
+                    android:drawableStart="@drawable/ic_palette"
+                    android:drawablePadding="8dp"
+                    android:drawableTint="#FFF3F4F8"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="Выбрать тему"
+                    android:textAllCaps="false"
+                    android:textSize="13.5sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Стандартный вид и 54 авторские темы. Медиатеку и плеер можно оформить отдельно."
+                    android:textColor="#FFB8BCC8"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:tag="card"
@@ -205,7 +261,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="По умолчанию deepseek/deepseek-chat; при ошибке модель подбирается автоматически."
+                    android:text="По умолчанию используется deepseek/deepseek-chat. При ошибке модель подбирается автоматически."
                     android:textColor="#FFB8BCC8"
                     android:textSize="11.5sp" />
 
@@ -239,48 +295,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="Нужен для акустического отпечатка (Chromaprint/AcoustID). Если пусто — используется локальная конфигурация сборки."
-                    android:textColor="#FFB8BCC8"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:tag="card"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:padding="16dp"
-                android:background="#FF161923">
-
-                <TextView
-                    android:tag="accent"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="ОФОРМЛЕНИЕ"
-                    android:textColor="#FFB388FF"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.14" />
-
-                <Button
-                    android:id="@+id/btnThemes"
-                    android:layout_width="match_parent"
-                    android:layout_height="50dp"
-                    android:layout_marginTop="10dp"
-                    android:drawableStart="@drawable/ic_palette"
-                    android:drawablePadding="8dp"
-                    android:drawableTint="#FFF3F4F8"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="ТЕМЫ И ОФОРМЛЕНИЕ"
-                    android:textAllCaps="false"
-                    android:textSize="13.5sp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="50 готовых тем, простой конструктор своей темы и живой предпросмотр."
                     android:textColor="#FFB8BCC8"
                     android:textSize="11.5sp" />
             </LinearLayout>

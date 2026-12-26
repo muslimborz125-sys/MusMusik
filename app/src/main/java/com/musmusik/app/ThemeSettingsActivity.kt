@@ -41,6 +41,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
     private lateinit var headerSubtitle: TextView
     private lateinit var backButton: ImageButton
 
+    private lateinit var standardRow: LinearLayout
+    private lateinit var libraryChoice: Button
     private lateinit var previewCard: LinearLayout
     private lateinit var previewView: ThemePreviewView
     private lateinit var previewActive: TextView
@@ -125,7 +127,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
         }
         headerSubtitle = TextView(this).apply {
-            text = ThemeCatalog.presets.size.toString() + " темы   /   Студия MusMusik"
+            text = ThemeCatalog.presets.size.toString() + " авторские темы и стандартное оформление"
             textSize = 12f
         }
         titleCol.addView(headerTitle)
@@ -184,6 +186,17 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         previewCard.addView(resetMixButton, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
         root.addView(previewCard)
+        standardRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        root.addView(standardRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+        libraryChoice = Button(this).apply {
+            isAllCaps = false
+            textSize = 14f
+            setOnClickListener { chooseLibraryTheme() }
+        }
+        root.addView(libraryChoice, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
 
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -320,6 +333,22 @@ class ThemeSettingsActivity : AppCompatActivity() {
         headerTitle.typeface = ThemeUi.typeface(theme, true, this@ThemeSettingsActivity)
         headerSubtitle.setTextColor(theme.textSecondary)
         ThemeUi.styleIconButton(backButton, theme, false)
+        standardRow.removeAllViews()
+        StandardDesign.all(this).forEach { choice ->
+            val option = TextView(this).apply {
+                text = if (choice.id == StandardDesign.SYSTEM) "Система" else choice.name
+                contentDescription = "Стандартное оформление, " + choice.name
+                gravity = Gravity.CENTER
+                textSize = 14f
+                minHeight = dp(48)
+                setOnClickListener { applyFullTheme(choice) }
+                ThemeUi.styleTab(this, theme, theme.id == choice.id)
+            }
+            standardRow.addView(option, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        val label = if (ThemeManager.libraryId(this) == null) "Как у плеера" else ThemeManager.library(this).name
+        libraryChoice.text = "Медиатека  ·  $label"
+        ThemeUi.styleTextButton(libraryChoice, theme, false)
         ThemeUi.styleCard(previewCard, theme, 24f, strong = true, elevated = true)
         ThemeUi.styleTextButton(createButton, theme, true)
         ThemeUi.styleTextButton(importButton, theme, false)
@@ -523,9 +552,24 @@ class ThemeSettingsActivity : AppCompatActivity() {
         return card
     }
 
+    private fun chooseLibraryTheme() {
+        val themes = ThemeManager.allThemes(this)
+        val options = listOf("Как у плеера") + themes.map { it.name }
+        val selected = themes.indexOfFirst { it.id == ThemeManager.libraryId(this) } + 1
+        AlertDialog.Builder(this)
+            .setTitle("Оформление медиатеки")
+            .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, index ->
+                ThemeManager.setLibrary(this, themes.getOrNull(index - 1)?.id)
+                dialog.dismiss()
+                renderAll()
+            }
+            .setNegativeButton("Отмена", null)
+            .showThemed()
+    }
+
     private fun applyFullTheme(theme: AppTheme) {
         ThemeManager.setActive(this, theme.id)
-        ThemeManager.clearOverrides(this)
+        ThemeManager.clearPlayerOverrides(this)
         Toast.makeText(this, "Тема «${theme.name}» применена", Toast.LENGTH_SHORT).show()
         val savedY = scroll.scrollY
         renderAll()
@@ -537,6 +581,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         val isCustom = ThemeManager.customThemes(this).any { it.id == theme.id }
         val items = ArrayList<String>()
         items.add("Применить целиком")
+        items.add("Только для медиатеки")
         items.add(if (fav) "Убрать из избранного" else "Добавить в избранное")
         items.add("Открыть в редакторе как копию")
         if (isCustom) {
@@ -549,7 +594,14 @@ class ThemeSettingsActivity : AppCompatActivity() {
             .setTitle(theme.name)
             .setItems(items.toTypedArray()) { _, which ->
                 when (items[which]) {
-                    "Применить целиком" -> applyFullTheme(theme)
+                    "Применить целиком" -> {
+                        ThemeManager.setLibrary(this, null)
+                        applyFullTheme(theme)
+                    }
+                    "Только для медиатеки" -> {
+                        ThemeManager.setLibrary(this, theme.id)
+                        renderAll()
+                    }
                     "Добавить в избранное", "Убрать из избранного" -> {
                         ThemeManager.toggleFavorite(this, theme.id)
                         renderThemes(ThemeManager.current(this), true)
@@ -653,6 +705,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         mixHeader.text = if (overrides.isEmpty()) "Всё как в теме «${base.name}»"
         else "Изменено компонентов: ${overrides.size}"
         mixReset.alpha = if (overrides.isEmpty()) 0.45f else 1f
+        val library = ThemeManager.library(this)
         for ((idx, comp) in mixComponents().withIndex()) {
             if (idx > 0) {
                 val divider = View(this).apply {
@@ -675,7 +728,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             val value = TextView(this).apply {
-                text = ThemeChoices.label(comp.options, comp.current(theme)) + "  ›"
+                text = ThemeChoices.label(comp.options, comp.current(if (ThemeManager.libraryComponent(comp.key)) library else theme)) + "  ›"
                 textSize = 12f
                 gravity = Gravity.END
                 maxLines = 2
@@ -689,8 +742,9 @@ class ThemeSettingsActivity : AppCompatActivity() {
     }
 
     private fun showMixDialog(comp: MixComponent) {
-        val theme = ThemeManager.current(this)
-        val base = ThemeManager.baseTheme(this)
+        val pinned = ThemeManager.libraryComponent(comp.key) && ThemeManager.libraryId(this) != null
+        val theme = if (pinned) ThemeManager.library(this) else ThemeManager.current(this)
+        val base = if (pinned) ThemeManager.libraryBase(this) else ThemeManager.baseTheme(this)
         val baseValue = comp.current(base)
         val labels = ArrayList<String>()
         labels.add("Как в теме · ${ThemeChoices.label(comp.options, baseValue)}")
@@ -701,7 +755,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         StudioPicker.show(this, comp.title, comp.key, labels, checked, sample = { i ->
             val mix = ThemeManager.overrides(this).toMutableMap()
             if (i == 0) mix.remove(comp.key) else mix[comp.key] = comp.options[i - 1].first
-            ThemeManager.applyOverrides(base, mix)
+            ThemeManager.applyOverrides(base, if (pinned) mix.filterKeys(ThemeManager::libraryComponent) else mix)
         }) { i ->
             ThemeManager.setOverride(this, comp.key, if (i == 0) null else comp.options[i - 1].first)
             renderAll()
@@ -896,14 +950,14 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 if (parsed == null) {
                     Toast.makeText(this, "Не удалось разобрать JSON темы", Toast.LENGTH_LONG).show()
                 } else {
-                    val exists = ThemeManager.customThemes(this).any { it.id == parsed.id }
+                    val exists = ThemeManager.allThemes(this).any { it.id == parsed.id }
                     val prepared = if (exists || parsed.id.isBlank()) parsed.copy(
                         id = ThemeManager.nextCustomId(this),
                         name = "${parsed.name} (импорт)"
                     ) else parsed.copy(id = parsed.id.ifBlank { ThemeManager.nextCustomId(this) })
                     ThemeManager.saveCustom(this, prepared)
                     ThemeManager.setActive(this, prepared.id)
-                    ThemeManager.clearOverrides(this)
+                    ThemeManager.clearPlayerOverrides(this)
                     Toast.makeText(this, "Тема «${prepared.name}» импортирована и применена", Toast.LENGTH_SHORT).show()
                     renderAll()
                 }

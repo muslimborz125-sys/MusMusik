@@ -26,6 +26,7 @@ import org.json.JSONObject
 object ThemeManager {
     private const val PREFS = "musmusik"
     private const val KEY_ID = "theme_id"
+    private const val KEY_LIBRARY = "library_theme_id"
     private const val KEY_CUSTOM = "custom_themes_json"
     private const val KEY_OVERRIDES = "theme_overrides_json"
     private const val KEY_FAVORITES = "theme_favorites"
@@ -37,7 +38,7 @@ object ThemeManager {
         ThemeJson.listFromJson(prefs(context).getString(KEY_CUSTOM, null))
 
     fun allThemes(context: Context): List<AppTheme> =
-        ThemeCatalog.presets + customThemes(context)
+        StandardDesign.all(context) + ThemeCatalog.presets + customThemes(context)
 
     fun themesInCategory(context: Context, category: String): List<AppTheme> =
         when (category) {
@@ -50,11 +51,12 @@ object ThemeManager {
         }
 
     fun activeId(context: Context): String =
-        prefs(context).getString(KEY_ID, "").orEmpty()
+        prefs(context).getString(KEY_ID, null) ?: StandardDesign.SYSTEM
 
     fun baseTheme(context: Context): AppTheme {
         val id = activeId(context)
         if (id.isNotBlank()) {
+            StandardDesign.byId(context, id)?.let { return it }
             ThemeCatalog.byId(id)?.let { return it }
             customThemes(context).firstOrNull { it.id == id }?.let { return it }
         }
@@ -62,6 +64,32 @@ object ThemeManager {
     }
 
     fun current(context: Context): AppTheme = applyOverrides(baseTheme(context), overrides(context))
+
+    fun libraryId(context: Context): String? = prefs(context).getString(KEY_LIBRARY, null)
+
+    fun setLibrary(context: Context, id: String?) {
+        prefs(context).edit().putString(KEY_LIBRARY, id).apply()
+    }
+
+    fun libraryComponent(key: String) = key == "libraryLayout" || key == "miniStyle"
+
+    fun libraryBase(context: Context): AppTheme {
+        val id = libraryId(context) ?: return baseTheme(context)
+        return StandardDesign.byId(context, id) ?: ThemeCatalog.byId(id)
+            ?: customThemes(context).firstOrNull { it.id == id } ?: baseTheme(context)
+    }
+
+    fun library(context: Context): AppTheme {
+        val mix = overrides(context)
+        return applyOverrides(libraryBase(context),
+            if (libraryId(context) == null) mix else mix.filterKeys(::libraryComponent))
+    }
+
+    fun clearPlayerOverrides(context: Context) {
+        if (libraryId(context) == null) return clearOverrides(context)
+        val keep = overrides(context).filterKeys(::libraryComponent)
+        prefs(context).edit().putString(KEY_OVERRIDES, JSONObject(keep).toString()).apply()
+    }
 
     fun setActive(context: Context, id: String) {
         prefs(context).edit().putString(KEY_ID, id).apply()
@@ -159,6 +187,7 @@ object ThemeManager {
         val edit = prefs(context).edit()
             .putString(KEY_CUSTOM, ThemeJson.listToJson(themes.filterNot { it.id == id }))
             .putStringSet(KEY_FAVORITES, favoriteThemes(context) - id)
+        if (libraryId(context) == id) edit.remove(KEY_LIBRARY)
         if (activeId(context) == id) {
             edit.putString(KEY_ID, ThemeCatalog.presets.first().id).remove(KEY_OVERRIDES)
         }
@@ -510,6 +539,7 @@ object ThemeUi {
         }
 
     fun playingRowBackground(theme: AppTheme, context: Context): Drawable {
+        if (theme.isStandard) return rounded(blend(theme.background, theme.accent, .10f), 14f)
         val surface = blend(theme.surface, theme.accent,.09f)
         val active = gradient(blend(surface,theme.accent,.09f),surface,GradientDrawable.Orientation.LEFT_RIGHT)
         active.cornerRadius = dpF(context,cornerRadius(theme,15f))
@@ -544,6 +574,7 @@ object ThemeUi {
     fun miniBackground(t: AppTheme): GradientDrawable {
         val radius = when (t.miniStyle) { "strip" -> 3f; "float" -> 32f; "sleeve" -> 12f; else -> 20f }
         return when (t.miniStyle) {
+            "dock" -> rounded(blend(t.surface, t.accent, .10f), 16f)
             "glass" -> lens(t, radius)
             "gradient" -> gradient(blend(t.surface, t.accent, .31f), blend(t.surface, t.accentSecondary, .19f),
                 GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = radius * globalDensity() }
@@ -573,7 +604,8 @@ object ThemeUi {
         }
         name.textSize = if (style == "strip") 13f else 15f
         name.typeface = typeface(t, true, bar.context)
-        name.maxLines = if (style == "strip") 1 else 2
+        name.maxLines = 1
+        (bar as? MiniPlayerBar)?.style(t)
         name.ellipsize = android.text.TextUtils.TruncateAt.END
         bar.background = miniBackground(t)
         bar.elevation = if (style == "float") dpF(bar.context, 8f) else 0f
@@ -609,7 +641,9 @@ object ThemeUi {
             AppTheme.SHAPE_SQUARE -> 7f
             else -> 17f
         }
-        val base = if (primary) primaryGradient(theme, radius)
+        val base = if (theme.isStandard && theme.controlFinish == "ink")
+            rounded(if (primary) theme.buttonBg else blend(theme.surface, theme.textPrimary, .06f), radius)
+        else if (primary) primaryGradient(theme, radius)
         else glassCard(theme, radius, 62, strong = true)
         return RippleDrawable(ColorStateList.valueOf(withAlpha(theme.accent, 110)), base, null)
     }
@@ -726,7 +760,8 @@ object ThemeUi {
     }
 
     fun styleInput(edit: EditText, theme: AppTheme) {
-        edit.background = glassCard(theme, 16f, 55, strong = true)
+        edit.background = if (theme.isStandard) rounded(blend(theme.background, theme.textPrimary, .065f), 14f)
+            else glassCard(theme, 16f, 55, strong = true)
         edit.setTextColor(theme.textPrimary)
         edit.setHintTextColor(withAlpha(theme.textSecondary, 180))
         edit.typeface = typeface(theme, false, edit.context)
@@ -826,7 +861,7 @@ object ThemeUi {
 
     fun applyWindow(activity: Activity, theme: AppTheme) {
         try {
-            activity.window.statusBarColor = blend(theme.background, theme.accent, 0.10f)
+            activity.window.statusBarColor = theme.background
             activity.window.navigationBarColor = theme.backgroundEnd
             val bars = androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
             bars.isAppearanceLightStatusBars = ThemeCustomization.luminance(activity.window.statusBarColor) > 0.48

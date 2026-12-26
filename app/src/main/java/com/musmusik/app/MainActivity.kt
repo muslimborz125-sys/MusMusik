@@ -193,6 +193,8 @@ class MainActivity : AppCompatActivity() {
         if (PlayerEngine.isPrepared) savePosition(PlayerEngine.position())
         PlayerEngine.removeListener(engineListener)
         handler.removeCallbacks(updater)
+        handler.removeCallbacks(restoreLabel)
+        if (::headerText.isInitialized) headerText.text = headerLabel(theme)
         if (::artwork.isInitialized) applyPlaybackVisualState(false)
         AudioVisualizerEngine.release()
     }
@@ -275,42 +277,35 @@ class MainActivity : AppCompatActivity() {
         refreshTrackInfo()
     }
 
+    private val restoreLabel = Runnable { headerText.text = headerLabel(theme) }
+
+    private fun feedback(message: String) {
+        handler.removeCallbacks(restoreLabel)
+        headerText.text = message
+        headerText.announceForAccessibility(message)
+        handler.postDelayed(restoreLabel, 1600L)
+    }
+
     private fun onRepeatClicked() {
-        when (PlayerEngine.cycleRepeat()) {
-            PlayerEngine.REPEAT_OFF -> {
-                Toast.makeText(this, "Повтор выключен", Toast.LENGTH_SHORT).show()
-            }
-            PlayerEngine.REPEAT_QUEUE -> {
-                Toast.makeText(this, "Повтор очереди включён", Toast.LENGTH_SHORT).show()
-            }
-            PlayerEngine.REPEAT_ONE -> {
-                Toast.makeText(this, "Повтор трека включён", Toast.LENGTH_SHORT).show()
-            }
-        }
+        feedback(when (PlayerEngine.cycleRepeat()) {
+            PlayerEngine.REPEAT_QUEUE -> "Повтор очереди"
+            PlayerEngine.REPEAT_ONE -> "Повтор трека"
+            else -> "Без повтора"
+        })
         refreshControlStates()
     }
 
     private fun onShuffleClicked() {
         PlayerEngine.toggleShuffle()
-        val on = PlayerEngine.isShuffled()
-        btnShuffle.alpha = if (on) 1f else 0.4f
-        Toast.makeText(
-            this,
-            if (on) "Перемешивание включено" else "Перемешивание выключено",
-            Toast.LENGTH_SHORT
-        ).show()
+        feedback(if (PlayerEngine.isShuffled()) "Вразброс" else "По порядку")
+        refreshControlStates()
     }
 
     private fun toggleFavorite() {
         val uri = PlayerEngine.currentUri() ?: return
-        val fav = isFav(uri)
         PlayerEngine.toggleFavorite()
         updateHeart()
-        Toast.makeText(
-            this,
-            if (fav) "Убрано из избранного" else "Добавлено в избранное",
-            Toast.LENGTH_SHORT
-        ).show()
+        feedback(if (isFav(uri)) "В избранном" else "Из избранного убрано")
     }
 
     private fun savePosition(pos: Int) {
@@ -345,7 +340,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshControlStates() {
-        btnShuffle.alpha = if (PlayerEngine.isShuffled()) 1f else 0.65f
+        btnShuffle.isSelected = PlayerEngine.isShuffled()
+        btnRepeat.isSelected = PlayerEngine.repeatMode() != PlayerEngine.REPEAT_OFF
+        btnShuffle.contentDescription = if (btnShuffle.isSelected) "Играть по порядку" else "Перемешать"
+        btnRepeat.contentDescription = when (PlayerEngine.repeatMode()) {
+            PlayerEngine.REPEAT_QUEUE -> "Повтор очереди"
+            PlayerEngine.REPEAT_ONE -> "Повтор трека"
+            else -> "Повтор выключен"
+        }
+        if (theme.isStandard) {
+            for (button in listOf(btnShuffle, btnRepeat)) {
+                button.imageTintList = android.content.res.ColorStateList.valueOf(
+                    if (button.isSelected) theme.accent else theme.textPrimary)
+            }
+        }
+        btnShuffle.alpha = if (btnShuffle.isSelected) 1f else 0.65f
         when (PlayerEngine.repeatMode()) {
             PlayerEngine.REPEAT_OFF -> {
                 btnRepeat.setImageResource(R.drawable.ic_repeat)
@@ -689,6 +698,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun headerLabel(t: AppTheme): String = when {
         draft != null -> "Примерка · " + t.name
+        t.isStandard -> "Сейчас играет"
         t.coverStyle == "tape_deck" -> "CASSETTE  /  A"
         t.playerLayout == StudioCollection.DECK && t.backgroundStyle != AppTheme.BG_BLUEPRINT -> "MUS / HI-FI"
         t.playerLayout == StudioCollection.TYPE -> "MUSMUSIK  /  LP"
@@ -714,7 +724,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun computeCoverSize(t: AppTheme): Int {
         val scale = resources.displayMetrics.density
-        return coverPixels(t,screenWidthDp()*scale,resources.configuration.screenHeightDp*scale,scale)
+        val height = resources.configuration.screenHeightDp
+        val cover = coverPixels(t, screenWidthDp() * scale, height * scale, scale)
+        val largeText = (resources.configuration.fontScale - 1f).coerceIn(0f, .8f)
+        val reserved = when {
+            t.playerLayout == StudioCollection.TYPE -> 506
+            t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO -> if (height < 720) 465 else 440
+            else -> return cover
+        }
+        return minOf(cover, dp((height - reserved - largeText * 130).toInt().coerceAtLeast(92)))
     }
 
     private fun prepareTopBar(t: AppTheme) {
@@ -767,6 +785,13 @@ class MainActivity : AppCompatActivity() {
         val coverSizePx = computeCoverSize(t)
         artwork.setForcedStyle(null)
         prepareTopBar(t)
+        titleRow.setPadding(0, 0, 0, 0)
+        detachView(btnHeart)
+        if (t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO) {
+            titleRow.addView(btnHeart, LinearLayout.LayoutParams(dp(48), dp(48)))
+        } else {
+            secondaryRow.addView(btnHeart, 0, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
 
         val radial = circularVis(t.visualizer) && visualizerAllowed()
         val dial = t.hasDial
@@ -1026,22 +1051,27 @@ class MainActivity : AppCompatActivity() {
                 addLast()
             }
             AppTheme.LAYOUT_HERO -> {
-                add(topBar, matchWrap(0))
-                val stage = stageFrame()
-                add(stage, LinearLayout.LayoutParams(MATCH_PARENT, stageW).apply { topMargin = dp(4) })
+                add(topBar, matchWrap())
+                if (t.isStandard) space(.4f, 4)
+                add(stageFrame(), LinearLayout.LayoutParams(MATCH_PARENT, stageW).apply { topMargin = dp(4) })
                 addBar(4)
-                val info = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                if (t.isStandard) {
+                    space(.3f, 8)
+                    titleRow.setPadding(dp(9), 0, 0, 0)
+                    addTitle(content)
+                } else {
+                    val info = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(14), dp(14), dp(14), dp(14))
+                    }
+                    addTitle(info)
+                    styledCards.add(info to "hero")
+                    add(info, matchWrap(10))
                 }
-                addTitle(info)
-                styledCards.add(info to "hero")
-                add(info, matchWrap(10))
-                val progress = progressBlock()
-                styledCards.add(progress to "none")
-                add(progress, matchWrap(8))
+                add(progressBlock(), matchWrap(if (t.isStandard) 0 else 8))
                 prepareControlsRow(t)
                 add(controlsRow, matchWrap(12))
+                if (t.isStandard) space(.3f)
                 addSecondary(content, 4)
                 addLast()
             }
@@ -1375,6 +1405,7 @@ class MainActivity : AppCompatActivity() {
             else -> 0.06f
         }
         headerText.textSize = if (narrow) 12f else 13f
+        if (t.isStandard) headerText.letterSpacing = .01f
         headerText.background = if (t.backgroundStyle in listOf("scene_d2","scene_b1","scene_g5"))
             ThemeUi.rounded(ThemeUi.withAlpha(t.background,204),12f) else null
         headerText.setPadding(dp(6),dp(5),dp(6),dp(5))
@@ -1385,7 +1416,7 @@ class MainActivity : AppCompatActivity() {
         artwork.setAnimateAllowed(Motion.enabled(this, t))
         artwork.setPlaying(PlayerEngine.isPlaying())
 
-        val startAligned = t.playerLayout in listOf(
+        val startAligned = (t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO) || t.playerLayout in listOf(
             StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.GALLERY, StudioCollection.DECK,
             StudioCollection.REACTOR, StudioCollection.TYPE, StudioCollection.IMMERSIVE, StudioCollection.SLEEVE,
             AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_MAGAZINE,
@@ -1401,7 +1432,8 @@ class MainActivity : AppCompatActivity() {
         artistText.typeface = ThemeUi.typeface(t, false, this@MainActivity)
         trackName.maxLines = 2
         trackName.textSize = when (t.playerLayout) {
-            StudioCollection.TYPE -> if (narrow) 32f else 40f
+            AppTheme.LAYOUT_HERO -> if (t.isStandard) (if (narrow) 22f else 25f) else 21f
+            StudioCollection.TYPE -> if (narrow) 29f else 36f
             StudioCollection.GALLERY, StudioCollection.SLEEVE -> 29f
             StudioCollection.IMMERSIVE -> 28f
             StudioCollection.STATION, StudioCollection.DECK -> if (narrow) 17f else 20f
@@ -1423,6 +1455,7 @@ class MainActivity : AppCompatActivity() {
         }
         artistText.maxLines = 2
         artistText.textSize = when (t.playerLayout) {
+            AppTheme.LAYOUT_HERO -> if (t.isStandard) 16f else 13.5f
             AppTheme.LAYOUT_COMPACT -> 13f
             AppTheme.LAYOUT_POSTER, AppTheme.LAYOUT_MAGAZINE -> 12f
             else -> 13.5f

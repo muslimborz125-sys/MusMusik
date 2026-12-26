@@ -149,11 +149,13 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         backButton.setOnClickListener { finish() }
+        findViewById<View>(R.id.settingsUp).setOnClickListener { finish() }
     }
 
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
         ThemeUi.applyWindow(this, theme)
+        ThemeUi.styleIconButton(findViewById(R.id.settingsUp), theme)
         val bg = findViewById<BackgroundView>(R.id.settingsBackground)
         if (bg != null) {
             bg.setTheme(theme)
@@ -180,6 +182,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         ThemeUi.styleSpinner(providerSpinner, theme)
+        providerSpinner.setPopupBackgroundDrawable(android.graphics.drawable.ColorDrawable(theme.surface))
         switchAuto.setTextColor(theme.textPrimary)
         switchAuto.tintSwitch(theme)
         statusText.setTextColor(theme.playing)
@@ -324,7 +327,17 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupProviderSpinner() {
         val labels = AiRouter.providers.map { it.second }
         val ids = AiRouter.providers.map { it.first }
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
+            private fun colored(view: View): View = view.apply {
+                (this as? TextView)?.setTextColor(ThemeManager.current(context).textPrimary)
+            }
+
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                colored(super.getView(position, convertView, parent))
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                colored(super.getDropDownView(position, convertView, parent))
+        }
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         providerSpinner.adapter = adapter
 
