@@ -41,6 +41,7 @@ jobs:
           jq -e --arg sha "$sha" --arg branch "$branch" '.name=="Build APK" and .conclusion=="success" and .head_sha==$sha and .head_branch==$branch' qa-results/build-run.json
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "avd_cache=$(jq -r '.cache_avd // false' qa/request.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: MusMusik-APK
@@ -100,6 +101,7 @@ jobs:
           python qa/plan.py target-source qa/request.json | tee qa-results/test-plan.json
       - uses: actions/cache/restore@v4
         id: avd
+        if: steps.request.outputs.avd_cache == 'true'
         with:
           path: |
             ~/.android/avd/MusMusikQA.avd
@@ -108,7 +110,7 @@ jobs:
       - name: Prepare optional clean snapshot
         id: snapshot
         continue-on-error: true
-        if: steps.avd.outputs.cache-hit != 'true'
+        if: steps.request.outputs.avd_cache == 'true' && steps.avd.outputs.cache-hit != 'true'
         run: bash qa/emulator.sh snapshot
       - uses: actions/cache/save@v4
         if: steps.snapshot.outputs.saved == 'true'

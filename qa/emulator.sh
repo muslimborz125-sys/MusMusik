@@ -17,7 +17,9 @@ boot() {
   if ! timeout 180 adb wait-for-device; then kill "$pid" || true; return 1; fi
   for ((i=0;i<60;i++)); do
     if ! kill -0 "$pid" 2>/dev/null; then tail -30 qa-results/emulator.log; return 1; fi
-    if [[ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
+    if [[ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] &&
+       timeout 10 adb shell service check package 2>/dev/null | grep -q 'Service package: found' &&
+       timeout 10 adb shell cmd package list packages android 2>/dev/null | grep -q 'package:android'; then
       adb shell wm size 720x1280
       adb shell wm density 240
       adb shell input keyevent 82
