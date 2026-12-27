@@ -119,6 +119,8 @@ def search_theme(tid, name):
     shell("input", "keyevent", "4")
     wait_for(lambda: node(dump(), rid="trackName"), "player after selection")
     time.sleep(2.5)  # let the genuine theme-applied toast disappear
+    root=dump()
+    (OUT/f"theme-{tid}-ui.xml").write_bytes(ET.tostring(root, encoding="utf-8"))
     return capture(f"theme-{tid}-player")
 
 def tone_scores(path):
@@ -258,6 +260,8 @@ def main():
         try:
             item["screenshot"]=search_theme(tid,name)
             item["selection_verified"]=active_theme()==tid
+            if tid=="p01":
+                (OUT/"audio-flinger-or-noir.txt").write_text(shell("dumpsys","media.audio_flinger"))
             item["media_session_playing"]=media_state()
             if not item["media_session_playing"]: raise RuntimeError("Playback stopped")
             item.update(record(tid,seconds=20 if tid=="p01" else (6 if REQ["scope"]=="all" else 8)))
@@ -280,7 +284,7 @@ def main():
         finally:
             (OUT/"qa-summary.json").write_text(json.dumps(REPORT,ensure_ascii=False,indent=2))
     REPORT["checks"]["themes_verified"]=len(REPORT["themes"])==len(themes) and all(t.get("selection_verified") for t in REPORT["themes"])
-    REPORT["checks"]["captured_audio_non_silent"]=any(t.get("captured_audio_non_silent") for t in REPORT["themes"])
+    REPORT["checks"]["captured_audio_non_silent"]=all(t.get("captured_audio_non_silent") for t in REPORT["themes"])
     if REPORT["errors"]:
         raise RuntimeError("One or more theme checks failed; see report")
     if not REPORT["checks"]["captured_audio_non_silent"]:
