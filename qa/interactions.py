@@ -100,7 +100,13 @@ class Suite:
         return find(self.root(), self.a.PKG, **sel)
 
     def wait(self, fn, label, timeout=12):
-        return self.a.wait_for(fn, label, timeout=timeout)
+        # ElementTree leaves are false in boolean context even when found.
+        # Wrap real nodes in a truthy tuple for the shared polling helper.
+        def present():
+            value = fn()
+            return (value,) if isinstance(value, ET.Element) else value
+        result = self.a.wait_for(present, label, timeout=timeout)
+        return result[0] if isinstance(result, tuple) and len(result)==1 and isinstance(result[0], ET.Element) else result
 
     def expect(self, **sel):
         return self.wait(lambda: self.lookup(**sel), str(sel))
@@ -138,7 +144,7 @@ class Suite:
     def locate(self, *, scroll=False, limit=14, **sel):
         root = self.root()
         hit = find(root, self.a.PKG, **sel)
-        if hit:
+        if hit is not None:
             return hit
         if not scroll:
             return self.expect(**sel)
@@ -151,7 +157,7 @@ class Suite:
                 self.scroll(direction, area=self.scrollable(root))
                 root = self.root()
                 hit = find(root, self.a.PKG, **sel)
-                if hit:
+                if hit is not None:
                     return hit
                 sig = tuple((n.get("text"), n.get("content-desc"), n.get("bounds"))
                             for n in root.iter("node") if n.get("text") or n.get("content-desc"))
@@ -212,7 +218,7 @@ class Suite:
         self.expect(rid="btnPlay", desc="Пауза" if wanted else "Играть")
 
     def restart_library(self):
-        self.a.shell("am", "start", "-W", "-n", f"{self.a.PKG}/.LibraryActivity", timeout=30)
+        self.a.shell("am", "start", "-W", "-f", "0x14000000", "-n", f"{self.a.PKG}/.LibraryActivity", timeout=30)
         self.expect(rid="navLibrary")
 
     def library(self):
@@ -223,7 +229,7 @@ class Suite:
         self.expect(rid="trackList")
 
     def player(self):
-        if self.lookup(rid="trackName") and self.lookup(rid="btnPlay"):
+        if self.lookup(rid="trackName") is not None and self.lookup(rid="btnPlay") is not None:
             return
         self.restart_library()
         mini = self.lookup(rid="nowPlayingText")

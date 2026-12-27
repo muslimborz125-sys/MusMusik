@@ -4,9 +4,7 @@
   "target_branch": "design/musmusik-3",
   "scope": "smoke",
   "theme_ids": [
-    "p04",
-    "lofi",
-    "p49"
+    "p04"
   ],
   "interaction_mode": "extended",
   "compact_probe": true,

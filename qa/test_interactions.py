@@ -2,7 +2,7 @@
 import unittest
 from xml.etree import ElementTree as ET
 
-from interactions import bounds, center, find, pref_value, seconds, require
+from interactions import bounds, center, find, pref_value, seconds, require, Suite
 
 
 class Helpers(unittest.TestCase):
@@ -28,6 +28,23 @@ class Helpers(unittest.TestCase):
         self.assertIsNone(find(self.tree, "com.musmusik.app", text="Скрытый"))
         self.assertEqual(find(self.tree, "com.musmusik.app", pattern=r"^Таймер \d+:\d{2}$").get("text"), "Таймер 4:58")
         self.assertEqual(find(self.tree, "com.musmusik.app", pattern=r"(?i)^отмена$").get("text"), "ОТМЕНА")
+
+    def test_leaf_selector_wait_and_existing_player(self):
+        class FakeAPI:
+            PKG="com.musmusik.app"
+            def active_theme(self): return "p49"
+            def shell(self,*args,**kwargs): return "720x1280"
+            def record(self, name, action=None): pass
+            def dump(self):
+                return ET.fromstring('<hierarchy><node resource-id="com.musmusik.app:id/trackName" bounds="[1,1][30,30]"/><node resource-id="com.musmusik.app:id/btnPlay" bounds="[30,1][60,30]"/></hierarchy>')
+            def wait_for(self, fn, label, timeout=12):
+                value=fn()
+                if not value: raise AssertionError("incorrectly falsey leaf")
+                return value
+        suite=Suite(FakeAPI(),False)
+        self.assertEqual(suite.expect(rid="btnPlay").get("resource-id"), "com.musmusik.app:id/btnPlay")
+        suite.restart_library=lambda: self.fail("player already active; must not restart")
+        suite.player()
 
     def test_preferences(self):
         self.assertIs(pref_value(self.prefs,"yes"), True)
