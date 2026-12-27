@@ -86,10 +86,12 @@ internal class GlassPanel(context: Context, private val source: BackgroundView) 
                         return
                     }
                     if (child !is android.widget.ImageButton && child !is ArtworkView) return
+                    if (child is PlayerButton && child.id!=R.id.btnPlay) return
                     child.getLocationInWindow(childLocation)
                     val l = (childLocation[0] - pos[0]).toFloat()
                     val top = (childLocation[1] - pos[1]).toFloat()
                     pane.set(l,top,l+child.width,top+child.height)
+                    if(child is PlayerButton) pane.inset(child.width*.065f,child.height*.065f)
                     val zoom = if (child is ArtworkView) 1.075f else 1.24f
                     val r = if (child is ArtworkView) radius else pane.height()/2
                     matrix.setScale(source.width*zoom/image.width,source.height*zoom/image.height)

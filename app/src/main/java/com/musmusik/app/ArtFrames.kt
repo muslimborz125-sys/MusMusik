@@ -21,7 +21,32 @@ internal object Cathedral {
         p.shader = RadialGradient(w/2,h*.33f,w*.69f,blend(t.accentSecondary,t.surface,.4f),t.background,Shader.TileMode.CLAMP)
         c.drawRect(0f,0f,w,h,p)
         p.shader = null
-        p.style = Paint.Style.STROKE
+        // Cold stained light between the pillars, warm tracery in the rose above the sleeve.
+        for(side in listOf(-1,1)) for(j in 0..2) {
+            val x=w*(.5f+side*(.29f+j*.094f))
+            val y=h*(.24f-j*.065f)
+            val window=arch(x,y,w*.036f,h*.55f)
+            p.shader=LinearGradient(x,y,x,h*.53f,withAlpha(0xff9a83ff.toInt(),183),
+                withAlpha(0xff501489.toInt(),38),Shader.TileMode.CLAMP)
+            c.drawPath(window,p)
+            p.shader=null
+            p.color=withAlpha(t.accent,112)
+            p.strokeWidth=w*.003f
+            c.drawLine(x,y+w*.034f,x,h*.55f,p)
+            c.drawLine(x-w*.035f,y+w*.095f,x+w*.035f,y+w*.095f,p)
+        }
+        c.save()
+        c.translate(w*.50f,h*.136f)
+        for(i in 0..11) {
+            p.color=withAlpha(if(i%2==0) 0xffc692fc.toInt() else 0xff7896ff.toInt(),184)
+            c.drawOval(-w*.012f,-w*.069f,w*.012f,-w*.016f,p)
+            c.rotate(30f)
+        }
+        p.style=Paint.Style.STROKE
+        p.color=withAlpha(t.accent,162)
+        p.strokeWidth=w*.004f
+        c.drawCircle(0f,0f,w*.076f,p)
+        c.restore()
         for (i in 0..6) {
             val r = w*(.22f+i*.056f)
             val crown = h*(.18f-.037f*i)

@@ -64,6 +64,7 @@ internal object Atelier {
     )
     val finishes = recipes.values.map { it.face to it.label }
     private val materials = finishes.map { it.first }.toSet()
+    fun defaultShape(finish: String) = recipes.values.firstOrNull { it.face == finish }?.shape
     fun custom(key: String) = key in materials
 
     fun style(t: AppTheme): AppTheme {
@@ -87,5 +88,6 @@ internal object Atelier {
     )
     val trackKeys = tracks.map { it.first }.toSet()
     val animated = setOf("sail", "lava", "curtain", "current", "fluid", "lamp", "silver", "signal")
-    val linear = setOf("tide", "wind_petals", "fan_rays", "brush", "vaults", "ridge", "star_map", "reed", "caustics", "curtains", "quanta")
+    val linear = setOf("silver_thread", "forest_air", "sakura_drift", "dune_light", "fronds",
+        "tide", "wind_petals", "fan_rays", "brush", "vaults", "ridge", "star_map", "reed", "caustics", "curtains", "quanta")
 }

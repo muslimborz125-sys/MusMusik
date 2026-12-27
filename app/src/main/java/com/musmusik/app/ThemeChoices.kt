@@ -41,11 +41,16 @@ object ThemeChoices {
 
     val visualizers: List<Pair<String, String>> = listOf(
         "meter" to "Стрелочные индикаторы",
+        "silver_thread" to "Серебряная нить", "sand_garden" to "Борозды на песке",
+        "forest_air" to "Туман у водопада", "deep_current" to "Подводные лучи",
+        "sakura_drift" to "Цветение", "dune_light" to "Марево над дюнами",
+        "fronds" to "Молодые побеги",
         "tide" to "Морская волна", "wind_petals" to "Лепестки на ветру",
         "festival" to "Фейерверки", "fan_rays" to "Веер лучей",
         "silk_rings" to "Мягкие кольца", "mineral" to "Прожилки камня",
         "brush" to "Штрихи тушью", "vaults" to "Своды", "flames" to "Пламя",
         "ridge" to "Горный рельеф", "star_map" to "Созвездие", "reed" to "Травы",
+        "filaments" to "Световые волокна",
         "caustics" to "Блики воды", "curtains" to "Сияние", "quanta" to "Пиксельный спектр",
         AppTheme.VIS_BARS to "Столбики",
         AppTheme.VIS_MIRROR to "Зеркальные столбики",

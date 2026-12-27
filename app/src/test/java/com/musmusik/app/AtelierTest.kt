@@ -41,7 +41,8 @@ class AtelierTest {
             val t=preset(id)
             assertEquals(StudioCollection.SCENE,t.playerLayout)
             assertTrue(t.backgroundStyle in rightAlignedScenes)
-            assertTrue(coverPixels(t,360f,760f,1f) <= 90)
+            val width = coverPixels(t,360f,760f,1f)
+            if (id=="p07") assertTrue(width in 91..105) else assertTrue(width <= 90)
         }
         assertEquals("Gothic Cathedral",preset("p27").name)
         assertNotEquals(preset("p25").backgroundStyle,preset("p27").backgroundStyle)

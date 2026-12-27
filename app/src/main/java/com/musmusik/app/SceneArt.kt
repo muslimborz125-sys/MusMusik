@@ -83,8 +83,24 @@ internal object SceneArt {
             theme.controlsPosition == "top"
         val airy = theme.playerLayout == StudioCollection.STATION || theme.backgroundStyle in openScenes
         // Leave the red sun and ink untouched. Only the text zones need a wash.
-        if (theme.backgroundStyle == "scene_d2" || theme.backgroundStyle == "scene_b1" ||
-            theme.backgroundStyle == "scene_g5" || theme.backgroundStyle == "scene_e4") {
+        if (theme.cherryGrove) {
+            // Keep the train and blossoms saturated. Fade in rice paper only behind the ink.
+            p.shader = LinearGradient(0f, 0f, 0f, h,
+                intArrayOf(tint(204), tint(112), tint(0), tint(0), tint(104), tint(185), tint(237)),
+                floatArrayOf(0f, .068f, .115f, .49f, .555f, .70f, 1f), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, p)
+            p.shader = null
+            return
+        }
+        if (theme.backgroundStyle == "scene_d2") {
+            p.shader = LinearGradient(0f,0f,0f,h,
+                intArrayOf(tint(114), tint(0), tint(0), tint(189), tint(152), tint(202)),
+                floatArrayOf(0f,.11f,.36f,.49f,.65f,1f),Shader.TileMode.CLAMP)
+            c.drawRect(0f,0f,w,h,p)
+            p.shader=null
+            return
+        }
+        if (theme.backgroundStyle == "scene_g5" || theme.backgroundStyle == "scene_e4") {
             p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(tint(132), tint(0), tint(0), tint(150), tint(198)),
                 floatArrayOf(0f, .115f, .5f, .71f, 1f), Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, p)

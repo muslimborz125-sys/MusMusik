@@ -142,6 +142,11 @@ class ThemePreviewView @JvmOverloads constructor(
             analyzer.setMode(t.visualizer)
             analyzer.setReducedMotion(!running)
             analyzer.setPreviewSample(phase)
+            if (whole && !linearVis(t.visualizer)) {
+                val d = resources.displayMetrics.density
+                val radius = if(t.hasDial) .78f*.455f else .66f*.477f
+                analyzer.setStage(width*d*.5f,height*d*.5f,min(width,height)*d*radius)
+            } else analyzer.clearStage()
             if (t.visualizerOpacity < 100) c.saveLayerAlpha(x, y, x + width, y + height, t.visualizerOpacity * 255 / 100)
             widget(c, analyzer, x, y, width, height)
             if (t.visualizerOpacity < 100) c.restore()
@@ -165,7 +170,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 }
                 val primary = res == R.drawable.ic_play
                 material(if (primary) main else other, x-size/2f, cy-size/2f, size, size, 1f)
-                icon(res, x, cy, symbol, if (Atelier.custom(t.controlFinish)) MaterialFace.symbol(t, primary) else if (primary) ThemeUi.readable(t.buttonIcon, t.buttonBg) else t.textPrimary)
+                icon(res, x, cy, symbol, if (primary) ThemeUi.readable(t.buttonIcon, t.buttonBg) else t.textPrimary)
             }
             key(R.drawable.ic_play, cx, r*2, r)
             key(R.drawable.ic_prev, cx - 62*scale, 46*scale, 24*scale)
@@ -272,9 +277,14 @@ class ThemePreviewView @JvmOverloads constructor(
                     (layout == StudioCollection.SCENE && t.backgroundStyle in rightAlignedScenes)
                 val galleryEnd = gallery && t.backgroundStyle in listOf("scene_b1","scene_g6","scene_c2")
                 val radial = !linear && t.visualizer != "off"
-                val area = if (t.stoneSplit) 158f else if (sideText || reactor) 114f else if (layout==StudioCollection.SLEEVE) 210f else 322f
+                val area = if(t.botanicalSplit || t.stoneSplit) 164f else if (sideText || reactor) 114f else if (layout==StudioCollection.SLEEVE) 210f else 322f
                 val natural = coverPixels(t,w,h,1f).toFloat()
-                val room = if (print) h-345f else h-322f
+                val room = when {
+                    t.hasDial && !sideText -> h-338f
+                    layout == AppTheme.LAYOUT_HERO -> h-363f
+                    print -> h-345f
+                    else -> h-322f
+                }
                 val maxSide = min(area,room.coerceAtLeast(92f))
                 val stage = min(maxSide,when {
                     t.hasDial -> natural*if(radial) 1.52f else 1.23f
@@ -299,8 +309,10 @@ class ThemePreviewView @JvmOverloads constructor(
                 val topStart = if(topControls) 162f else 88f
                 val titleY = when {
                     textFirst -> topStart+14
+                    layout==StudioCollection.DECK && !t.hifiDeck -> h*.39f
                     layout=="compact" || layout=="split" -> (h-160f)*.58f
-                    t.hasDial && !sideText -> h-199f
+                    t.hasDial && !sideText -> h-188f
+                    t.backgroundStyle=="silver_lines" && sideText -> seekY - 59f
                     else -> seekY - if(linear) 81f else 56f
                 }
                 val x = when {
@@ -311,13 +323,16 @@ class ThemePreviewView @JvmOverloads constructor(
                 val y = when {
                     t.hifiDeck -> maxOf(54f,titleY-stage-28f)
                     sideText -> titleY-stage*.5f+6
+                    t.hasDial -> maxOf(54f,titleY-stage-47f)
+                    layout==AppTheme.LAYOUT_HERO -> maxOf(56f,titleY-stage-32f)
+                    t.submerged -> 60f
                     reactor -> cy-stage-42f
                     gallery -> titleY-stage-40
                     print -> topStart+65f
                     else -> maxOf(topStart,(titleY-stage-35f)*.52f)
                 }
                 val sideFace = reusableSide ?: Transport.face(t,false,1f).also { reusableSide=it }
-                val sideTint = if(KeyArt.supports(t)) t.textPrimary else if(Atelier.custom(t.controlFinish)) MaterialFace.symbol(t,false) else t.textPrimary
+                val sideTint = t.textPrimary
                 fun secondary(res: Int, x: Float, y: Float) {
                     if (KeyArt.supports(t)) {
                         KeyArt.draw(c,context,t,res,x,y,40f)
@@ -327,7 +342,7 @@ class ThemePreviewView @JvmOverloads constructor(
                     icon(res,x,y,21f,sideTint)
                 }
                 secondary(R.drawable.ic_arrow_back,31f,31f)
-                text(if (t.isStandard) "Сейчас играет" else if (t.hifiDeck) "MUS / HI-FI" else if(t.controlFinish=="ivory" && print) "MUSMUSIK / LP" else t.name,58f,38f,191f,16f,true,t.textPrimary)
+                text(if (t.isStandard) "Сейчас играет" else if (t.controlFinish=="swiss" && print) "SWISS GRID" else if (t.hifiDeck) "MUS / HI-FI" else if(t.controlFinish=="ivory" && print) "MUSMUSIK / LP" else t.name,58f,38f,191f,16f,true,t.textPrimary)
                 secondary(R.drawable.ic_palette,282f,31f)
                 secondary(R.drawable.ic_queue,330f,31f)
                 if (radial) vis(x,y,stage,stage)
@@ -339,10 +354,11 @@ class ThemePreviewView @JvmOverloads constructor(
                 val titleHeart = t.isStandard && layout == AppTheme.LAYOUT_HERO
                 val available = if (titleHeart) w-tx-60f else if(right) x-tx-8f else w-tx-20f
                 val label = PlayerEngine.title.ifBlank { if(seed==t.name) "After the Rain" else seed }
-                val centered = t.hifiDeck || (KeyArt.supports(t) && (layout == StudioCollection.ORBIT || layout == AppTheme.LAYOUT_HERO))
+                val centered = t.hifiDeck || (KeyArt.supports(t) && layout in listOf(
+                    StudioCollection.ORBIT,AppTheme.LAYOUT_HERO,AppTheme.LAYOUT_CIRCLE,AppTheme.LAYOUT_GLASS))
                 if (centered) ink.textAlign = Paint.Align.CENTER
                 if (KeyArt.supports(t) && t.backgroundStyle.startsWith("scene_"))
-                    ink.setShadowLayer(4f,0f,1f,0xd9000000.toInt())
+                    ink.setShadowLayer(4f,0f,1f,if(ThemeCustomization.luminance(t.textPrimary)<.48) 0xfaffffff.toInt() else 0xd9000000.toInt())
                 text(label,tx,titleY,available,if(print) 32f else 22f,true,t.textPrimary)
                 text(PlayerEngine.artist ?: "MusMusik",tx,titleY+23,available,15f,false,t.textSecondary)
                 ink.textAlign = Paint.Align.LEFT
@@ -356,13 +372,14 @@ class ThemePreviewView @JvmOverloads constructor(
                     val vh = if(t.visualizer=="meter") 49f else 32f
                     when {
                         reactor -> vis(x+stage+12,y+stage*.22f,w-x-stage-29f,vh)
+                        t.backgroundStyle=="silver_lines" && sideText -> vis(23f,y-vh-2f,w-46,vh)
                         layout=="split" -> vis(tx,titleY+29,available,vh)
                         layout==StudioCollection.TYPE -> vis(23f,cy-78f,w-46,vh)
                         else -> vis(23f,seekY-vh-2f,w-46,vh)
                     }
                 }
                 if (!t.hasDial) seek(12f,seekY,336f,46f)
-                val clockY = if(t.hasDial) y+stage+15f else seekY+52
+                val clockY = if(t.hasDial) y+stage+14f else seekY+52
                 val clockX = if(t.hasDial) (w-maxOf(stage,199f))/2 else 22f
                 text("1:33",clockX,clockY,47f,12f,false,t.textPrimary)
                 text("3:45",w-clockX-31f,clockY,47f,12f,false,t.textPrimary)

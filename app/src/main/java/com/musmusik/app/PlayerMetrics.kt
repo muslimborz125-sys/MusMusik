@@ -12,15 +12,22 @@ internal fun linearVis(mode: String): Boolean = mode in Atelier.linear || when (
 internal val AppTheme.hifiDeck get() = playerLayout == StudioCollection.DECK && backgroundStyle == AppTheme.BG_CHROME
 internal val AppTheme.stoneSplit get() = playerLayout == AppTheme.LAYOUT_SPLIT && backgroundStyle == "scene_f1"
 
+internal val AppTheme.botanicalSplit get() = playerLayout == AppTheme.LAYOUT_SPLIT && backgroundStyle == "scene_d5"
+internal val AppTheme.wideSceneArt get() = playerLayout == StudioCollection.SCENE &&
+    (backgroundStyle == "silver_lines" || backgroundStyle == "scene_a0" || backgroundStyle == "scene_d4" ||
+        backgroundStyle == "scene_d2" || backgroundStyle == "scene_g4")
+internal val AppTheme.submerged get() = playerLayout == StudioCollection.ORBIT && backgroundStyle == "scene_c0"
+internal val AppTheme.cherryGrove get() = backgroundStyle == "scene_b1"
+
 internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: Float): Int {
         fun dp(n: Int) = (n*density).toInt()
         val layoutFactor = when (t.playerLayout) {
-            StudioCollection.SCENE -> .225f
+            StudioCollection.SCENE -> if(t.wideSceneArt) .267f else .225f
             StudioCollection.STATION -> .26f
             StudioCollection.REACTOR -> .22f
-            StudioCollection.IMMERSIVE -> .19f
+            StudioCollection.IMMERSIVE -> if (t.controlFinish=="pigment") .29f else .19f
             StudioCollection.GALLERY -> .39f
-            StudioCollection.DECK -> if (t.hifiDeck) .55f else .29f
+            StudioCollection.DECK -> if (t.hifiDeck) .55f else .34f
             StudioCollection.ORBIT -> if (t.hasDial) .60f else .53f
             StudioCollection.SLEEVE -> .56f
             StudioCollection.TYPE -> .53f
@@ -50,8 +57,8 @@ internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: F
         }
         val base = minOf(screenW * layoutFactor, screenH * 0.42f) * densityScale * coverScale * (t.coverScale / 100f)
         val limit = when (t.playerLayout) {
-            AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW * if (t.stoneSplit) .50f else .34f
-            StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW * .25f
+            AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW * if (t.stoneSplit) .50f else if (t.botanicalSplit) .46f else .34f
+            StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW * if (t.wideSceneArt && t.backgroundStyle!="scene_d2") .29f else .25f
             StudioCollection.SLEEVE -> screenW * .60f
             else -> screenW - dp(64)
         }

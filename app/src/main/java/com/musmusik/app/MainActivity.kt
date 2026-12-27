@@ -252,6 +252,7 @@ class MainActivity : AppCompatActivity() {
         stageVis.setPlaying(active)
         barVis.setPlaying(active)
         seekBar.setSignalAvailable(active)
+        backgroundView.setSignalAvailable(active)
     }
 
     // ───────────────────────── playback actions ─────────────────────────
@@ -410,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         if (PlayerEngine.isPrepared) {
             val uri = PlayerEngine.currentUri()
             if (uri != lastPresentedUri && lastPresentedUri != null) {
-                Motion.animateIn(artwork, theme, distanceDp = 6f)
+                Motion.animateIn(artwork, theme, distanceDp = 6f, trackChange = true)
                 Motion.animateIn(titleBlock, theme, distanceDp = 5f)
             }
             if (uri != lastPresentedUri) {
@@ -707,6 +708,8 @@ class MainActivity : AppCompatActivity() {
         t.isStandard -> "Сейчас играет"
         t.coverStyle == "tape_deck" -> "CASSETTE  /  A"
         t.playerLayout == StudioCollection.DECK && t.backgroundStyle != AppTheme.BG_BLUEPRINT -> "MUS / HI-FI"
+        t.playerLayout == StudioCollection.TYPE && t.controlFinish == "swiss" -> "SWISS GRID"
+        t.controlFinish == "marble" -> t.name
         t.playerLayout == StudioCollection.TYPE -> "MUSMUSIK  /  LP"
         else -> t.name
     }
@@ -714,17 +717,22 @@ class MainActivity : AppCompatActivity() {
     private fun circularVis(mode: String): Boolean =
         mode != AppTheme.VIS_OFF && !linearVis(mode)
 
-    private fun barHeightDp(t: AppTheme): Int = if (t.visualizer == "meter") 88 else when (t.playerLayout) {
-        AppTheme.LAYOUT_HERO -> 62
-        StudioCollection.TYPE -> if (KeyArt.supports(t) && resources.configuration.screenHeightDp < 700) 26 else 54
-        StudioCollection.STATION -> 32
-        StudioCollection.SCENE -> 38
-        AppTheme.LAYOUT_CINEMATIC -> 72
-        AppTheme.LAYOUT_COMPACT -> 40
-        AppTheme.LAYOUT_MINIMAL -> 34
-        AppTheme.LAYOUT_CASSETTE -> 40
-        AppTheme.LAYOUT_POSTER -> 50
-        else -> 54
+    private fun barHeightDp(t: AppTheme): Int {
+        val short = resources.configuration.screenHeightDp < 700
+        if(t.visualizer=="meter") return if(short && t.controlFinish=="bakelite") 64 else 88
+        if(short && t.visualizer=="vaults") return 29
+        return when (t.playerLayout) {
+            AppTheme.LAYOUT_HERO -> 62
+            StudioCollection.TYPE -> if (KeyArt.supports(t) && resources.configuration.screenHeightDp < 700) 26 else 54
+            StudioCollection.STATION -> 32
+            StudioCollection.SCENE -> 38
+            AppTheme.LAYOUT_CINEMATIC -> 72
+            AppTheme.LAYOUT_COMPACT -> 40
+            AppTheme.LAYOUT_MINIMAL -> 34
+            AppTheme.LAYOUT_CASSETTE -> 40
+            AppTheme.LAYOUT_POSTER -> 50
+            else -> 54
+        }
     }
 
     private fun seekHeightDp(style: String) = if (style == "sail" || style == "lava") 54 else 48
@@ -805,6 +813,8 @@ class MainActivity : AppCompatActivity() {
         val available = dp(screenWidthDp().toInt() - 2 * hPad)
         val monitor = t.hifiDeck && resources.configuration.screenHeightDp >= 720
         val maxStage = if (monitor) minOf((available*.66f).toInt(),dp(resources.configuration.screenHeightDp-553))
+        else if (t.botanicalSplit) (available * .50f).toInt()
+        else if (t.wideSceneArt) (available * .335f).toInt()
         else if (t.hifiDeck || t.stoneSplit) (available * .51f).toInt()
         else when (t.playerLayout) {
             StudioCollection.SLEEVE -> (available * .66f).toInt()
@@ -819,9 +829,14 @@ class MainActivity : AppCompatActivity() {
         val height = resources.configuration.screenHeightDp
         val budget = if (!KeyArt.supports(t)) maxStage else when (t.playerLayout) {
             StudioCollection.GALLERY -> dp(height - 501)
-            StudioCollection.ORBIT -> dp(height - 450)
+            StudioCollection.ORBIT -> dp(height - if(t.controlFinish=="filigree") 478 else 450)
+            AppTheme.LAYOUT_CIRCLE -> dp(height - 461)
+            AppTheme.LAYOUT_CASSETTE -> dp(height - 505)
+            AppTheme.LAYOUT_GLASS -> dp(height - 482)
             AppTheme.LAYOUT_HERO -> dp(height - 476)
-            StudioCollection.TYPE -> dp(height - 525)
+            StudioCollection.TYPE -> dp(height - if(t.controlFinish=="swiss" && !linearVis(t.visualizer)) 474 else 525)
+            AppTheme.LAYOUT_MINIMAL -> dp(height - if(linearVis(t.visualizer)) 471 else 444)
+            AppTheme.LAYOUT_MAGAZINE -> dp(height - if(linearVis(t.visualizer)) 521 else if(height<700) 472 else 459)
             else -> maxStage
         }.coerceAtLeast(dp(76))
         val stageW = minOf(maxStage, budget, when {
@@ -927,7 +942,7 @@ class MainActivity : AppCompatActivity() {
             StudioCollection.SCENE, StudioCollection.IMMERSIVE -> {
                 add(topBar, matchWrap())
                 space(1f, 48)
-                if (t.playerLayout == StudioCollection.IMMERSIVE) {
+                if (t.playerLayout == StudioCollection.IMMERSIVE || t.backgroundStyle == "silver_lines") {
                     addBar(0)
                     titleWithCover(true)
                 } else {
@@ -992,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
             }
             StudioCollection.ORBIT -> {
                 add(topBar, matchWrap())
-                space(.65f, 6)
+                space(if(t.submerged) .08f else .65f, 6)
                 val orbit = stageFrame()
                 add(orbit, LinearLayout.LayoutParams(stageW, stageW).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
@@ -1126,6 +1141,7 @@ class MainActivity : AppCompatActivity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), dp(12), dp(12), dp(12))
                 }
+                if (narrow) info.setPadding(dp(6),dp(4),dp(6),dp(4))
                 addTitle(info)
                 styledCards.add(info to "soft")
                 add(info, matchWrap(8))
@@ -1331,7 +1347,12 @@ class MainActivity : AppCompatActivity() {
                 })
         }
         if (StudioCollection.layouts.none { it.first == t.playerLayout }) {
-            val gap = if (t.playerLayout in listOf("split", "compact", "minimal")) 1f else .62f
+            val gap = when {
+                t.botanicalSplit -> 1.77f
+                t.playerLayout == AppTheme.LAYOUT_MAGAZINE && t.backgroundStyle == AppTheme.BG_GEOMETRIC -> .18f
+                t.playerLayout in listOf("split", "compact", "minimal") -> 1f
+                else -> .62f
+            }
             val index = if (content.getChildAt(0) === topBar) 1 else 0
             content.addView(View(this), index, LinearLayout.LayoutParams(MATCH_PARENT, 0, gap))
             space(1f - gap * .5f)
@@ -1428,7 +1449,7 @@ class MainActivity : AppCompatActivity() {
         }
         headerText.textSize = if (narrow) 12f else 13f
         if (t.isStandard) headerText.letterSpacing = .01f
-        headerText.background = if (t.backgroundStyle in listOf("scene_d2","scene_b1","scene_g5"))
+        headerText.background = if (t.backgroundStyle in listOf("scene_d2","scene_g5"))
             ThemeUi.rounded(ThemeUi.withAlpha(t.background,204),12f) else null
         headerText.setPadding(dp(6),dp(5),dp(6),dp(5))
         headerText.isAllCaps = t.typography == AppTheme.FONT_MONO
@@ -1462,8 +1483,8 @@ class MainActivity : AppCompatActivity() {
             StudioCollection.STATION, StudioCollection.DECK -> if (narrow) 17f else 20f
             StudioCollection.REACTOR, StudioCollection.SCENE -> 23f
             AppTheme.LAYOUT_POSTER -> 27f
-            AppTheme.LAYOUT_MAGAZINE -> 28f
-            AppTheme.LAYOUT_MINIMAL -> 22f
+            AppTheme.LAYOUT_MAGAZINE -> if(narrow && t.controlFinish=="bauhaus") 23f else 28f
+            AppTheme.LAYOUT_MINIMAL -> if(t.controlFinish=="letterpress" && !narrow) 27f else 22f
             AppTheme.LAYOUT_COMPACT -> 17f
             AppTheme.LAYOUT_CINEMATIC -> 26f
             AppTheme.LAYOUT_CASSETTE -> 18f
@@ -1494,7 +1515,7 @@ class MainActivity : AppCompatActivity() {
             trackName.setShadowLayer(dp(4).toFloat(), 0f, 1f, shadow)
             artistText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
             headerText.setShadowLayer(dp(3).toFloat(), 0f, 1f, shadow)
-            titleBlock.background = if (t.backgroundStyle in openScenes || t.backgroundStyle=="scene_g6") null else ThemeUi.gradient(ThemeUi.withAlpha(t.background, if (startAligned) 130 else 96),
+            titleBlock.background = if (t.controlFinish in listOf("mercury","impasto","prism","filigree","marble","wash","noir") || t.backgroundStyle in openScenes || t.backgroundStyle=="scene_g6" || t.backgroundStyle==AppTheme.BG_GEOMETRIC) null else ThemeUi.gradient(ThemeUi.withAlpha(t.background, if (startAligned) 130 else 96),
                 ThemeUi.withAlpha(t.background, if (startAligned) 0 else 96),
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = dp(12).toFloat() }
         } else {
@@ -1524,7 +1545,7 @@ class MainActivity : AppCompatActivity() {
             clock.includeFontPadding = true
             clock.setPadding(0, dp(2), 0, dp(3))
         }
-        timesRow.background = if (photo) ThemeUi.rounded(ThemeUi.withAlpha(t.background,99),10f) else null
+        timesRow.background = if (photo && t.controlFinish !in listOf("pearl","toffee","horizon","mercury","noir","amber","glaze","crystal","sumi","album","marble","wash") && !t.cherryGrove && t.backgroundStyle!=AppTheme.BG_GEOMETRIC && !t.botanicalSplit) ThemeUi.rounded(ThemeUi.withAlpha(t.background,99),10f) else null
         timesRow.setPadding(dp(6),0,dp(6),0)
         counterText.ellipsize = android.text.TextUtils.TruncateAt.END
         val timeSize = if (narrow) 12f else 13f
@@ -1574,7 +1595,9 @@ class MainActivity : AppCompatActivity() {
                     view.clipToOutline = false
                 }
                 "outline" -> {
-                    view.background = ThemeUi.glassCard(t, 18f, 90, strong = false)
+                    view.background = if(t.controlFinish=="bakelite") ThemeUi.rounded(
+                        ThemeUi.withAlpha(t.background,165),8f,ThemeUi.withAlpha(t.textPrimary,78),1f
+                    ) else ThemeUi.glassCard(t, 18f, 90, strong = false)
                     view.clipToOutline = true
                     view.elevation = if (t.glow) dp(3).toFloat() else 0f
                 }

@@ -1283,25 +1283,31 @@ object ArtRenderer {
     }
 
     private fun drawHolo(c: Canvas, t: AppTheme, w: Float, h: Float) {
-        fillV(c, t.background, t.backgroundEnd, w, h)
-        val colors = intArrayOf(t.accent, t.accentSecondary, t.playing, 0xFFFFFFFF.toInt(), t.accent)
-        val p = Paint()
-        p.shader = LinearGradient(0f, 0f, w, h, colors, null, Shader.TileMode.MIRROR)
-        p.alpha = 70
-        c.drawRect(0f, 0f, w, h, p)
-        val bands = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = w * 0.08f
+        fillV(c,t.background,t.backgroundEnd,w,h)
+        val p=Paint(Paint.ANTI_ALIAS_FLAG)
+        val colors=intArrayOf(t.accent,0xff784aff.toInt(),t.accentSecondary,0xff66efda.toInt(),t.playing)
+        val cx=.47f*w
+        val cy=.31f*h
+        val edge=floatArrayOf(-.12f,-.2f,.37f,-.07f,.79f,-.17f,1.1f,.12f,1.1f,.42f,1.3f,.9f,
+            .68f,.71f,.24f,.91f,-.12f,.46f,-.21f,.14f,-.12f,-.2f)
+        for(i in 0 until 10) {
+            val x=edge[i*2]*w
+            val y=edge[i*2+1]*h
+            val nextX=edge[i*2+2]*w
+            val nextY=edge[i*2+3]*h
+            val facet=Path().apply { moveTo(cx,cy); lineTo(x,y); lineTo(nextX,nextY); close() }
+            val color=colors[i%colors.size]
+            p.shader=LinearGradient(cx,cy,nextX,nextY,
+                intArrayOf(withAlpha(color,204),withAlpha(color,if(i%2==0) 83 else 29),withAlpha(color,7)),
+                null,Shader.TileMode.CLAMP)
+            c.drawPath(facet,p)
+            p.shader=null
+            p.strokeWidth=w*.002f
+            p.color=withAlpha(Color.WHITE,49)
+            c.drawLine(cx,cy,x,y,p)
         }
-        for (i in 0 until 7) {
-            bands.color = withAlpha(colors[i % colors.size], 30)
-            val path = Path()
-            val y = h * (0.05f + i * 0.16f)
-            path.moveTo(-w * 0.1f, y)
-            path.cubicTo(w * 0.3f, y - h * 0.12f, w * 0.6f, y + h * 0.12f, w * 1.1f, y - h * 0.03f)
-            c.drawPath(path, bands)
-        }
-        blob(c, w * 0.75f, h * 0.2f, w * 0.45f, 0xFFFFFFFF.toInt(), 55)
+        p.shader=LinearGradient(0f,h*.34f,0f,h*.76f,withAlpha(t.background,0),t.background,Shader.TileMode.CLAMP)
+        c.drawRect(0f,0f,w,h,p)
     }
 
     private fun drawCeramic(c: Canvas, t: AppTheme, w: Float, h: Float) {
@@ -1472,7 +1478,15 @@ object ArtRenderer {
         // The magazine layout puts the title at the upper left and the time
         // controls below the artwork. Keep saturated shapes in the art band.
         val editorial = t.playerLayout == AppTheme.LAYOUT_MAGAZINE
-        c.drawCircle(w * 0.18f, h * (if (editorial) 0.355f else 0.2f), w * 0.16f, a)
+        if (editorial) {
+            // Fixed shapes belong to the margins. The middle stays clear for the live orbits.
+            c.drawCircle(-.051f*w,.425f*h,.158f*w,a)
+            c.drawRect(.91f*w,.258f*h,w,.447f*h,b)
+            c.drawRect(.86f*w,.46f*h,.955f*w,.46f*h+.095f*w,Paint().apply { color=0xffedb72f.toInt() })
+            c.drawRect(.063f*w,.105f*h,.209f*w,.105f*h+.008f*w,c1)
+            return
+        }
+        c.drawCircle(w * 0.18f, h * .20f, w * 0.16f, a)
         c.drawRect(w * 0.67f, h * 0.09f, w * 0.94f, h * 0.36f, b)
         val tri = Path().apply {
             moveTo(w * 0.5f, h * 0.72f); lineTo(w * 0.78f, h * 0.94f); lineTo(w * 0.24f, h * 0.94f); close()
@@ -1481,10 +1495,7 @@ object ArtRenderer {
         c.drawLine(0f, h * 0.5f, w, h * 0.5f, Paint().apply {
             color = withAlpha(t.textPrimary, 70); strokeWidth = max(2f, w * 0.006f)
         })
-        if (editorial) {
-            a.color = 0xffe6a921.toInt()
-            c.drawRect(w * 0.75f, h * 0.45f, w * 0.9f, h * 0.59f, a)
-        } else c.drawRect(w * 0.08f, h * 0.56f, w * 0.2f, h * 0.68f, a)
+        c.drawRect(w * 0.08f, h * 0.56f, w * 0.2f, h * 0.68f, a)
     }
 
     private fun drawNoiseBg(c: Canvas, t: AppTheme, w: Float, h: Float) {
@@ -1870,8 +1881,21 @@ class BackgroundView @JvmOverloads constructor(
         }
     }
 
-    private fun needsTicker(): Boolean =
-        animateAllowed && playing && isShown && theme.showParticles && ambientKind(theme).isNotEmpty()
+    private var signalAvailable = false
+
+    fun setSignalAvailable(active: Boolean) {
+        if (active == signalAvailable) return
+        signalAvailable = active
+        updateTicker()
+        invalidate()
+    }
+
+    private fun soundField(t: AppTheme) = signalAvailable && t.controlFinish=="pigment" &&
+        t.backgroundStyle==AppTheme.BG_MESH && t.visualizer==AppTheme.VIS_AMBIENT &&
+        t.imageUri.isEmpty() && t.motionIntensity>0 && t.visualizerOpacity>0
+
+    private fun needsTicker(): Boolean = animateAllowed && playing && isShown &&
+        (theme.showParticles && ambientKind(theme).isNotEmpty() || soundField(theme))
 
     private fun updateTicker() {
         handler.removeCallbacks(ticker)
@@ -1952,6 +1976,18 @@ class BackgroundView @JvmOverloads constructor(
         if (identity == null || t.imageUri.isNotEmpty()) sceneFrame.draw(canvas, t, w, h, resolution)
         else generated.draw(canvas, t, backdrop, identity, w, h)
         if (!animateAllowed || !playing) return
+        // Keep the text area still. Transform only the cached upper field with real audio data.
+        if (identity!=null && soundField(t) && AudioVisualizerEngine.isActive) {
+            val scale = .001f*t.motionIntensity*t.visualizerOpacity*.01f
+            val pulse = AudioVisualizerEngine.bass*scale
+            if (pulse>.0005f) {
+                canvas.save()
+                canvas.clipRect(0f,0f,w.toFloat(),h*.66f)
+                canvas.scale(1+pulse,1+pulse*.54f,w*.37f,h*.62f)
+                generated.draw(canvas,t,backdrop,identity,w,h)
+                canvas.restore()
+            }
+        }
         // Decorative ambient motion (not audio-driven).
         val time = (timeMs % 3600000L) / 1000f
         val kind = ambientKind(t)

@@ -18,6 +18,23 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
             (view.getTag(R.id.keyResponse) as? KeyResponse)?.animator?.cancel()
         }
 
+        fun durationMillis(finish: String) = when (finish) {
+            "petals","lamplight","leaf" -> 590L
+            "pebble","sakura","wood","bubble" -> 760L
+            "swiss","letterpress","bauhaus" -> 260L
+            "matte" -> 415L
+            "washi","seafoam" -> 470L
+            "deco" -> 485L
+            "lathe" -> 478L
+            "velvet" -> 630L
+            "malachite" -> 640L
+            "ivory" -> 570L
+            "plasma","wash","glaze","pearl","filigree" -> 640L
+            "satellite","frost","dash","amber","obsidian","fiber","mercury","horizon","prism","pigment" -> 520L
+            "pixel","glitch","bakelite","cement","album" -> 290L
+            else -> 360L
+        }
+
         fun play(view: View, t: AppTheme) {
             if (!KeyArt.supports(t) || view.width <= 0 || !view.isAttachedToWindow || !view.isShown) return
             if (view !is PlayerButton && view !is android.widget.TextView) return
@@ -42,19 +59,14 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
             host.overlay.add(effect)
             view.addOnAttachStateChangeListener(effect)
             view.setTag(R.id.keyResponse,effect)
-            val ms = when (t.controlFinish) {
-                "petals","lamplight" -> 590L
-                "washi","seafoam" -> 470L
-                "lathe","velvet" -> 240L
-                else -> 360L
-            }
             effect.animator.apply {
-                duration = Motion.duration(view.context,t,ms)
+                duration = Motion.duration(view.context,t,durationMillis(t.controlFinish))
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     if (view.windowVisibility != View.VISIBLE || !view.isShown) it.cancel()
                     else {
                         effect.progress = it.animatedFraction
+                        if (effect.hasFinishLight) view.invalidate()
                         effect.invalidateSelf()
                     }
                 }
@@ -62,7 +74,10 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
                     override fun onAnimationEnd(animation: Animator) {
                         host.overlay.remove(effect)
                         view.removeOnAttachStateChangeListener(effect)
-                        if (view.getTag(R.id.keyResponse) === effect) view.setTag(R.id.keyResponse,null)
+                        if (view.getTag(R.id.keyResponse) === effect) {
+                            view.setTag(R.id.keyResponse,null)
+                            if (effect.hasFinishLight) view.invalidate()
+                        }
                     }
                 })
                 start()
@@ -70,6 +85,9 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
         }
     }
 
+    private val detail = TouchArt()
+    val hasFinishLight = TouchArt.lit(theme.controlFinish)
+    fun surface(c: Canvas) = detail.light(c,theme,progress,direction)
     private val animator = ValueAnimator.ofFloat(0f,1f)
     override fun onViewDetachedFromWindow(v: View) { animator.cancel() }
     override fun onViewAttachedToWindow(v: View) = Unit
@@ -79,6 +97,12 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
         moveTo(0f,-9f); cubicTo(8f,-4f,6f,3f,0f,9f); cubicTo(-6f,2f,-4f,-5f,0f,-9f)
     }
     private val arc = RectF()
+    private val stroke = Path()
+    private val blossom = Path().apply {
+        moveTo(0f,9f)
+        cubicTo(-12f,-1f,-6f,-13f,0f,-6f)
+        cubicTo(7f,-13f,11f,1f,0f,9f)
+    }
     private val shine = RadialGradient(0f,0f,1f,0xffffbd5e.toInt(),0x00ff7836,Shader.TileMode.CLAMP)
     private var opacity = 255
     override fun setAlpha(alpha: Int) { opacity = alpha }
@@ -116,6 +140,107 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
             c.restore()
         }
         when (theme.controlFinish) {
+            "swiss" -> {
+                val x = 43f+10f*travel
+                val y = 44f-17f*u
+                val color = brush(theme.accent,.94f,2.7f)
+                color.strokeCap = Paint.Cap.BUTT
+                c.drawLine(x,-y,x,y,color)
+                c.drawLine(-x,-y,-x,y,color)
+                color.strokeCap = Paint.Cap.ROUND
+            }
+            "matte" -> {
+                val r = 32f+travel*34f
+                c.drawCircle(drift*.4f,0f,r,brush(theme.textPrimary,.72f,2.2f-u))
+                c.drawCircle(drift*.4f,0f,r+9,brush(theme.textSecondary,.53f,1f))
+            }
+            "letterpress" -> {
+                c.drawRoundRect(-42f,-40f,42f,40f,10f,10f,brush(0x714f31,.26f,5f))
+                c.drawLine(-30f,38f,30f,38f,brush(0xffffff,.91f,2.3f))
+                c.drawLine(-30f,-39f,30f,-39f,brush(0x513a2b,.54f,2.3f))
+            }
+            "bauhaus" -> {
+                c.translate(drift*.35f,0f)
+                val d = travel*19f
+                c.drawCircle(30f+d,-33f-d,9f,brush(0xf4af13))
+                c.drawRect(-49f-d,25f,-37f-d,42f,brush(0x173d72))
+                c.drawLine(-39f,43f+d,16f,43f+d,brush(0xd52a20,.98f,4f))
+            }
+            "pebble" -> {
+                val r = 43f+travel*43f
+                for(i in 0..1) {
+                    val q = r-i*11f
+                    c.drawOval(-q,31f-q*.25f,q,31f+q*.25f,brush(0x70553b,.46f,1.3f))
+                    c.drawOval(-q,32f-q*.25f,q,32f+q*.25f,brush(0xfffae6,.71f,1.2f))
+                }
+                for(i in 0..18) {
+                    val x = (i-9)*r*.096f+drift*.28f
+                    val y = 24f-(54f+(i*17%40))*u+128f*u*u
+                    c.drawCircle(x,y,.9f+i%2*.63f,brush(0x78542e,.8f))
+                }
+            }
+            "bubble" -> {
+                // Small pockets of air accelerate upwards with a slight lateral drift.
+                val r = 37f+62f*travel
+                c.drawCircle(drift*.3f,0f,r,brush(0x72f4fe,.51f,1.65f))
+                c.drawCircle(drift*.3f,0f,r-6,brush(0x7ad4fa,.28f,2f))
+                for(i in 0..7) {
+                    val sign = if(i%2==0) 1f else -1f
+                    val x = sign*(28f+i*3f+9*sin(i*1.6f+u*6f))+drift*.63f
+                    val y = 16f-(i*17%49)-(55f+i%3*12)*u-43*u*u
+                    val size = (2.7f+i%3*2f)*(1f+.24f*travel)
+                    c.drawCircle(x,y,size,brush(0x147dae,.43f))
+                    c.drawCircle(x,y,size,brush(0x80eaff,.9f,1.25f))
+                    c.drawCircle(x-size*.32f,y-size*.5f,size*.31f,brush(0xe5ffff))
+                }
+            }
+            "wood","sakura" -> {
+                val pink = theme.controlFinish=="sakura"
+                for(i in 0..5) {
+                    val phase = i*2.39f
+                    val x = (if(i%2==0) 1 else -1)*(35f+4f*i)+15f*sin(u*5+phase)+drift
+                    val y = -63f+6f*(i%4)+(if(pink) 109f else 122f)*u*u + 17f*sin(phase+u*3)
+                    c.save()
+                    c.translate(x,y)
+                    c.rotate(i*47f+127f*u+26f*cos(phase+u*5))
+                    c.scale(.50f+.59f*abs(sin(phase+u*5)),if(pink) 1f else 1.24f)
+                    if(pink) {
+                        c.drawPath(blossom,brush(if(i%2==0) 0xf782a6 else 0xffc5d3))
+                        c.drawPath(blossom,brush(0xbb264f,.80f,.95f))
+                    } else {
+                        c.drawPath(leaf,brush(if(i%2==0) 0x92d065 else 0xb8e798))
+                        c.drawLine(0f,-5f,0f,10f,brush(0x276241,.92f,1.25f))
+                    }
+                    c.restore()
+                }
+            }
+            "sandstone" -> {
+                for(i in 0..31) {
+                    val x = -52f+i*3.2f+drift+33f*u
+                    val y = 24f+9f*sin(i*.36f+u*4)-(60+i*17%91)*u+130f*u*u
+                    c.drawCircle(x,y,1f+i%4*.43f,brush(if(i%3==0) 0xe99345 else 0xffde9c))
+                }
+            }
+            "leaf" -> for(side in -1..1 step 2) {
+                c.save()
+                c.scale(side.toFloat(),1f)
+                val bend = 43f+travel*22f
+                val tip = 19f-travel*74f
+                stroke.rewind()
+                stroke.moveTo(20f,37f)
+                stroke.quadTo(bend+4f,42f,bend,tip)
+                c.drawPath(stroke,brush(0xa6ec86,.98f,1.8f))
+                c.translate(bend,tip)
+                for(j in -1..1 step 2) {
+                    c.save()
+                    c.rotate(j*travel*53f)
+                    c.translate(0f,-7f)
+                    c.scale(travel*1.58f,1.28f)
+                    c.drawPath(leaf,brush(if(j>0) 0x64d891 else 0xd5f890))
+                    c.restore()
+                }
+                c.restore()
+            }
             "lamplight" -> {
                 pool(55f+47f*travel,.50f)
                 for(i in 0..3) {
@@ -162,39 +287,7 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
                     c.drawCircle(0f,-reach-5f,1.4f,brush(0xffedb5))
                 }
             }
-            "deco","ivory" -> {
-                val pearl = theme.controlFinish=="ivory"
-                val x = -44f+88f*u
-                val y = -36f+8f*cos(PI.toFloat()*u*2)
-                c.translate(x,y)
-                c.rotate(22f)
-                val col = if (pearl) 0xffffff else 0xffde8a
-                c.drawLine(0f,0f,0f,61f,brush(col,if(pearl) .44f else .24f,6f))
-                c.drawLine(0f,-11f,0f,14f,brush(col,.97f,2.4f))
-                c.drawLine(-9f,0f,9f,0f,brush(col,.94f,2f))
-                c.drawCircle(0f,0f,3.8f,brush(0xfffbe6))
-            }
-            "lathe" -> {
-                val start = 164f+u*146f
-                arc.set(-36f,-36f,36f,36f)
-                c.drawArc(arc,start,56f,false,brush(0xffffff,.86f,4f))
-                c.drawArc(arc,start+160f,77f,false,brush(0x293848,.42f,5f))
-            }
-            "velvet" -> {
-                c.translate(drift*.22f,0f)
-                c.scale(1f,1-.16f*power)
-                arc.set(-40f,-40f,40f,40f)
-                c.drawArc(arc,159f,180f,false,brush(0x24020c,.5f,6f))
-                c.drawArc(arc,-22f,180f,false,brush(0xffb769,.4f,4f))
-            }
-            "malachite" -> {
-                val x = -32f+70f*u
-                val y = 41f-(x+32f)*.55f+4f*sin(u*PI.toFloat())
-                c.drawLine(x-14f,y+8f,x,y,brush(0xffda81,.62f,2.4f))
-                c.drawCircle(x,y,5.2f,brush(0x91ffc8,.6f))
-                c.drawCircle(x,y,2.8f,brush(0xfff9d1))
-                c.drawLine(x,y-8f,x,y+8f,brush(0xfff1a2,.82f,1.2f))
-            }
+            else -> detail.paint(c,theme,u,power,drift)
         }
         c.restore()
     }

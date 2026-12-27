@@ -15,8 +15,12 @@ class MiniPlayerBar @JvmOverloads constructor(
     private val unit = resources.displayMetrics.density
     private var accent = 0
     private var rail = 0
+    private var finish = ""
+    private var second = 0
 
     fun style(t: AppTheme) {
+        finish = t.controlFinish
+        second = t.accentSecondary
         accent = t.accent
         rail = ThemeUi.withAlpha(t.textPrimary, 42)
         findViewById<TextView>(R.id.nowPlayingArtist).apply {
@@ -41,10 +45,47 @@ class MiniPlayerBar @JvmOverloads constructor(
             val left = unit * 14
             val right = width - left
             val y = height - unit * 2
+            val end = left + position * (right-left)
             paint.color = rail
             canvas.drawRoundRect(left, y, right, y + unit * 2, unit, unit, paint)
             paint.color = accent
-            canvas.drawRoundRect(left, y, left + position * (right - left), y + unit * 2, unit, unit, paint)
+            when(finish) {
+                "pixel","cement","glitch","cashmere","lead" -> {
+                    val count = if(finish=="cashmere") 44 else 29
+                    val step = (right-left)/count
+                    for(i in 0 until count) {
+                        val x=left+i*step
+                        if(x>=end) break
+                        paint.color=if((finish=="pixel" || finish=="lead") && i%3==0) second else accent
+                        canvas.drawRect(x,y,minOf(end,x+step-unit),height.toFloat(),paint)
+                    }
+                }
+                else -> {
+                    canvas.drawRoundRect(left, y, end, y + unit * 2, unit, unit, paint)
+                    when(finish) {
+                        "cad","lathe","bakelite" -> {
+                            paint.strokeWidth=unit
+                            for(i in 0..28) {
+                                val x=left+i*(right-left)/28
+                                paint.color=if(x<=end) accent else rail
+                                canvas.drawLine(x,y,x,y-unit*if(i%4==0) 3 else 1,paint)
+                            }
+                        }
+                        "satellite","pearl","bubble","glaze","crystal","toffee" -> {
+                            canvas.drawCircle(end,y,unit*2.7f,paint)
+                            paint.color=0xddffffff.toInt()
+                            canvas.drawCircle(end-unit*.7f,y-unit,unit*.85f,paint)
+                        }
+                        "deco","malachite","marble","prism","filigree" -> {
+                            paint.color=second
+                            canvas.save()
+                            canvas.rotate(45f,end,y)
+                            canvas.drawRect(end-unit*2.5f,y-unit*2.5f,end+unit*2.5f,y+unit*2.5f,paint)
+                            canvas.restore()
+                        }
+                    }
+                }
+            }
         }
         if (PlayerEngine.isPlaying()) postInvalidateDelayed(500L)
     }

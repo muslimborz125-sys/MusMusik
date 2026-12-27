@@ -62,6 +62,26 @@ internal class AlbumBackdrop {
         val second = if (mono) 0xff828282.toInt() else t.accentSecondary
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         c.drawColor(t.background)
+        if(t.controlFinish=="pigment" && t.backgroundStyle==AppTheme.BG_MESH) {
+            // Reserve a quiet base for the metadata. Album colours come from the resolved theme.
+            val cx=w*(.21f+.43f*rng.nextFloat())
+            val cy=h*(.23f+.16f*rng.nextFloat())
+            c.save()
+            c.rotate(-14f+rng.nextFloat()*28f,cx,cy)
+            p.color=blend(0xff143ddb.toInt(),second,.47f)
+            c.drawRect(-w,-h,w*2,h*.67f,p)
+            p.color=blend(0xffff492e.toInt(),first,.62f)
+            c.drawCircle(cx,cy,w*.57f,p)
+            p.color=withAlpha(0xffffcb82.toInt(),210)
+            c.drawRect(cx-w*.08f,cy-w*.39f,w*1.35f,cy+w*.16f,p)
+            p.color=withAlpha(0xff0f1b94.toInt(),191)
+            c.drawCircle(cx+w*.47f,cy+w*.18f,w*.34f,p)
+            c.restore()
+            p.shader=LinearGradient(0f,h*.34f,0f,h*.62f,withAlpha(t.background,0),t.background,Shader.TileMode.CLAMP)
+            c.drawRect(0f,0f,w,h,p)
+            SceneArt.shade(c,t,w,h,p)
+            return
+        }
         for (i in 0..4) {
             val x = rng.nextFloat() * w
             val y = h * (.12f + rng.nextFloat() * .46f)

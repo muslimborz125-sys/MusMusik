@@ -46,7 +46,7 @@ object Motion {
         return (baseMs * scale * 100f / theme.motionSpeed.coerceIn(50, 200)).toLong().coerceAtLeast(1L)
     }
 
-    fun animateIn(view: View, theme: AppTheme, delay: Long = 0L, distanceDp: Float = 16f) {
+    fun animateIn(view: View, theme: AppTheme, delay: Long = 0L, distanceDp: Float = 16f, trackChange: Boolean = false) {
         val ctx = view.context
         if (!enabled(ctx, theme)) {
             view.animate().cancel()
@@ -67,6 +67,15 @@ object Motion {
             AppTheme.ANIM_CINEMATIC -> .35f
             AppTheme.ANIM_ENERGETIC -> 1.45f
             else -> 1f
+        }
+        if (trackChange && theme.animationStyle != AppTheme.ANIM_MINIMAL) {
+            when(theme.controlFinish) {
+                "patina" -> { view.translationX = -distance*5; view.translationY = 0f }
+                "bakelite" -> { view.translationX = 0f; view.translationY = -distance*4 }
+                "noir" -> { view.translationX = 0f; view.translationY = distance*2.7f }
+                "pearl","uv","plasma","horizon" -> { view.translationX = 0f; view.translationY = 0f }
+                "glitch" -> { view.translationX = distance*1.6f; view.translationY = 0f }
+            }
         }
         val scale = 1f + theme.motionIntensity * when (theme.animationStyle) {
             AppTheme.ANIM_CINEMATIC -> .00055f
@@ -107,7 +116,12 @@ object Motion {
         val ctx = view.context
         if (!enabled(ctx, theme)) return
         view.animate().cancel()
+        // The highlight follows the local key, the outer motion lives on the window.
         val squash = when(theme.controlFinish) {
+            "lathe","deco" -> .00042f
+            "malachite" -> .00056f
+            "velvet" -> .00142f
+            "ivory" -> .00029f
             "mercury", "bubble", "toffee", "crystal", "seafoam", "uv" -> .0016f
             "letterpress", "swiss", "matte", "cad", "cement" -> .00035f
             else -> .0008f
@@ -1024,6 +1038,7 @@ class ArtworkView @JvmOverloads constructor(
             AppTheme.COVER_STYLE_CIRCLE -> Path().apply { addCircle(cx, cy + bobOffset, half, Path.Direction.CW) }
             AppTheme.COVER_STYLE_PLAIN -> Path().apply { addRect(rect, Path.Direction.CW) }
             AppTheme.COVER_STYLE_HEX -> polygonPath(cx, cy + bobOffset, half * 1.03f, 6, 0f)
+            AppTheme.COVER_STYLE_ART_STAINED -> roundRectPath(rect, 0f)
             AppTheme.COVER_STYLE_GEM -> octagonPath(cx, cy + bobOffset, half * 1.03f)
             AppTheme.COVER_STYLE_MASK -> cutCornerPath(rect, half * 0.28f)
             AppTheme.COVER_STYLE_FRAME -> roundRectPath(rect, dp(3f))
@@ -1037,8 +1052,10 @@ class ArtworkView @JvmOverloads constructor(
         canvas.save()
         canvas.clipPath(clip)
         drawArtworkContent(canvas, rect)
-        if (style.startsWith("art_")) drawFinish(canvas, rect, style)
+        val stained=style==AppTheme.COVER_STYLE_ART_STAINED
+        if (style.startsWith("art_") && !stained) drawFinish(canvas, rect, style)
         canvas.restore()
+        if (stained) drawFinish(canvas, rect, style)
 
         // Style-specific finishing layers.
         when (style) {
@@ -1189,8 +1206,11 @@ class ArtworkView @JvmOverloads constructor(
                 val tri2 = Path().apply {
                     moveTo(rect.left, rect.bottom); lineTo(rect.right, rect.bottom); lineTo(cx, cy + bobOffset); close()
                 }
+                canvas.save()
+                canvas.clipPath(clip)
                 canvas.drawPath(tri1, facet)
                 canvas.drawPath(tri2, facet2)
+                canvas.restore()
                 val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     this.style = Paint.Style.STROKE
                     color = alpha(0xFFFFFFFF.toInt(), 120)
@@ -1216,7 +1236,7 @@ class ArtworkView @JvmOverloads constructor(
         when (style) {
             AppTheme.COVER_STYLE_ART_DECO -> {
                 p.style = Paint.Style.STROKE
-                p.strokeWidth = u * .009f
+                p.strokeWidth = u * .005f
                 p.color = theme.accent
                 for (inset in listOf(.018f, .046f)) {
                     val edge = RectF(rect).apply { inset(inset * u, inset * u) }
@@ -1241,10 +1261,10 @@ class ArtworkView @JvmOverloads constructor(
                         val x = l + i * u / 8
                         val step = u / 8
                         val facet = Path().apply {
-                            moveTo(x, top)
-                            lineTo(x + step, top)
-                            lineTo(x + step * .84f, top + .072f * u)
-                            lineTo(x + step * .16f, top + .072f * u)
+                            moveTo(x, top - .032f * u)
+                            lineTo(x + step, top - .032f * u)
+                            lineTo(x + step * .90f, top)
+                            lineTo(x + step * .10f, top)
                             close()
                         }
                         p.style = Paint.Style.FILL
@@ -1255,7 +1275,7 @@ class ArtworkView @JvmOverloads constructor(
                         }, 186)
                         canvas.drawPath(facet, p)
                         p.style = Paint.Style.STROKE
-                        p.strokeWidth = u * .009f
+                        p.strokeWidth = u * .005f
                         p.color = alpha(theme.background, 203)
                         canvas.drawPath(facet, p)
                     }
@@ -1290,11 +1310,18 @@ class ArtworkView @JvmOverloads constructor(
                 p.color = theme.accent
                 p.strokeWidth = u * .035f
                 canvas.drawRect(rect, p)
-                p.color = alpha(Color.WHITE, 32)
-                p.strokeWidth = u * .005f
-                for (i in 0..90) {
-                    val y = top + i * h / 90
-                    canvas.drawLine(l, y, rect.right, y - h * .12f, p)
+                // Short adjacent strokes catch the light on one side of the paint ridge.
+                p.strokeCap = Paint.Cap.ROUND
+                p.strokeWidth = u * .004f
+                for (i in 0..76) {
+                    val x=l+u*((i*.618034f)%1f)
+                    val y=top+h*((i*.73177f)%1f)
+                    val dx=u*(.058f+.047f*cos(i*1.7f))
+                    val dy=h*(.041f*sin(14f*x/u)+.029f*cos(i*.81f))
+                    p.color=alpha(Color.BLACK,29)
+                    canvas.drawLine(x,y+u*.005f,x+dx,y+dy+u*.005f,p)
+                    p.color=alpha(Color.WHITE,55)
+                    canvas.drawLine(x,y,x+dx,y+dy,p)
                 }
             }
         }

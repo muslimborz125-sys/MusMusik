@@ -225,13 +225,64 @@ class StudioRenderTest {
         a.pause().stop().destroy()
     }
 
-    private val firstCollection = listOf("lofi","coast","summer","matsuri","p01","p02","p03","p04","p05")
+    private val themeIds = ThemeCatalog.presets.map { it.id }
+
+    @Test fun gesturesHaveDistinctMotionWithoutTheSceneOrTheKey() {
+        val blank=Bitmap.createBitmap(264,264,Bitmap.Config.ARGB_8888)
+        val gestures=mutableMapOf<String,Bitmap>()
+        for(t in ThemeCatalog.presets) {
+            fun frame(phase:Float, intensity:Int=100): Bitmap {
+                val bmp=Bitmap.createBitmap(blank.width,blank.height,Bitmap.Config.ARGB_8888)
+                val canvas=Canvas(bmp)
+                canvas.translate(132f,132f)
+                KeyResponse(t.copy(motionIntensity=intensity,accent=0xffdddddd.toInt(),
+                    accentSecondary=0xffbbbbbb.toInt()),0,50f).apply { progress=phase }.paintFrame(canvas)
+                return bmp
+            }
+            val first=frame(.31f)
+            val second=frame(.71f)
+            val muted=frame(.31f,0)
+            assertFalse(t.id,first.sameAs(blank))
+            assertFalse(t.id,second.sameAs(blank))
+            assertFalse(t.id,first.sameAs(second))
+            assertTrue(t.id,muted.sameAs(blank))
+            for ((id,earlier) in gestures) assertFalse(id+" / "+t.id,earlier.sameAs(first))
+            gestures[t.id]=first
+            second.recycle()
+            muted.recycle()
+        }
+        assertEquals(54,gestures.size)
+        gestures.values.forEach { it.recycle() }
+        blank.recycle()
+    }
+
+    @Test fun luxuryLightIsConfinedToTheIconAndMovesOnSmallKeys() {
+        val context=org.robolectric.RuntimeEnvironment.getApplication()
+        for(t in ThemeCatalog.presets.filter { it.id in setOf("p01","p02","p03","p04","p05") }) {
+            for(icon in listOf(R.drawable.heart_filled,R.drawable.ic_next,R.drawable.ic_play)) {
+                val base=Bitmap.createBitmap(72,72,Bitmap.Config.ARGB_8888)
+                KeyArt.draw(Canvas(base),context,t,icon,36f,36f,72f)
+                val bmp=base.copy(Bitmap.Config.ARGB_8888,true)
+                val canvas=Canvas(bmp)
+                canvas.translate(36f,36f)
+                canvas.scale(.72f,.72f)
+                val effect=KeyResponse(t,0,36f)
+                assertTrue(t.id,effect.hasFinishLight)
+                effect.progress=.47f
+                effect.surface(canvas)
+                assertFalse(t.id+" / "+icon,base.sameAs(bmp))
+                for(y in 0..71) for(x in 0..71) if(base.getPixel(x,y)==0) assertEquals(t.id,0,bmp.getPixel(x,y))
+                base.recycle()
+                bmp.recycle()
+            }
+        }
+    }
 
     @Test fun collectionMaterialsAndSignalsRemainIndependent() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val known = ThemeChoices.visualizers.map { it.first }.toSet()
         val shapes = mutableListOf<Bitmap>()
-        for (t in ThemeCatalog.presets.filter { it.id in firstCollection }) {
+        for (t in ThemeCatalog.presets) {
             assertTrue(t.id,t.visualizer in known)
             val remix = requireNotNull(ThemeJson.fromJson(t.copy(id = "custom_"+t.id, visualizer = "off").toJson()))
             assertTrue(KeyArt.supports(remix))
@@ -264,6 +315,7 @@ class StudioRenderTest {
             }
             assertFalse(t.id,pair[0].sameAs(pair[1]))
             pair.forEach { it.recycle() }
+            if(t.visualizer==AppTheme.VIS_OFF) continue
             val sample = VisualizerView(app)
             sample.setTheme(t)
             sample.setMode(t.visualizer)
@@ -275,7 +327,7 @@ class StudioRenderTest {
             first.recycle()
             second.recycle()
         }
-        assertEquals(9,shapes.size)
+        assertEquals(themeIds.size,shapes.size)
         shapes.forEach { it.recycle() }
         val pointer = CollectionSignal()
         assertEquals(0f,pointer.needle(0,0f,100L,false),.0001f)
@@ -316,7 +368,7 @@ class StudioRenderTest {
             PlayerEngine.seekTo(93000)
             PlayerEngine.pause()
             screen.findViewById<View>(R.id.navLibrary).performClick()
-            for (id in firstCollection) {
+            for (id in themeIds) {
                 ThemeManager.setActive(app,id)
                 a.pause().resume()
                 val t = ThemeManager.library(screen)
@@ -339,6 +391,8 @@ class StudioRenderTest {
                 KeyResponse.play(play,t)
                 assertNull(play.getTag(R.id.keyResponse))
             }
+            ThemeManager.setActive(app,"p05")
+            a.pause().resume()
             // Keep a visible song through a list → gallery → list transition after scrolling.
             val grid = screen.findViewById<android.widget.GridView>(R.id.trackList)
             val root = screen.findViewById<View>(android.R.id.content)
@@ -359,7 +413,7 @@ class StudioRenderTest {
             val player = full.get()
             val heart = player.findViewById<PlayerButton>(R.id.btnHeart)
             heart.performClick()
-            for (id in firstCollection) {
+            for (id in themeIds) {
                 ThemeManager.setActive(app,id)
                 full.pause().resume()
                 assertTrue(id,PlayerEngine.isFavorite())
@@ -398,7 +452,8 @@ class StudioRenderTest {
         val screen = a.get()
         AppearanceSettings.setReduceMotion(screen,true)
         shadowOf(screen.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
-        for ((i,id) in firstCollection.withIndex()) {
+        val problems = mutableListOf<String>()
+        for ((i,id) in themeIds.withIndex()) {
             ThemeManager.setActive(screen,id)
             if(i==0) a.setup() else a.pause().resume()
             val root = screen.findViewById<android.view.ViewGroup>(android.R.id.content)
@@ -417,12 +472,13 @@ class StudioRenderTest {
                 val box = android.graphics.Rect(0,0,v.width,v.height)
                 root.offsetDescendantRectToMyCoords(v,box)
                 assertEquals(id,id,v.finish?.id)
-                assertTrue(id+" "+screen.resources.getResourceEntryName(vId)+" "+box,
-                    v.hasOnClickListeners() && box.width() >= 64 && box.height() >= 64 &&
-                        box.left >= 0 && box.right <= root.width && box.top>=0 && box.bottom<=root.height)
+                val fits = v.hasOnClickListeners() && box.width() >= 64 && box.height() >= 64 &&
+                        box.left >= 0 && box.right <= root.width && box.top>=0 && box.bottom<=root.height
+                if (!fits) problems += id+" "+screen.resources.getResourceEntryName(vId)+" "+box
             }
         }
         a.pause().stop().destroy()
+        assertTrue(problems.joinToString(),problems.isEmpty())
     }
 
     @Test fun allPlayersInflateAndRender() {
@@ -439,9 +495,9 @@ class StudioRenderTest {
             if (i == 0) activity.setup() else activity.pause().resume()
             val root = screen.findViewById<View>(android.R.id.content)
             val title = screen.findViewById<TextView>(R.id.trackName)
-            title.text = if(t.id in firstCollection) "Огни на воде" else "After the Rain"
+            title.text = "Огни на воде"
             screen.findViewById<ArtworkView>(R.id.coverImage).setCover(null,title.text.toString())
-            screen.findViewById<TextView>(R.id.artistText).text = if(t.id in firstCollection) "Вера Север" else "Тихий океан"
+            screen.findViewById<TextView>(R.id.artistText).text = "Вера Север"
             val seek = screen.findViewById<WaveSeekBar>(R.id.seekBar)
             seek.setMaxDuration(225000)
             seek.setProgressMs(93000)
@@ -467,21 +523,26 @@ class StudioRenderTest {
             File(outDir, t.id + ".png").outputStream().use {
                 frame.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
-            if (t.id in firstCollection) {
+            run {
                 val play = screen.findViewById<PlayerButton>(R.id.btnPlay)
                 assertEquals(t.id,play.finish?.id)
                 val box = android.graphics.Rect(0,0,play.width,play.height)
                 (root as android.view.ViewGroup).offsetDescendantRectToMyCoords(play,box)
                 // Freeze the same foreground pass at 40% for a reproducible still, without a timer.
-                val canvas = Canvas(frame)
+                val effect=KeyResponse(t,0,minOf(box.width(),box.height())*.5f).apply { progress=.40f }
+                play.setTag(R.id.keyResponse,effect)
+                val canvas=Canvas(frame)
+                frame.eraseColor(0)
+                root.draw(canvas)
+                play.setTag(R.id.keyResponse,null)
                 canvas.translate(box.exactCenterX(),box.exactCenterY())
-                KeyResponse(t,0,box.width()*.5f).apply { progress=.40f }.paintFrame(canvas)
+                effect.paintFrame(canvas)
                 File(outDir,"touch-"+t.id+".png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG,100,it) }
             }
             frame.recycle()
             val preview = ThemePreviewView(screen)
             preview.setTheme(t)
-            if(t.id in firstCollection) preview.setSeedText(title.text.toString())
+            preview.setSeedText(title.text.toString())
             render(preview, 308, 526).recycle()
             SceneArt.request(screen,t,89,177) {}.get(15,java.util.concurrent.TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idle()

@@ -545,10 +545,18 @@ object ThemeUi {
         if (KeyArt.supports(theme)) {
             val color = if (theme.controlFinish == "malachite") theme.accentSecondary else theme.accent
             val radius = when (theme.controlFinish) {
-                "deco","lathe" -> 6f
+                "swiss","bauhaus","pixel","cad","cement","noir","pigment","glitch" -> 0f
+                "pebble","sakura","glaze","crystal","pearl","toffee" -> 23f
+                "deco","lathe","letterpress","leather","album","obsidian","satellite","bakelite","marble" -> 6f
                 "seafoam","velvet" -> 19f
                 else -> 12f
             }
+            if (theme.controlFinish=="swiss" || theme.controlFinish=="matte")
+                return rounded(blend(theme.background,color,.064f),0f)
+            if (theme.controlFinish in listOf("wood","sandstone","obsidian","amber","plasma","frost","impasto","wash","filigree","tunnel","uv","sign")) return gradient(
+                blend(theme.background,color,.19f),withAlpha(theme.surface,95),
+                GradientDrawable.Orientation.LEFT_RIGHT
+            ).apply { cornerRadius=dpF(context,14f) }
             return rounded(blend(theme.background,color,.105f),radius,withAlpha(color,if (theme.stoneSplit) 188 else 77),1f)
         }
         val surface = blend(theme.surface, theme.accent,.09f)
@@ -565,10 +573,8 @@ object ThemeUi {
     }
 
     fun styleRowMenu(view: ImageView, theme: AppTheme, active: Boolean) {
-        val decorated = !KeyArt.supports(theme) && Atelier.custom(theme.controlFinish) && (active || theme.libraryLayout == "cards")
-        view.background = if (decorated) MaterialFace(theme,false) else null
-        view.imageTintList = ColorStateList.valueOf(if (decorated) MaterialFace.symbol(theme,false)
-            else readable(theme.textSecondary,theme.surface))
+        view.background = null
+        view.imageTintList = ColorStateList.valueOf(trackInk(theme,active,detail=true))
         view.isSoundEffectsEnabled = false
     }
 
@@ -591,15 +597,30 @@ object ThemeUi {
                 "petals" -> blend(t.background,t.accent,.12f)
                 "deco" -> 0xff13110f.toInt()
                 "velvet" -> blend(t.surface,0xff82142c.toInt(),.29f)
-                "ivory" -> blend(t.surface,Color.WHITE,.44f)
+                "ivory","letterpress" -> blend(t.surface,Color.WHITE,.44f)
+                "bubble" -> blend(t.surface,t.accent,.17f)
+                "wood" -> blend(t.background,t.surface,.51f)
+                "leaf" -> blend(t.surface,t.accentSecondary,.10f)
+                "sandstone" -> blend(t.background,t.accent,.19f)
+                "sakura" -> blend(t.surface,t.accent,.08f)
+                "pebble" -> blend(t.surface,t.background,.28f)
+                "swiss","matte","mercury","glitch","noir","cad","cement" -> t.backgroundEnd
+                "lead","satellite","sign","prism","dash","pigment","glaze" -> blend(t.surface,t.accentSecondary,.16f)
+                "obsidian","frost","tunnel","amber","plasma","pearl","wash","fiber","crystal" -> blend(t.surface,t.accent,.20f)
+                "toffee","album","marble","cashmere","sumi" -> blend(t.surface,Color.WHITE,.23f)
+                "bakelite","patina","leather","filigree" -> blend(t.surface,t.accent,.09f)
                 else -> t.surface
             }
             val keyline = if(t.controlFinish=="malachite") t.accentSecondary else t.accent
             val alpha = if (t.miniStyle=="glass") 221 else 255
             return gradient(withAlpha(end,alpha),withAlpha(t.background,alpha),
                 GradientDrawable.Orientation.LEFT_RIGHT).apply {
-                cornerRadius = radius * globalDensity()
-                if (t.miniStyle != "strip") setStroke(globalDensity().toInt().coerceAtLeast(1), withAlpha(keyline,89))
+                val dense=globalDensity()
+                val angular=t.controlFinish in listOf("bakelite","pixel","glitch","cad","cement","noir","pigment","leather","album")
+                cornerRadius = (if(angular) minOf(radius,5f) else radius) * dense
+                val width=dense.toInt().coerceAtLeast(1)
+                if (t.controlFinish=="cashmere") setStroke(width,withAlpha(keyline,152),4*dense,3*dense)
+                else if (t.miniStyle != "strip") setStroke(width,withAlpha(keyline,if(t.controlFinish=="leather") 152 else 89))
             }
         }
         return when (t.miniStyle) {
@@ -782,7 +803,7 @@ object ThemeUi {
         view.background = when {
             !selected -> null
             KeyArt.supports(theme) -> rounded(blend(theme.background,theme.accent,.17f),
-                if(theme.controlFinish=="deco" || theme.controlFinish=="lathe") 5f else 30f)
+                if(theme.controlFinish in listOf("deco","lathe","swiss","bauhaus","letterpress")) 5f else 30f)
             Atelier.custom(theme.controlFinish) -> MaterialFace(theme,false)
             else -> rounded(withAlpha(theme.accent,36),cornerRadius(theme,14f))
         }

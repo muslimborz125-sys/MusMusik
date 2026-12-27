@@ -719,18 +719,36 @@ class LibraryActivity : AppCompatActivity() {
         }
         val artHeader = theme.backgroundStyle.startsWith("scene_") || theme.imageUri.isNotEmpty()
         val headerAlpha = when (theme.controlFinish) {
+            "swiss","letterpress","bauhaus" -> 208
+            "sakura" -> 158
+            "wood","leaf" -> 74
+            "sandstone","bubble" -> 114
             "lamplight" -> 56
             "petals","seafoam" -> 128
             "deco" -> 164
+            "impasto","lead","marble","wash","glaze" -> 168
+            "noir","starlight","satellite","cashmere","sign","horizon" -> 154
+            "pigment","toffee","sumi","cement" -> 192
+            "filigree","bakelite","patina","leather","album" -> 136
             else -> 90
         }
         val panelAlpha = when (theme.controlFinish) {
+            "swiss","letterpress" -> 235
+            "bauhaus" -> 244
+            "sakura","pebble" -> 231
+            "wood" -> 185
+            "leaf" -> 205
+            "bubble" -> 207
+            "sandstone" -> 192
             "lamplight" -> 193
             "seafoam" -> 201
             "petals" -> 208
             "washi","velvet","malachite" -> 218
             "deco" -> 247
             "ivory" -> 253
+            "wash","marble","sumi","album","glaze","toffee","cashmere" -> 232
+            "starlight","plasma","frost","noir","pearl","uv","amber","horizon" -> 201
+            "cad","fiber","mercury","glitch","cement","pixel","bakelite","obsidian" -> 241
             else -> if (artHeader) 226 else 165
         }
         val sheet = ThemeUi.withAlpha(theme.background, panelAlpha)
@@ -2488,14 +2506,36 @@ class LibraryActivity : AppCompatActivity() {
                     rowRoot.setPadding(dp(6), dp(6), 0, dp(6))
                     itemRoot.setPadding(0, 0, 0, dp(2))
                 }
-                val platinum = gridMode && theme.controlFinish == "lathe"
+                if (!gridMode) {
+                    val time = v.findViewById<TextView>(R.id.rowDuration)
+                    val column = mode==AppTheme.LIB_MINIMAL && theme.controlFinish in listOf("swiss","matte","sandstone","noir","sumi","fiber","starlight","glitch") &&
+                        resources.configuration.fontScale <= 1.35f
+                    time.visibility = if(column) View.VISIBLE else View.GONE
+                    if(column) {
+                        time.text = formatDuration(t.duration)
+                        time.setTextColor(ThemeUi.trackInk(theme,playing,true))
+                        time.typeface = ThemeUi.typeface(theme,false,this@LibraryActivity)
+                        t2.text = t.artist+plays
+                        t1.textSize = if(theme.controlFinish=="swiss") 16f else 15f
+                        t2.textSize = 12f
+                        // Reserve the indicator gutter on every row so changing songs never moves the column.
+                        rowRoot.setPadding(if(playing) 0 else dp(11),dp(7),0,dp(7))
+                    }
+                    if (mode==AppTheme.LIB_LIST && theme.controlFinish in listOf("sakura","letterpress","leather","marble","sign","cashmere","album")) {
+                        t1.typeface = ThemeUi.typeface(theme,true,this@LibraryActivity)
+                        t2.textSize = 12.5f
+                        rowRoot.setPadding(dp(6),dp(7),0,dp(7))
+                        itemRoot.setPadding(0,0,0,dp(2))
+                    }
+                }
+                val compactCaption = gridMode && theme.controlFinish in listOf("lathe","bubble","bauhaus","lead","frost","dash","pixel","toffee","wash","horizon","glaze","fiber","pigment")
                 if (gridMode) {
                     val cols = trackList.numColumns.coerceAtLeast(1)
                     // Align captions to the sleeve. The second line belongs to the artist.
-                    v.findViewById<View>(R.id.trackCaption).setPaddingRelative(if (platinum) 0 else dp(6),0,0,0)
+                    v.findViewById<View>(R.id.trackCaption).setPaddingRelative(if (compactCaption) 0 else dp(6),0,0,0)
                     val cell = (parent.width - trackList.paddingStart - trackList.paddingEnd -
                         (cols - 1) * dp(8)) / cols
-                    val inset = if (mode == AppTheme.LIB_GALLERY) 0 else dp(5)
+                    val inset = if (mode == AppTheme.LIB_GALLERY && theme.controlFinish!="bubble") 0 else dp(5)
                     rowRoot.setPadding(inset, inset, inset, dp(2))
                     itemRoot.setPadding(0, 0, 0, 0)
                     artView.layoutParams = artView.layoutParams.apply {
@@ -2505,10 +2545,10 @@ class LibraryActivity : AppCompatActivity() {
                     t1.textSize = if (cols >= 3) 12f else 14f
                     t2.textSize = 11f
                     t2.text = t.artist.ifBlank { formatDuration(t.duration) }
-                    t2.visibility = if (cols >= 3 && !platinum) View.GONE else View.VISIBLE
+                    t2.visibility = if (cols >= 3 && !compactCaption) View.GONE else View.VISIBLE
                 }
-                t1.maxLines = if (platinum || mode == AppTheme.LIB_COMPACT || mode == AppTheme.LIB_MINIMAL) 1 else 2
-                t1.minLines = if (gridMode && !platinum) 2 else 1
+                t1.maxLines = if (compactCaption || mode == AppTheme.LIB_COMPACT || mode == AppTheme.LIB_MINIMAL) 1 else 2
+                t1.minLines = if (gridMode && !compactCaption) 2 else 1
                 val cardMode = mode == AppTheme.LIB_CARDS || gridMode
                 rowRoot.background = when {
                     playing -> ThemeUi.playingRowBackground(theme, v.context)
@@ -2519,6 +2559,24 @@ class LibraryActivity : AppCompatActivity() {
                         setLayerGravity(0,android.view.Gravity.BOTTOM or android.view.Gravity.FILL_HORIZONTAL)
                         setLayerInsetLeft(0,dp(72))
                     }
+                    theme.controlFinish=="leather" -> ThemeUi.rounded(ThemeUi.withAlpha(theme.surface,105),3f,
+                        ThemeUi.withAlpha(theme.accent,61),1f)
+                    theme.controlFinish=="cashmere" -> ThemeUi.rounded(ThemeUi.withAlpha(theme.surface,104),9f,
+                        ThemeUi.withAlpha(theme.accent,81),1f).apply {
+                        setStroke(dp(1),ThemeUi.withAlpha(theme.accent,88),dp(4).toFloat(),dp(3).toFloat())
+                    }
+                    theme.controlFinish=="bakelite" -> ThemeUi.gradient(
+                        ThemeUi.withAlpha(theme.surface,198),ThemeUi.withAlpha(theme.background,151),
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+                    ).apply { cornerRadius=dp(3).toFloat() }
+                    theme.controlFinish in listOf("obsidian","prism","tunnel") && cardMode ->
+                        ThemeUi.rounded(ThemeUi.withAlpha(theme.surface,123),6f)
+                    theme.controlFinish=="crystal" && cardMode -> ThemeUi.lens(theme,16f)
+                    theme.controlFinish=="bubble" && gridMode -> ThemeUi.gradient(
+                        ThemeUi.withAlpha(theme.accent,35),ThemeUi.withAlpha(theme.surface,163)
+                    ).apply { cornerRadius=dp(12).toFloat() }
+                    theme.controlFinish=="leaf" && cardMode -> ThemeUi.rounded(ThemeUi.withAlpha(theme.surface,75),18f)
+                    theme.controlFinish=="wood" && mode==AppTheme.LIB_LIST -> ThemeUi.rounded(ThemeUi.withAlpha(theme.background,104),13f)
                     theme.controlFinish=="malachite" && cardMode -> ThemeUi.rounded(ThemeUi.withAlpha(theme.surface,66),10f)
                     cardMode && !KeyArt.supports(theme) -> ThemeUi.glassCard(theme, 18f, 46, strong = false)
                     else -> null

@@ -438,9 +438,17 @@ class VisualizerView @JvmOverloads constructor(
             AppTheme.VIS_PARTICLES -> drawParticles(canvas, cx, cy, min(baseR, bounded * .65f), bands, bass, level, treble, t, active)
             AppTheme.VIS_SHAPES -> drawShapes(canvas,cx,cy,baseR,bounded,bands,bass,mid,treble,t)
             "flames" -> drawFire(canvas,cx,cy,baseR,bounded,bands,bass,t)
+            "silver_thread" -> collection.silver(canvas,w,h,wave,level,t,accent())
+            "forest_air" -> collection.mist(canvas,w,h,bands,t,accent(),secondary())
+            "deep_current" -> collection.depth(canvas,cx,cy,baseR,bounded,bands,bass,t,accent())
+            "sakura_drift" -> collection.blossom(canvas,w,h,bands,t,accent())
+            "dune_light" -> collection.dunes(canvas,w,h,bands,t,accent(),secondary())
+            "fronds" -> collection.sprouts(canvas,w,h,bands,t,accent(),secondary())
+            "sand_garden" -> collection.sand(canvas,cx,cy,baseR,bounded,bass,mid,t,accent())
             "tide" -> collection.tide(canvas,w,h,bands,wave,t,accent())
             "wind_petals" -> collection.wind(canvas,w,h,bands,t,accent(),level)
             "fan_rays" -> collection.fan(canvas,w,h,bands,accent())
+            "filaments" -> collection.filaments(canvas,cx,cy,baseR,bounded,bands,bass,t,accent(),secondary())
             "festival" -> collection.festival(canvas,cx,cy,baseR,bounded,bands,t,accent())
             "silk_rings" -> collection.velvet(canvas,cx,cy,baseR,bounded,bass,mid,accent())
             "mineral" -> collection.mineral(canvas,cx,cy,baseR,bounded,bands,accent(),secondary())
@@ -823,7 +831,9 @@ class VisualizerView @JvmOverloads constructor(
             val signal = when (i%3) { 0 -> bass; 1 -> mid; else -> treble }
             val energy = (signal*.45f + bands[i*5]*.55f).coerceIn(0f,1f)
             val phase = i*2.39f + time*(.48f+i*.052f)
-            val angle = i*.523599f + .115f*sin(phase)
+            // One orbit, with independently bounded offsets. Neighbours can never share a ray.
+            val turn = if(theme.controlFinish=="bauhaus") time*.12f else 0f
+            val angle = i*.523599f + .115f*sin(phase) + turn
             val radius = inner+room*(.51f+.13f*cos(phase*1.7f))
             val size = min(radius*.12f, room*(.19f+energy*.14f))
             val x = cx+cos(angle)*radius
@@ -859,14 +869,15 @@ class VisualizerView @JvmOverloads constructor(
         for(i in 0 until 64) {
             c.rotate(5.625f,x,y)
             val amp = (bins[i]*.78f+low*.22f).coerceIn(0f,1f)
-            val len = span*(.06f+amp*.94f)
-            val drift = .24f*len*sin(i*1.8f+t*4f)
+            val flicker=.76f+.14f*sin(1.84f*i+4*t)+.10f*cos(2.15f*i-3.5f*t)
+            val len = span*(.055f+amp*.945f)*flicker
+            val drift = .31f*len*sin(i*1.8f+t*4f)
             val start = y-radius
-            val half = .054f*radius
+            val half = (.052f+.026f*amp)*radius
             trace.rewind()
             trace.moveTo(x-half,start)
-            trace.cubicTo(x-half,start-len*.5f,x+drift,start-len*.6f,x-drift,start-len)
-            trace.quadTo(x+half,start-len*.56f,x+half,start)
+            trace.cubicTo(x-half-drift,start-len*.45f,x+drift,start-len*.6f,x-drift,start-len)
+            trace.cubicTo(x+drift+half,start-len*.73f,x+half-drift*.6f,start-len*.3f,x+half,start)
             p.color = ThemeUi.blend(0xffbb3112.toInt(),0xffffda55.toInt(),amp)
             c.drawPath(trace,p)
             if (amp>.39f && i%4==0) c.drawCircle(x+drift,start-len*.55f-span*.31f,span*.033f,p)
