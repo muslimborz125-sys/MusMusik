@@ -1,5 +1,5 @@
 """Black-box checks against the installed APK, never the application's source."""
-import json, os, re, subprocess as sp, sys, time
+import array, json, math, os, re, subprocess as sp, sys, time, wave
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from plan import catalog, select
@@ -118,7 +118,30 @@ def search_theme(tid, name):
     capture(f"theme-{tid}-selected")
     shell("input", "keyevent", "4")
     wait_for(lambda: node(dump(), rid="trackName"), "player after selection")
+    time.sleep(2.5)  # let the genuine theme-applied toast disappear
     return capture(f"theme-{tid}-player")
+
+def tone_scores(path):
+    try:
+        with wave.open(str(path),"rb") as w:
+            if w.getsampwidth()!=2: return {}
+            n=w.getnchannels(); sr=w.getframerate()
+            samples=array.array("h",w.readframes(w.getnframes()))
+        mono=[sum(samples[i:i+n])/n for i in range(0,len(samples),n)]
+        window=sr//5
+        result={}
+        for f in (85,4500):
+            coef=2*math.cos(2*math.pi*f/sr); best=0.
+            for start in range(0,len(mono)-window,window):
+                seg=mono[start:start+window]; energy=sum(v*v for v in seg)
+                if energy<window*100: continue
+                q1=q2=0.
+                for v in seg: q0=v+coef*q1-q2; q2=q1; q1=q0
+                ratio=2*(q1*q1+q2*q2-coef*q1*q2)/(window*energy)
+                best=max(best,ratio)
+            result[str(f)]=round(best,3)
+        return result
+    except Exception: return {}
 
 def record(tid, seconds=8):
     video=OUT/f"theme-{tid}-video.mp4"
@@ -136,7 +159,7 @@ def record(tid, seconds=8):
         if proc:
             try: proc.wait(timeout=15)
             except sp.TimeoutExpired: proc.terminate(); proc.wait(timeout=5)
-    has_audio=False; mean_db=None
+    has_audio=False; mean_db=None; scores={}
     if audio.exists() and audio.stat().st_size>10000:
         p=sp.run(["ffmpeg","-hide_banner","-i",str(audio),"-af","volumedetect","-f","null","-"],capture_output=True,text=True,timeout=20)
         found=re.search(r"mean_volume:\s*(-?[\d.]+) dB",p.stderr)
@@ -144,6 +167,7 @@ def record(tid, seconds=8):
             mean_db=float(found.group(1))
             has_audio=mean_db > -55
         if has_audio:
+            scores=tone_scores(audio)
             cmd("ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",str(raw),"-i",str(audio),"-c:v","copy","-c:a","aac","-shortest",str(video),timeout=30)
     path=video if video.exists() else raw
     # Count distinct decoded frames; motion alone is not proof of FFT synchronization.
@@ -151,8 +175,8 @@ def record(tid, seconds=8):
     hashes=[l.split(",")[-1].strip() for l in frames.splitlines() if l and not l.startswith("#")]
     if len(hashes)<2: raise RuntimeError("Video has fewer than two decoded frames")
     if video.exists(): raw.unlink()
-    if audio.exists(): audio.unlink()
-    return {"video":path.name,"decoded_frames":len(hashes),"distinct_frames":len(set(hashes)),"captured_audio_non_silent":has_audio,"mean_audio_dBFS":mean_db}
+    if audio.exists() and has_audio: audio.unlink()
+    return {"video":path.name,"decoded_frames":len(hashes),"distinct_frames":len(set(hashes)),"captured_audio_non_silent":has_audio,"mean_audio_dBFS":mean_db,"fixture_tone_scores":scores}
 
 def main():
     themes=select(catalog("target-source"),REQ)
@@ -206,6 +230,9 @@ def main():
     if not REPORT["checks"]["playback_position_advances"]:
         raise RuntimeError(f"Playback timer not advancing: {before}, {after}")
     (OUT/"audio-flinger.txt").write_text(shell("dumpsys","media.audio_flinger"))
+    (OUT/"android-audio.txt").write_text(shell("dumpsys","audio"))
+    (OUT/"pulse-sink-inputs.txt").write_bytes(cmd("pactl","list","short","sink-inputs",check=False))
+    consecutive_failures=0
     for tid, name in themes:
         print(f"Testing {tid}: {name}",flush=True)
         item={"id":tid,"name":name}
@@ -215,19 +242,29 @@ def main():
             item["selection_verified"]=active_theme()==tid
             item["media_session_playing"]=media_state()
             if not item["media_session_playing"]: raise RuntimeError("Playback stopped")
-            item.update(record(tid))
+            item.update(record(tid,seconds=20 if tid=="p01" else (6 if REQ["scope"]=="all" else 8)))
             item["motion_observed"]=item["distinct_frames"]>1
             if not item["motion_observed"]: raise RuntimeError("No motion observed in decoded video")
+            consecutive_failures=0
         except Exception as e:
             item["error"]=str(e)
             REPORT["errors"].append(f"{tid}: {e}")
-            capture(f"failure-{tid}")
-            # Next test should start from a known player state, not a possibly open dialog.
-            raise
+            try: capture(f"failure-{tid}")
+            except Exception: pass
+            consecutive_failures+=1
+            if REQ["scope"]!="all" or consecutive_failures>=3:
+                raise
+            # For a full catalog, retain per-theme errors but recover a known player screen.
+            shell("am","start","-W","-n",f"{PKG}/.LibraryActivity",timeout=30)
+            wait_for(lambda:node(dump(),rid="navLibrary"),"library recovery")
+            click(rid="nowPlayingText")
+            wait_for(lambda:node(dump(),rid="trackName"),"player recovery")
         finally:
             (OUT/"qa-summary.json").write_text(json.dumps(REPORT,ensure_ascii=False,indent=2))
     REPORT["checks"]["themes_verified"]=len(REPORT["themes"])==len(themes) and all(t.get("selection_verified") for t in REPORT["themes"])
     REPORT["checks"]["captured_audio_non_silent"]=any(t.get("captured_audio_non_silent") for t in REPORT["themes"])
+    if REPORT["errors"]:
+        raise RuntimeError("One or more theme checks failed; see report")
     if not REPORT["checks"]["captured_audio_non_silent"]:
         raise RuntimeError("No non-silent audio captured from emulator host; playback was observed but output unverified")
 
@@ -248,5 +285,19 @@ if __name__=="__main__":
         summary.extend(f"- {t['id']} {t['name']}: {t.get('error','verified')} – {t.get('video','no video')}" for t in REPORT["themes"])
         summary.extend(f"- Error: {e}" for e in REPORT["errors"])
         (OUT/"qa-summary.md").write_text("\n".join(summary)+"\n")
+        # A compact visual index reduces repeated AI/image review cost.
+        try:
+            from PIL import Image, ImageDraw
+            paths=sorted(OUT.glob("theme-*-player.png"))
+            if paths:
+                cols=min(6,len(paths)); rows=(len(paths)+cols-1)//cols
+                sheet=Image.new("RGB",(cols*240,rows*450),(22,24,28)); d=ImageDraw.Draw(sheet)
+                for i,path in enumerate(paths):
+                    im=Image.open(path).convert("RGB"); im.thumbnail((232,420))
+                    x=i%cols*240; y=i//cols*450
+                    sheet.paste(im,(x+(240-im.width)//2,y))
+                    d.text((x+5,y+430),path.stem.replace("theme-","").replace("-player",""),fill="white")
+                sheet.save(OUT/"theme-contact-sheet.jpg",quality=90)
+        except Exception as e: print(f"Contact sheet unavailable: {e}",file=sys.stderr)
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write("\n".join(summary)+"\n")

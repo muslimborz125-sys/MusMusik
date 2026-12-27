@@ -5,13 +5,14 @@ AVD=MusMusikQA
 mode=${1:-run}
 boot() {
   local snapshot=${1:-cold}
-  local opts=(-no-window -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -no-metrics)
+  local audio_driver=${2:-pa}
+  local opts=(-audio "$audio_driver" -no-window -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -no-metrics)
   if [[ "$snapshot" == clean ]]; then
     opts+=(-snapshot clean_boot -no-snapshot-save)
   else
     opts+=(-no-snapshot-load -no-snapshot-save)
   fi
-  nohup emulator -avd "$AVD" -accel on "${opts[@]}" > qa-results/emulator.log 2>&1 &
+  QEMU_AUDIO_DRV="$audio_driver" QEMU_ALSA_DAC_DEV=default QEMU_ALSA_ADC_DEV=default nohup emulator -avd "$AVD" -accel on "${opts[@]}" > qa-results/emulator.log 2>&1 &
   local pid=$!
   echo "$pid" > qa-results/emulator.pid
   if ! timeout 180 adb wait-for-device; then kill "$pid" || true; return 1; fi
@@ -83,5 +84,12 @@ else
     adb emu kill >/dev/null 2>&1 || true
     sleep 2
     boot cold
+  fi
+  if grep -Fq "Could not init \`pa' audio driver" qa-results/emulator.log; then
+    cp qa-results/emulator.log qa-results/emulator-pulse-failed.log
+    adb emu kill || true
+    sleep 3
+    echo "Pulse backend failed; retry via ALSA-to-Pulse virtual default"
+    boot cold alsa
   fi
 fi

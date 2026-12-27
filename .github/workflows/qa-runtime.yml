@@ -86,13 +86,24 @@ jobs:
       - name: Configure local audio capture and fixture
         run: |
           set -euo pipefail
-          if ! command -v pulseaudio || ! command -v pactl || ! command -v ffmpeg; then
+          if ! command -v pulseaudio || ! command -v pactl || ! command -v ffmpeg || ! dpkg -s libasound2-plugins >/dev/null 2>&1; then
             sudo apt-get update -qq
-            sudo apt-get install -y pulseaudio pulseaudio-utils ffmpeg
+            sudo apt-get install -y pulseaudio pulseaudio-utils ffmpeg libasound2-plugins
           fi
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/qa-audio-runtime"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
           pulseaudio --start --exit-idle-time=-1
+          export PULSE_SERVER="$(pactl info | sed -n 's/^Server String: //p')"
+          test -n "$PULSE_SERVER"
+          pactl info
           pactl load-module module-null-sink sink_name=qa_sink
           pactl set-default-sink qa_sink
+          export PULSE_SINK=qa_sink
+          printf 'XDG_RUNTIME_DIR=%s\nPULSE_SERVER=%s\nPULSE_SINK=qa_sink\nQEMU_PA_SERVER=%s\nQEMU_PA_SINK=qa_sink\n' "$XDG_RUNTIME_DIR" "$PULSE_SERVER" "$PULSE_SERVER" >> "$GITHUB_ENV"
+          printf 'pcm.!default {\n type pulse\n device "qa_sink"\n}\nctl.!default {\n type pulse\n}\n' > "$HOME/.asoundrc"
+          pactl list short sinks > qa-results/pulse-sinks.txt
+          pactl list short sources > qa-results/pulse-sources.txt
           emulator -version | head -1
           python qa/fixture.py fixture
           ffmpeg -hide_banner -loglevel error -y -stream_loop 2 -i fixture/source.wav -metadata title=QA-Original-Test -metadata artist=MusMusik-QA -metadata album=QA-Fixture -c:a libmp3lame -b:a 128k fixture/QA-Original-Test.mp3
