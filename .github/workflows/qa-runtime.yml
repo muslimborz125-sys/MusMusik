@@ -41,6 +41,13 @@ jobs:
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "avd_cache=$(jq -r '.cache_avd // false' qa/request.json)" >> "$GITHUB_OUTPUT"
+          api=$(jq -er '(.api_level // 30) | select(.==30 or .==34)' qa/request.json)
+          w=$(jq -er '(.device.width // 720) | select(.>=480 and .<=1080 and .%2==0)' qa/request.json)
+          h=$(jq -er '(.device.height // 1280) | select(.>=800 and .<=2400 and .%2==0)' qa/request.json)
+          d=$(jq -er '(.device.density // 240) | select(.>=160 and .<=480)' qa/request.json)
+          printf 'QA_API=%s\nQA_WIDTH=%s\nQA_HEIGHT=%s\nQA_DENSITY=%s\n' "$api" "$w" "$h" "$d" >> "$GITHUB_ENV"
+          printf 'api=%s\nwidth=%s\nheight=%s\ndensity=%s\n' "$api" "$w" "$h" "$d" >> "$GITHUB_OUTPUT"
+          echo "baseline_run=$(jq -r '.baseline_run_id // empty' qa/request.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: MusMusik-APK
@@ -56,6 +63,15 @@ jobs:
             app/src/main/java/com/musmusik/app/ThemePresets.kt
             app/src/main/java/com/musmusik/app/StudioCollection.kt
           sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        if: steps.request.outputs.baseline_run != ''
+        continue-on-error: true
+        with:
+          pattern: MusMusik-runtime-QA-*
+          run-id: ${{ steps.request.outputs.baseline_run }}
+          github-token: ${{ github.token }}
+          path: baseline
+          merge-multiple: true
       - name: Check KVM device
         run: |
           test -e /dev/kvm
@@ -65,23 +81,23 @@ jobs:
         id: sdk-cache
         with:
           path: ~/qa-android-sdk
-          key: qa-sdk-linux-emu16970787-platform37.0.3-api30-r16-v1
+          key: ${{ steps.request.outputs.api == '30' && 'qa-sdk-linux-emu16970787-platform37.0.3-api30-r16-v1' || 'qa-sdk-linux-emu16970787-platform37.0.3-api34-r14-v1' }}
       - name: Install pinned official Android SDK packages
         id: sdk
         run: |
           bash qa/sdk.sh
-          echo "avd_key=avd-v2-$RUNNER_OS-${ImageVersion:-unknown}-emu16970787-api30-r16" >> "$GITHUB_OUTPUT"
+          echo "avd_key=avd-v3-$RUNNER_OS-${ImageVersion:-unknown}-emu16970787-api$QA_API-$QA_WIDTH-$QA_HEIGHT-$QA_DENSITY" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@v4
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
           path: ~/qa-android-sdk
-          key: qa-sdk-linux-emu16970787-platform37.0.3-api30-r16-v1
+          key: ${{ steps.request.outputs.api == '30' && 'qa-sdk-linux-emu16970787-platform37.0.3-api30-r16-v1' || 'qa-sdk-linux-emu16970787-platform37.0.3-api34-r14-v1' }}
       - name: Verify KVM acceleration and Android ABI
         run: |
           emulator -accel-check | tee qa-results/kvm.txt
           adb version
-          grep 'ro.product.cpu.abilist=' "$ANDROID_HOME/system-images/android-30/google_apis/x86_64/build.prop"
+          grep 'ro.product.cpu.abilist=' "$ANDROID_HOME/system-images/android-$QA_API/google_apis/x86_64/build.prop"
       - name: Configure deterministic audio fixture and QEMU WAV capture
         run: |
           set -euo pipefail
@@ -93,7 +109,8 @@ jobs:
           emulator -version | head -1
           python qa/fixture.py fixture
           ffmpeg -hide_banner -loglevel error -y -stream_loop 2 -i fixture/source.wav -metadata title=QA-Original-Test -metadata artist=MusMusik-QA -metadata album=QA-Fixture -c:a libmp3lame -b:a 128k fixture/QA-Original-Test.mp3
-          sha256sum fixture/QA-Original-Test.mp3 > qa-results/fixture.sha256
+          ffmpeg -hide_banner -loglevel error -y -stream_loop 1 -i fixture/source-alt.wav -metadata title=QA-Tempo-Test -metadata artist=MusMusik-QA -metadata album=QA-Fixture -c:a libmp3lame -b:a 128k fixture/QA-Tempo-Test.mp3
+          sha256sum fixture/QA-*.mp3 > qa-results/fixture.sha256
           sha256sum apk/*.apk > qa-results/apk.sha256
           python qa/plan.py target-source qa/request.json | tee qa-results/test-plan.json
       - uses: actions/cache/restore@v4

@@ -2,5 +2,13 @@
   "build_run_id": 52042785287,
   "target_sha": "818543e9bcec0f87f32fbe2b01760baa9a8c80ee",
   "target_branch": "design/musmusik-3",
-  "scope": "all"
+  "scope": "smoke",
+  "theme_ids": [
+    "p04",
+    "lofi",
+    "p49"
+  ],
+  "interaction_mode": "extended",
+  "compact_probe": true,
+  "api_level": 30
 }

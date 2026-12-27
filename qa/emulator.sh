@@ -2,6 +2,10 @@
 set -euo pipefail
 mkdir -p qa-results
 AVD=MusMusikQA
+API=${QA_API:-30}
+WIDTH=${QA_WIDTH:-720}
+HEIGHT=${QA_HEIGHT:-1280}
+DENSITY=${QA_DENSITY:-240}
 mode=${1:-run}
 boot() {
   local snapshot=${1:-cold}
@@ -21,9 +25,10 @@ boot() {
     if [[ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] &&
        timeout 10 adb shell service check package 2>/dev/null | grep -q 'Service package: found' &&
        timeout 10 adb shell cmd package list packages android 2>/dev/null | grep -q 'package:android'; then
-      adb shell wm size 720x1280
-      adb shell wm density 240
+      adb shell wm size "${WIDTH}x${HEIGHT}"
+      adb shell wm density "$DENSITY"
       adb shell input keyevent 82
+      adb shell getprop ro.build.version.sdk | tee qa-results/android-api.txt
       adb shell getprop ro.product.cpu.abilist | tee qa-results/abi.txt
       grep -q arm64-v8a qa-results/abi.txt
       return
@@ -39,9 +44,9 @@ if [[ ! -f "$HOME/.android/avd/$AVD.ini" ]]; then
 avd.ini.encoding=UTF-8
 path=$HOME/.android/avd/$AVD.avd
 path.rel=avd/$AVD.avd
-target=android-30
+target=android-$API
 EOF
-  cat > "$HOME/.android/avd/$AVD.avd/config.ini" <<'EOF'
+  cat > "$HOME/.android/avd/$AVD.avd/config.ini" <<EOF
 AvdId=MusMusikQA
 avd.ini.displayname=MusMusikQA
 avd.ini.encoding=UTF-8
@@ -52,13 +57,13 @@ hw.cpu.ncore=2
 hw.gpu.enabled=yes
 hw.gpu.mode=swiftshader_indirect
 hw.keyboard=yes
-hw.lcd.density=240
-hw.lcd.height=1280
-hw.lcd.width=720
+hw.lcd.density=$DENSITY
+hw.lcd.height=$HEIGHT
+hw.lcd.width=$WIDTH
 hw.ramSize=3072
 hw.audioInput=yes
 hw.audioOutput=yes
-image.sysdir.1=system-images/android-30/google_apis/x86_64/
+image.sysdir.1=system-images/android-$API/google_apis/x86_64/
 tag.display=Google APIs
 tag.id=google_apis
 PlayStore.enabled=false
