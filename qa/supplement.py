@@ -10,6 +10,7 @@ import os
 import statistics
 import time
 import wave
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from interactions import Suite, Check, SkipCheck, bounds, require
@@ -213,9 +214,24 @@ class Additional(Suite):
                 and b[1]>=clock[3]-3 and b[3]<=control[1]+3
                 and b[2]-b[0]>=self.w*.4 and b[3]-b[1]>=20):
                 candidates.append(b)
-        if len(candidates)!=1:
-            raise SkipCheck(f"could not isolate visualizer ROI from actual UI tree: {candidates}")
-        return candidates[0]
+        (self.a.OUT/"supplement-visualizer-layout.xml").write_bytes(ET.tostring(root, encoding="utf-8"))
+        self.capture("roi-layout")
+        if len(candidates)==1:
+            self.roi_source="anonymous view bounds"
+            return candidates[0]
+        # Android can omit a non-interactive custom-drawn View from its accessibility
+        # hierarchy. Classic layout puts exactly barVis between the title card and
+        # the progress block. Use only its interior, never cover/seekbar/controls;
+        # preserve the full screenshot and XML for human verification.
+        gap=control[1]-clock[3]
+        if len(candidates)==0 and self.override_map().get("playerLayout")=="classic" and self.override_map().get("visualizer")=="bars" and 70<=gap<=180:
+            pad=round(self.a.DENSITY/160*16)
+            bottom=control[1]-round(self.a.DENSITY/160*9)
+            top=clock[3]+pad
+            if bottom-top>=40:
+                self.roi_source="classic title-to-progress interior; screenshot verification required"
+                return (pad,top,self.w-pad,bottom)
+        raise SkipCheck(f"could not isolate visualizer ROI; candidates={candidates}, title-to-seek gap={gap}")
 
     def crop_frames(self,path,roi):
         l,t,r,b=roi
@@ -237,9 +253,15 @@ class Additional(Suite):
     def visualizer_silence_pause(self):
         self.player(); self.standard(); self.select_main_fixture()
         self.settings(); self.jump_to_mix()
-        if not self.pref("visualizer_enabled",True):
-            self.tap(desc="Визуализатор",scroll=True); self.check_pref("visualizer_enabled",True,True)
+        for label,key,want,default in (("Режим производительности","performance_mode",False,False),
+                                       ("Меньше движения","reduce_motion",False,False),
+                                       ("Визуализатор","visualizer_enabled",True,True)):
+            if self.pref(key,default)!=want:
+                self.tap(desc=label,scroll=True); self.check_pref(key,want,default)
+        self.picker("Плеер · макет","Классика")
+        self.wait(lambda:self.override_map().get("playerLayout")=="classic","classic layout persisted")
         self.picker("Визуализатор","Столбики")
+        self.wait(lambda:self.override_map().get("visualizer")=="bars","bars visualizer persisted")
         self.back(); self.expect(rid="trackName")
         self.play(False)
         roi=self.visualizer_region()
@@ -278,7 +300,7 @@ class Additional(Suite):
                 "roi_distance_from_paused_5hz":amplitudes}
         signal["amplitude_response_observed"]=(len(quiet)>=3 and len(loud)>=3 and
             signal["loud_median_visible_amplitude"]>signal["quiet_median_visible_amplitude"]+.2)
-        report={"roi":roi,"start_player_position":before,"active":active,"paused":paused,
+        report={"roi":roi,"roi_source":self.roi_source,"start_player_position":before,"active":active,"paused":paused,
                 "signal_response":signal,"time_alignment":"approximately aligned, pure-bin margins; not frequency synchronization"}
         (self.a.OUT/"supplement-visualizer.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
         self.capture("paused")
@@ -328,10 +350,10 @@ class Additional(Suite):
                 "timer_reset":True,"expired_with_player_closed":True,"screenshot":shot}
 
 
-def run(api,timer=True):
+def run(api,timer=True,only=None):
     suite=Additional(api)
     started=time.monotonic()
-    if timer:
+    if timer and (only is None or "timer-expiry" in only):
         try: suite.begin_timer()
         except Exception as e:
             suite.results.append({"id":"timer-expiry","status":"fail","reason":f"cannot start timer: {e}"})
@@ -339,12 +361,14 @@ def run(api,timer=True):
     for check in [Check("isolated-ui-feedback",suite.isolated_feedback),
                   Check("music-sound-suppression",suite.silence_while_playing),
                   Check("visualizer-pause-signal",suite.visualizer_silence_pause)]:
-        suite.execute(check)
+        if only is None or check.id in only:
+            suite.execute(check)
     if timer and suite.deadline is not None:
         suite.execute(Check("timer-expiry",suite.timer_expiry))
-    elif not timer:
+    elif not timer and only is None:
         suite.results.append({"id":"timer-expiry","status":"skip","reason":"5 minute real timer run disabled"})
-    suite.execute(Check("restore-player",suite.safe_restore))
+    if only is None or "restore-player" in only:
+        suite.execute(Check("restore-player",suite.safe_restore))
     result=suite.flush()
     result.update(complete=True,elapsed_seconds=round(time.monotonic()-started,2),mode="supplement")
     (api.OUT/"supplement-summary.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))

@@ -7,5 +7,8 @@
   "interaction_mode": "supplement",
   "compact_probe": false,
   "api_level": 30,
-  "timer_expiry": true
+  "timer_expiry": false,
+  "supplement_checks": [
+    "visualizer-pause-signal"
+  ]
 }

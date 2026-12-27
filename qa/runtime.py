@@ -370,7 +370,7 @@ def main():
     REPORT["checks"]["captured_audio_non_silent"]=all(t.get("captured_audio_non_silent") for t in REPORT["themes"]) if themes else None
     if mode=="supplement":
         import supplement
-        REPORT["interactions"]=supplement.run(sys.modules[__name__],timer=REQ.get("timer_expiry",True))
+        REPORT["interactions"]=supplement.run(sys.modules[__name__],timer=REQ.get("timer_expiry",True),only=REQ.get("supplement_checks"))
         (OUT/"interaction-results.json").write_text(json.dumps(REPORT["interactions"],ensure_ascii=False,indent=2))
     elif mode!="none":
         import interactions
