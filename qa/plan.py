@@ -16,6 +16,8 @@ def catalog(root):
     return result
 
 def select(themes, request):
+    if request.get("interaction_mode") == "supplement":
+        return []  # no repeat of previously verified presets
     scope = request["scope"]
     if scope not in {"all", "smoke", "focused", "auto"}:
         raise ValueError(f"Unknown scope: {scope}")

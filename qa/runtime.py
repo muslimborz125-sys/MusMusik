@@ -365,13 +365,18 @@ def main():
             wait_for(lambda:node(dump(),rid="trackName"),"player recovery")
         finally:
             (OUT/"qa-summary.json").write_text(json.dumps(REPORT,ensure_ascii=False,indent=2))
-    REPORT["checks"]["themes_verified"]=len(REPORT["themes"])==len(themes) and all(t.get("selection_verified") and not t.get("error") for t in REPORT["themes"])
-    REPORT["checks"]["captured_audio_non_silent"]=all(t.get("captured_audio_non_silent") for t in REPORT["themes"])
     mode=REQ.get("interaction_mode", "extended" if REQ["scope"]=="all" else "smoke")
-    if mode!="none":
+    REPORT["checks"]["themes_verified"]=(len(REPORT["themes"])==len(themes) and all(t.get("selection_verified") and not t.get("error") for t in REPORT["themes"])) if themes else None
+    REPORT["checks"]["captured_audio_non_silent"]=all(t.get("captured_audio_non_silent") for t in REPORT["themes"]) if themes else None
+    if mode=="supplement":
+        import supplement
+        REPORT["interactions"]=supplement.run(sys.modules[__name__],timer=REQ.get("timer_expiry",True))
+        (OUT/"interaction-results.json").write_text(json.dumps(REPORT["interactions"],ensure_ascii=False,indent=2))
+    elif mode!="none":
         import interactions
         REPORT["interactions"]=interactions.run(sys.modules[__name__],extended=mode=="extended")
         (OUT/"interaction-results.json").write_text(json.dumps(REPORT["interactions"],ensure_ascii=False,indent=2))
+    if mode!="none":
         failed=[c.get("id","unknown") for c in REPORT["interactions"].get("checks",[]) if c.get("status") in {"fail","failed","error"}]
         REPORT["checks"]["interactive_failures_absent"]=not failed
         if failed: REPORT["errors"].append("Interaction failures: "+", ".join(failed))
@@ -381,7 +386,7 @@ def main():
             REPORT["errors"].append("Compact layout probe failed")
     if REPORT["errors"]:
         raise RuntimeError("One or more theme checks failed; see report")
-    if not REPORT["checks"]["captured_audio_non_silent"]:
+    if themes and not REPORT["checks"]["captured_audio_non_silent"]:
         raise RuntimeError("No non-silent audio captured from emulator host; playback was observed but output unverified")
 
 if __name__=="__main__":
