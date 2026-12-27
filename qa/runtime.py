@@ -1,0 +1,228 @@
+"""Black-box checks against the installed APK, never the application's source."""
+import json, os, re, subprocess as sp, sys, time
+from pathlib import Path
+import xml.etree.ElementTree as ET
+from plan import catalog, select
+
+PKG = "com.musmusik.app"
+OUT = Path(os.environ.get("QA_OUT", "qa-results"))
+OUT.mkdir(parents=True, exist_ok=True)
+REPORT = {"checks": {}, "themes": [], "errors": []}
+REQ = json.loads(Path("qa/request.json").read_text())
+REPORT.update({k: REQ[k] for k in ("build_run_id", "target_sha", "target_branch", "scope")})
+
+def cmd(*args, timeout=30, check=True, data=None):
+    p = sp.run(args, input=data, capture_output=True, timeout=timeout)
+    if check and p.returncode:
+        raise RuntimeError(f"{args[0]} {args[1:3]}: {p.stderr.decode(errors='replace')[-500:]} {p.stdout.decode(errors='replace')[-300:]}")
+    return p.stdout
+
+def adb(*args, timeout=30, check=True, data=None):
+    return cmd("adb", *args, timeout=timeout, check=check, data=data)
+
+def shell(*args, **kw):
+    return adb("shell", *args, **kw).decode(errors="replace").strip()
+
+def wait_for(fn, label, timeout=35):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            result = fn()
+            if result: return result
+        except (RuntimeError, sp.TimeoutExpired, ET.ParseError) as e:
+            last = str(e)
+        time.sleep(1)
+    raise RuntimeError(f"Timeout: {label}; {last or 'condition not met'}")
+
+def dump():
+    shell("uiautomator", "dump", "--compressed", "/sdcard/qa-window.xml", timeout=15)
+    xml = adb("exec-out", "cat", "/sdcard/qa-window.xml", timeout=10)
+    (OUT / "last-ui.xml").write_bytes(xml)
+    return ET.fromstring(xml)
+
+def node(root, *, text=None, rid=None, desc=None, klass=None):
+    for n in root.iter("node"):
+        if text is not None and n.get("text") != text: continue
+        if rid is not None and n.get("resource-id") != f"{PKG}:id/{rid}": continue
+        if desc is not None and n.get("content-desc") != desc: continue
+        if klass is not None and n.get("class") != klass: continue
+        b = list(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+        if len(b)==4 and b[2]>b[0] and b[3]>b[1]: return n, ((b[0]+b[2])//2,(b[1]+b[3])//2)
+    return None
+
+def click(*, scroll=False, **sel):
+    def locate():
+        hit = node(dump(), **sel)
+        if not hit and scroll:
+            shell("input", "swipe", "360", "1080", "360", "360", "260")
+        return hit
+    hit = wait_for(locate, f"UI {sel}", 45)
+    shell("input", "tap", *map(str, hit[1]))
+    time.sleep(.5)
+
+def capture(name):
+    p = OUT / f"{name}.png"
+    data = adb("exec-out", "screencap", "-p", timeout=20)
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"): raise RuntimeError("Invalid screenshot")
+    p.write_bytes(data)
+    return p.name
+
+def pref():
+    raw = shell("run-as", PKG, "cat", "shared_prefs/musmusik.xml")
+    return ET.fromstring(raw)
+
+def active_theme():
+    n = pref().find("./string[@name='theme_id']")
+    return n.text if n is not None else None
+
+def media_state():
+    s = shell("dumpsys", "media_session")
+    (OUT / "media-session.txt").write_text(s)
+    # A debug emulator may also contain other system media sessions.
+    for block in re.split(r"\n\s*Session #\d+:|\n\s*SessionRecord", s):
+        if PKG in block and re.search(r"state\s*=\s*3(?:\D|$)", block):
+            return True
+    # Match the app package and playback state in the same nearby record.
+    return bool(re.search(rf"{re.escape(PKG)}[\s\S]{{0,1500}}?state\s*=\s*3(?:\D|$)", s))
+
+def playing_time():
+    n = node(dump(), rid="timeText")
+    if n:
+        x = n[0].get("text", "")
+        if re.fullmatch(r"\d+:\d+", x):
+            m, s = map(int,x.split(":"))
+            return 60*m+s
+    return None
+
+def search_theme(tid, name):
+    click(desc="Темы и оформление")
+    click(klass="android.widget.EditText", scroll=True)
+    shell("input", "text", name.replace(" ", "%s"))
+    shell("input", "keyevent", "4")  # hide keyboard
+    # Theme card title is below its artwork; scroll until title is visible.
+    click(text=name, scroll=True)
+    wait_for(lambda: active_theme()==tid, f"theme {tid} persisted", 15)
+    capture(f"theme-{tid}-selected")
+    shell("input", "keyevent", "4")
+    wait_for(lambda: node(dump(), rid="trackName"), "player after selection")
+    return capture(f"theme-{tid}-player")
+
+def record(tid, seconds=8):
+    video=OUT/f"theme-{tid}-video.mp4"
+    raw=OUT/f"theme-{tid}-screen.mp4"
+    audio=OUT/f"theme-{tid}-capture.wav"
+    monitor = os.environ.get("QA_PULSE_MONITOR")
+    proc=None
+    if monitor:
+        proc=sp.Popen(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-f","pulse","-i",monitor,"-t",str(seconds+1),str(audio)],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+    try:
+        shell("screenrecord","--size","720x1280","--bit-rate","1800000","--time-limit",str(seconds),"/sdcard/qa-screen.mp4",timeout=seconds+35)
+        adb("pull","/sdcard/qa-screen.mp4",str(raw))
+    finally:
+        if proc:
+            try: proc.wait(timeout=15)
+            except sp.TimeoutExpired: proc.terminate(); proc.wait(timeout=5)
+    has_audio=False; mean_db=None
+    if audio.exists() and audio.stat().st_size>10000:
+        p=sp.run(["ffmpeg","-hide_banner","-i",str(audio),"-af","volumedetect","-f","null","-"],capture_output=True,text=True,timeout=20)
+        found=re.search(r"mean_volume:\s*(-?[\d.]+) dB",p.stderr)
+        if found:
+            mean_db=float(found.group(1))
+            has_audio=mean_db > -55
+        if has_audio:
+            cmd("ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",str(raw),"-i",str(audio),"-c:v","copy","-c:a","aac","-shortest",str(video),timeout=30)
+    path=video if video.exists() else raw
+    # Count distinct decoded frames; motion alone is not proof of FFT synchronization.
+    frames=cmd("ffmpeg","-hide_banner","-loglevel","error","-i",str(path),"-an","-f","framemd5","-",timeout=30).decode()
+    hashes=[l.split(",")[-1].strip() for l in frames.splitlines() if l and not l.startswith("#")]
+    if len(hashes)<2: raise RuntimeError("Video has fewer than two decoded frames")
+    if video.exists(): raw.unlink()
+    if audio.exists(): audio.unlink()
+    return {"video":path.name,"decoded_frames":len(hashes),"distinct_frames":len(set(hashes)),"captured_audio_non_silent":has_audio,"mean_audio_dBFS":mean_db}
+
+def main():
+    themes=select(catalog("target-source"),REQ)
+    # The fixture and APK are on a fresh isolated device, not a user's phone.
+    apk=next(Path("apk").rglob("*.apk"))
+    out=adb("install","-g",str(apk),timeout=120).decode()
+    if "Success" not in out: raise RuntimeError(out)
+    REPORT["checks"]["apk_install"]=True
+    shell("pm","grant",PKG,"android.permission.READ_EXTERNAL_STORAGE", check=False)
+    shell("pm","grant",PKG,"android.permission.RECORD_AUDIO", check=False)
+    shell("run-as",PKG,"mkdir","-p","shared_prefs")
+    # Repeat-one + disable online metadata for reproducible isolated playback; themes still switched through UI.
+    xml=b'<?xml version="1.0" encoding="utf-8"?><map><boolean name="auto_metadata" value="false"/><int name="repeat_mode" value="2"/></map>'
+    adb("shell", f"run-as {PKG} sh -c 'cat > shared_prefs/musmusik.xml'", data=xml)
+    shell("mkdir","-p","/sdcard/Music")
+    adb("push","fixture/QA-Original-Test.mp3","/sdcard/Music/QA-Original-Test.mp3",timeout=45)
+    REPORT["checks"]["audio_file_pushed"]=True
+    try:
+        shell("am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Music/QA-Original-Test.mp3",timeout=20)
+    except sp.TimeoutExpired:
+        pass
+    wait_for(lambda:"QA-Original-Test" in shell("content","query","--uri","content://media/external/audio/media","--projection","_id:_display_name:title",timeout=10), "fixture indexed by MediaStore", 50)
+    REPORT["checks"]["media_indexed"]=True
+    shell("am","start","-W","-n",f"{PKG}/.LibraryActivity",timeout=45)
+    wait_for(lambda:node(dump(), rid="navLibrary"),"library launched")
+    REPORT["checks"]["app_launched"]=True
+    capture("library-home")
+    click(rid="navLibrary")
+    try: click(rid="tabTracks")
+    except RuntimeError: pass
+    click(text="QA-Original-Test",scroll=True)
+    wait_for(media_state,"MusMusik media playback state=PLAYING",35)
+    REPORT["checks"]["media_session_playing"]=True
+    click(rid="nowPlayingBar")
+    wait_for(lambda:node(dump(),rid="trackName"),"player opened")
+    capture("player-standard")
+    before=playing_time()
+    time.sleep(3)
+    after=playing_time()
+    REPORT["checks"]["playback_position_advances"]=before is not None and after is not None and after>before
+    if not REPORT["checks"]["playback_position_advances"]:
+        raise RuntimeError(f"Playback timer not advancing: {before}, {after}")
+    for tid, name in themes:
+        print(f"Testing {tid}: {name}",flush=True)
+        item={"id":tid,"name":name}
+        REPORT["themes"].append(item)
+        try:
+            item["screenshot"]=search_theme(tid,name)
+            item["selection_verified"]=active_theme()==tid
+            item["media_session_playing"]=media_state()
+            if not item["media_session_playing"]: raise RuntimeError("Playback stopped")
+            item.update(record(tid))
+            item["motion_observed"]=item["distinct_frames"]>1
+            if not item["motion_observed"]: raise RuntimeError("No motion observed in decoded video")
+        except Exception as e:
+            item["error"]=str(e)
+            REPORT["errors"].append(f"{tid}: {e}")
+            capture(f"failure-{tid}")
+            # Next test should start from a known player state, not a possibly open dialog.
+            raise
+        finally:
+            (OUT/"qa-summary.json").write_text(json.dumps(REPORT,ensure_ascii=False,indent=2))
+    REPORT["checks"]["themes_verified"]=len(REPORT["themes"])==len(themes) and all(t.get("selection_verified") for t in REPORT["themes"])
+    REPORT["checks"]["captured_audio_non_silent"]=any(t.get("captured_audio_non_silent") for t in REPORT["themes"])
+    if not REPORT["checks"]["captured_audio_non_silent"]:
+        raise RuntimeError("No non-silent audio captured from emulator host; playback was observed but output unverified")
+
+if __name__=="__main__":
+    try: main()
+    except Exception as e:
+        REPORT["errors"].append(str(e))
+        print(f"QA failed: {e}",file=sys.stderr)
+        try: capture("failure-current")
+        except Exception: pass
+        raise
+    finally:
+        try: (OUT/"logcat.txt").write_text(shell("logcat","-d","-t","2000",timeout=30))
+        except Exception: pass
+        (OUT/"qa-summary.json").write_text(json.dumps(REPORT,ensure_ascii=False,indent=2))
+        summary = ["# MusMusik runtime QA",f"Target: {REQ['target_branch']} @ {REQ['target_sha']}",f"Build: {REQ['build_run_id']}","## Checks"]
+        summary.extend(f"- {k}: {v}" for k,v in REPORT["checks"].items())
+        summary.extend(f"- {t['id']} {t['name']}: {t.get('error','verified')} – {t.get('video','no video')}" for t in REPORT["themes"])
+        summary.extend(f"- Error: {e}" for e in REPORT["errors"])
+        (OUT/"qa-summary.md").write_text("\n".join(summary)+"\n")
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write("\n".join(summary)+"\n")

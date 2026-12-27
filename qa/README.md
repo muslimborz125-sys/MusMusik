@@ -1,0 +1,16 @@
+# MusMusik independent runtime QA
+
+Only files under `qa/` and `.github/workflows/qa-runtime.yml` belong to this isolated branch. The existing app, signing configuration, build workflows and main/design branches are not modified.
+
+## Run and retrieve results
+- `qa/request.json` identifies the approved successful Build APK run, exact app SHA and active branch. Update only this file on `qa/android-runtime` to queue a new runtime test. The workflow verifies provenance and downloads the existing APK (no separate compilation in QA).
+- `scope: "smoke"` with optional `theme_ids` tests selected IDs; `scope: "all"` reads the real 54-theme catalog at the target commit. The IDs and names come from the snapshot of application source at that SHA; no hardcoded screenshot catalog.
+- [GitHub Actions runtime QA](https://github.com/muslimborz125-sys/MusMusik/actions/workflows/qa-runtime.yml): find a run for this branch, access its artifacts, read `qa-summary.json`, `qa-summary.md`, `test-plan.json`, `build-run.json`, `apk.sha256`, `theme-*-player.png`, `theme-*-video.mp4` (or silent screen recording), and logs. Downloads are via the run's artifacts API, not repo history. Treat missing items or a failed run as unverified, not passed.
+- ADB checks installation, MediaStore, accessibility interactions, persisted theme IDs, playback state and advancing player timer; captures video and independently recorded audio from the emulator PulseAudio monitor. If no real audio reaches the monitor, the job reports failure. Distinct video frames are evidence of movement, not alone proof of FFT synchronization.
+- The 20-second local fixture contains silence, bass, treble and original synthesized musical sound. It repeats in a tagged MP3; no network audio or secrets.
+- Use only a standard public Ubuntu runner, with KVM checked before boot; no TCG, larger runners, paid service or app modifications. SDK cache and compatible clean AVD snapshot are optional acceleration; artifacts expire after 7 days, archive important outputs in ChatGPT Library.
+
+## Automatic future runs
+The default branch remains untouched. GitHub only accepts workflow_dispatch/workflow_run schedules for workflows registered on the default branch. The existing Build APK workflow listens to all pushes, so a QA branch request push can also trigger a redundant existing build; it must not be treated as a new target. To keep this isolated, the read-only QA monitor identifies new successful non-QA builds and selects the least expensive appropriate coverage. After the approved QA infrastructure is validated, the monitor can update only this request file for new target SHAs. Do not trigger on the QA branch's own build. For an unknown or broad theme-engine change, run the full catalog; for localized theme changes, test affected IDs; for other modules, run appropriate focused smoke checks and existing CI unit tests. Do not rerun an unchanged target SHA unless debugging infrastructure or explicitly requested.
+
+For AI analysis: first read JSON summaries and compare SHA, changed files, test results and image differences; download selected screenshots/videos only for new failures or visual changes. Never report a static Robolectric render as a live app test.

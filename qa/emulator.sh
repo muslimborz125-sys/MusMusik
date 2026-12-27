@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p qa-results
+AVD=MusMusikQA
+mode=${1:-run}
+boot() {
+  local snapshot=${1:-cold}
+  local opts=(-no-window -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -no-metrics)
+  if [[ "$snapshot" == clean ]]; then
+    opts+=(-snapshot clean_boot -no-snapshot-save)
+  else
+    opts+=(-no-snapshot-load -no-snapshot-save)
+  fi
+  nohup emulator -avd "$AVD" -accel on "${opts[@]}" > qa-results/emulator.log 2>&1 &
+  local pid=$!
+  echo "$pid" > qa-results/emulator.pid
+  if ! timeout 180 adb wait-for-device; then kill "$pid" || true; return 1; fi
+  for ((i=0;i<60;i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then tail -30 qa-results/emulator.log; return 1; fi
+    if [[ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
+      adb shell wm size 720x1280
+      adb shell wm density 240
+      adb shell input keyevent 82
+      adb shell getprop ro.product.cpu.abilist | tee qa-results/abi.txt
+      grep -q arm64-v8a qa-results/abi.txt
+      return
+    fi
+    sleep 3
+  done
+  kill "$pid" || true
+  return 1
+}
+if [[ ! -f "$HOME/.android/avd/$AVD.ini" ]]; then
+  echo no | avdmanager create avd --force --name "$AVD" --package "system-images;android-30;google_apis;x86_64" --device pixel
+fi
+if [[ "$mode" == snapshot ]]; then
+  boot cold
+  # Snapshot only a clean Android installation, before installing or adding test data.
+  if timeout 60 adb emu avd snapshot save clean_boot | tee qa-results/snapshot.txt && grep -q 'OK' qa-results/snapshot.txt; then
+    adb emu kill || true
+    sleep 5
+    echo "saved=true" >> "$GITHUB_OUTPUT"
+  else
+    adb emu kill || true
+    sleep 3
+    echo "saved=false" >> "$GITHUB_OUTPUT"
+  fi
+else
+  if [[ -d "$HOME/.android/avd/$AVD.avd/snapshots/clean_boot" ]] && boot clean; then
+    echo "Quick Boot: clean snapshot restored"
+  else
+    adb emu kill >/dev/null 2>&1 || true
+    sleep 2
+    boot cold
+  fi
+fi
