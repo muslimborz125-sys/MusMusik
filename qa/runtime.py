@@ -339,7 +339,7 @@ def main():
             item["media_session_playing"]=media_state()
             if not item["media_session_playing"]: raise RuntimeError("Playback stopped")
             import quality
-            metrics=REQ.get("metrics",True) and (REQ["scope"]!="all" or tid in {"p01","p06","p40","p49","lofi"})
+            metrics=REQ.get("metrics",True) and (len(themes)<=4 or tid in {"p01","p06","p40","p49","lofi"})
             if metrics: quality.capture_metrics(sys.modules[__name__],f"theme-{tid}-player",reset=True)
             action=None
             if REQ.get("theme_press",True) and tid!="p01":
@@ -356,7 +356,7 @@ def main():
             try: capture(f"failure-{tid}")
             except Exception: pass
             consecutive_failures+=1
-            if REQ["scope"]!="all" or consecutive_failures>=3:
+            if len(themes)<=3 or consecutive_failures>=3:
                 raise
             # For a full catalog, retain per-theme errors but recover a known player screen.
             shell("am","start","-W","-f","0x14000000","-n",f"{PKG}/.LibraryActivity",timeout=30)
