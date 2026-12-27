@@ -101,7 +101,7 @@ def search_theme(tid, name):
     shell("input", "text", name.replace(" ", "%s"))
     shell("input", "keyevent", "4")  # hide keyboard
     # Theme card title is below its artwork; scroll until title is visible.
-    click(text=name, scroll=True)
+    click(text=name, klass="android.widget.TextView", scroll=True)
     wait_for(lambda: active_theme()==tid, f"theme {tid} persisted", 15)
     capture(f"theme-{tid}-selected")
     shell("input", "keyevent", "4")
@@ -117,6 +117,7 @@ def record(tid, seconds=8):
     if monitor:
         proc=sp.Popen(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-f","pulse","-i",monitor,"-t",str(seconds+1),str(audio)],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
     try:
+        shell("rm","-f","/sdcard/qa-screen.mp4",check=False)
         shell("screenrecord","--size","720x1280","--bit-rate","1800000","--time-limit",str(seconds),"/sdcard/qa-screen.mp4",timeout=seconds+35)
         adb("pull","/sdcard/qa-screen.mp4",str(raw))
     finally:
@@ -154,14 +155,18 @@ def main():
     # Repeat-one + disable online metadata for reproducible isolated playback; themes still switched through UI.
     xml=b'<?xml version="1.0" encoding="utf-8"?><map><boolean name="auto_metadata" value="false"/><int name="repeat_mode" value="2"/></map>'
     adb("shell", f"run-as {PKG} sh -c 'cat > shared_prefs/musmusik.xml'", data=xml)
-    shell("mkdir","-p","/sdcard/Music")
-    adb("push","fixture/QA-Original-Test.mp3","/sdcard/Music/QA-Original-Test.mp3",timeout=45)
+    shell("mkdir","-p","/storage/emulated/0/Music")
+    adb("push","fixture/QA-Original-Test.mp3","/storage/emulated/0/Music/QA-Original-Test.mp3",timeout=45)
     REPORT["checks"]["audio_file_pushed"]=True
     try:
-        shell("am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Music/QA-Original-Test.mp3",timeout=20)
+        shell("am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///storage/emulated/0/Music/QA-Original-Test.mp3",timeout=20)
     except sp.TimeoutExpired:
         pass
-    wait_for(lambda:"QA-Original-Test" in shell("content","query","--uri","content://media/external/audio/media","--projection","_id:_display_name:title",timeout=10), "fixture indexed by MediaStore", 50)
+    def scanned_music():
+        rows=shell("content","query","--uri","content://media/external/audio/media","--projection","_id:_display_name:title:is_music:duration:is_pending:_data",timeout=10)
+        (OUT/"media-store.txt").write_text(rows)
+        return bool(re.search(r"QA-Original-Test[^\n]*is_music=1, duration=[1-9]\d*, is_pending=0",rows))
+    wait_for(scanned_music, "fixture indexed as non-pending music with duration", 60)
     REPORT["checks"]["media_indexed"]=True
     shell("am","start","-W","-n",f"{PKG}/.LibraryActivity",timeout=45)
     wait_for(lambda:node(dump(), rid="navLibrary"),"library launched")
@@ -170,7 +175,12 @@ def main():
     click(rid="navLibrary")
     try: click(rid="tabTracks")
     except RuntimeError: pass
-    click(text="QA-Original-Test",scroll=True)
+    def track_row():
+        hit=node(dump(),rid="text1")
+        if hit and "QA" in hit[0].get("text","") and "Original" in hit[0].get("text",""): return hit
+        return None
+    hit=wait_for(track_row,"QA music row in library",30)
+    shell("input","tap",*map(str,hit[1]))
     wait_for(media_state,"MusMusik media playback state=PLAYING",35)
     REPORT["checks"]["media_session_playing"]=True
     click(rid="nowPlayingBar")

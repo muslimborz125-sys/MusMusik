@@ -16,9 +16,24 @@ def catalog(root):
     return result
 
 def select(themes, request):
-    if request["scope"] == "all":
+    scope = request["scope"]
+    if scope not in {"all", "smoke", "focused", "auto"}:
+        raise ValueError(f"Unknown scope: {scope}")
+    if scope == "all":
         return list(themes.items())
-    chosen = request.get("theme_ids") or ["p01", "lofi", "p49"]
+    chosen = request.get("theme_ids")
+    if not chosen and scope == "auto":
+        files = [Path(p).name for p in request.get("changed_files", [])]
+        # Unknown or shared rendering changes require the full catalog.
+        broad = ("ThemePresets", "StudioCollection", "ThemeManager", "SceneArt", "ArtBackground",
+                 "WorldKeys", "KeyResponse", "ThemeChoices", "ThemePreviewView", "ArtFrames")
+        if not files or any(f.startswith(broad) for f in files):
+            return list(themes.items())
+        if all(f.startswith(("Metadata", "AiMetadata", "AudioFingerprint", "Library", "MiniPlayer")) for f in files):
+            chosen = ["p01"]  # existing metadata/unit tests are separate from runtime QA
+        else:
+            chosen = ["p01", "lofi", "p49"]
+    chosen = chosen or ["p01", "lofi", "p49"]
     if len(set(chosen)) != len(chosen) or any(t not in themes for t in chosen):
         raise ValueError("Invalid theme IDs")
     return [(t, themes[t]) for t in chosen]
