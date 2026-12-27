@@ -31,7 +31,36 @@ boot() {
   return 1
 }
 if [[ ! -f "$HOME/.android/avd/$AVD.ini" ]]; then
-  echo no | avdmanager create avd --force --name "$AVD" --package "system-images;android-30;google_apis;x86_64" --device pixel
+  mkdir -p "$HOME/.android/avd/$AVD.avd"
+  cat > "$HOME/.android/avd/$AVD.ini" <<EOF
+avd.ini.encoding=UTF-8
+path=$HOME/.android/avd/$AVD.avd
+path.rel=avd/$AVD.avd
+target=android-30
+EOF
+  cat > "$HOME/.android/avd/$AVD.avd/config.ini" <<'EOF'
+AvdId=MusMusikQA
+avd.ini.displayname=MusMusikQA
+avd.ini.encoding=UTF-8
+abi.type=x86_64
+disk.dataPartition.size=3G
+hw.cpu.arch=x86_64
+hw.cpu.ncore=2
+hw.gpu.enabled=yes
+hw.gpu.mode=swiftshader_indirect
+hw.keyboard=yes
+hw.lcd.density=240
+hw.lcd.height=1280
+hw.lcd.width=720
+hw.ramSize=3072
+hw.audioInput=yes
+hw.audioOutput=yes
+image.sysdir.1=system-images/android-30/google_apis/x86_64/
+tag.display=Google APIs
+tag.id=google_apis
+PlayStore.enabled=false
+skin.dynamic=yes
+EOF
 fi
 if [[ "$mode" == snapshot ]]; then
   boot cold

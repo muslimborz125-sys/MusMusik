@@ -56,32 +56,32 @@ jobs:
             app/src/main/java/com/musmusik/app/ThemePresets.kt
             app/src/main/java/com/musmusik/app/StudioCollection.kt
           sparse-checkout-cone-mode: false
-      - name: Check KVM and Android tools
-        id: sdk
+      - name: Check KVM device
         run: |
-          set -euo pipefail
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
-          emulator -accel-check | tee qa-results/kvm.txt
-          emulator -version | head -1
-          command -v adb sdkmanager avdmanager ffmpeg
-          echo "image_path=$ANDROID_HOME/system-images/android-30/google_apis/x86_64" >> "$GITHUB_OUTPUT"
-          version=$(emulator -version | head -1 | sha256sum | cut -c1-12)
-          echo "avd_key=avd-v1-$RUNNER_OS-${ImageVersion:-unknown}-$version-api30-r16" >> "$GITHUB_OUTPUT"
+          ls -l /dev/kvm
       - uses: actions/cache@v4
         with:
-          path: ${{ steps.sdk.outputs.image_path }}
-          key: android-api30-google-apis-x86_64-r16
-      - name: Install system image if absent
+          path: ~/qa-android-sdk
+          key: qa-sdk-linux-emu16970787-platform37.0.3-api30-r16-v1
+      - name: Install pinned official Android SDK packages
+        id: sdk
         run: |
-          test -f "$ANDROID_HOME/system-images/android-30/google_apis/x86_64/system.img" || sdkmanager "system-images;android-30;google_apis;x86_64"
-          grep 'ro.product.cpu.abilist=' "$ANDROID_HOME/system-images/android-30/google_apis/x86_64/build.prop" || true
+          bash qa/sdk.sh
+          echo "avd_key=avd-v2-$RUNNER_OS-${ImageVersion:-unknown}-emu16970787-api30-r16" >> "$GITHUB_OUTPUT"
+      - name: Verify KVM acceleration and Android ABI
+        run: |
+          emulator -accel-check | tee qa-results/kvm.txt
+          emulator -version | head -1
+          adb version
+          grep 'ro.product.cpu.abilist=' "$ANDROID_HOME/system-images/android-30/google_apis/x86_64/build.prop"
       - name: Configure local audio capture and fixture
         run: |
           set -euo pipefail
-          if ! command -v pulseaudio || ! command -v pactl; then
+          if ! command -v pulseaudio || ! command -v pactl || ! command -v ffmpeg; then
             sudo apt-get update -qq
-            sudo apt-get install -y pulseaudio pulseaudio-utils
+            sudo apt-get install -y pulseaudio pulseaudio-utils ffmpeg
           fi
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=qa_sink
