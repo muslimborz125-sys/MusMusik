@@ -143,22 +143,39 @@ def tone_scores(path):
         return result
     except Exception: return {}
 
+def live_wav_slice(source, start, end, dest):
+    """QEMU WAV headers may remain unfinalized until exit; copy complete PCM frames."""
+    import struct
+    with source.open("rb") as f:
+        header=f.read(4096)
+        if header[:4]!=b"RIFF" or header[8:12]!=b"WAVE": return False
+        fmt=header.find(b"fmt ",12)
+        data=header.find(b"data",12)
+        if fmt<0 or data<0: return False
+        code, channels, rate, _bytes, align, bits=struct.unpack_from("<HHIIHH",header,fmt+8)
+        if code!=1 or bits!=16 or not align: return False
+        offset=data+8
+        first=offset+max(0,(start-offset)//align)*align
+        last=offset+max(0,(end-offset)//align)*align
+        if last<=first: return False
+        f.seek(first); raw=f.read(last-first)
+    with wave.open(str(dest),"wb") as w:
+        w.setparams((channels,bits//8,rate,0,"NONE","not compressed"))
+        w.writeframes(raw)
+    return True
+
 def record(tid, seconds=8):
     video=OUT/f"theme-{tid}-video.mp4"
     raw=OUT/f"theme-{tid}-screen.mp4"
     audio=OUT/f"theme-{tid}-capture.wav"
-    monitor = os.environ.get("QA_PULSE_MONITOR")
-    proc=None
-    if monitor:
-        proc=sp.Popen(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-f","pulse","-i",monitor,"-t",str(seconds+1),str(audio)],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
-    try:
-        shell("rm","-f","/sdcard/qa-screen.mp4",check=False)
-        shell("screenrecord","--size","720x1280","--bit-rate","1800000","--time-limit",str(seconds),"/sdcard/qa-screen.mp4",timeout=seconds+35)
-        adb("pull","/sdcard/qa-screen.mp4",str(raw))
-    finally:
-        if proc:
-            try: proc.wait(timeout=15)
-            except sp.TimeoutExpired: proc.terminate(); proc.wait(timeout=5)
+    host=Path(os.environ.get("QA_WAV_CAPTURE","/tmp/qa-host-audio.wav"))
+    start=host.stat().st_size if host.exists() else 0
+    shell("rm","-f","/sdcard/qa-screen.mp4",check=False)
+    shell("screenrecord","--size","720x1280","--bit-rate","1800000","--time-limit",str(seconds),"/sdcard/qa-screen.mp4",timeout=seconds+35)
+    end=host.stat().st_size if host.exists() else 0
+    adb("pull","/sdcard/qa-screen.mp4",str(raw))
+    if host.exists():
+        live_wav_slice(host,start,end,audio)
     has_audio=False; mean_db=None; scores={}
     if audio.exists() and audio.stat().st_size>10000:
         p=sp.run(["ffmpeg","-hide_banner","-i",str(audio),"-af","volumedetect","-f","null","-"],capture_output=True,text=True,timeout=20)
@@ -176,7 +193,7 @@ def record(tid, seconds=8):
     if len(hashes)<2: raise RuntimeError("Video has fewer than two decoded frames")
     if video.exists(): raw.unlink()
     if audio.exists() and has_audio: audio.unlink()
-    return {"video":path.name,"decoded_frames":len(hashes),"distinct_frames":len(set(hashes)),"captured_audio_non_silent":has_audio,"mean_audio_dBFS":mean_db,"fixture_tone_scores":scores}
+    return {"video":path.name,"decoded_frames":len(hashes),"distinct_frames":len(set(hashes)),"captured_audio_non_silent":has_audio,"mean_audio_dBFS":mean_db,"fixture_tone_scores":scores,"qemu_pcm_bytes":end-start}
 
 def main():
     themes=select(catalog("target-source"),REQ)
@@ -231,7 +248,8 @@ def main():
         raise RuntimeError(f"Playback timer not advancing: {before}, {after}")
     (OUT/"audio-flinger.txt").write_text(shell("dumpsys","media.audio_flinger"))
     (OUT/"android-audio.txt").write_text(shell("dumpsys","audio"))
-    (OUT/"pulse-sink-inputs.txt").write_bytes(cmd("pactl","list","short","sink-inputs",check=False))
+    for _ in range(5): shell("input","keyevent","24")
+    time.sleep(2)
     consecutive_failures=0
     for tid, name in themes:
         print(f"Testing {tid}: {name}",flush=True)
