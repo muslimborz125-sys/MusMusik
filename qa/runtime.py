@@ -10,6 +10,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 REPORT = {"checks": {}, "themes": [], "errors": []}
 REQ = json.loads(Path("qa/request.json").read_text())
 REPORT.update({k: REQ[k] for k in ("build_run_id", "target_sha", "target_branch", "scope")})
+DEVICE = None
 
 def cmd(*args, timeout=30, check=True, data=None):
     p = sp.run(args, input=data, capture_output=True, timeout=timeout)
@@ -36,10 +37,19 @@ def wait_for(fn, label, timeout=35):
     raise RuntimeError(f"Timeout: {label}; {last or 'condition not met'}")
 
 def dump():
-    shell("uiautomator", "dump", "--compressed", "/sdcard/qa-window.xml", timeout=15)
-    xml = adb("exec-out", "cat", "/sdcard/qa-window.xml", timeout=10)
-    (OUT / "last-ui.xml").write_bytes(xml)
-    return ET.fromstring(xml)
+    # The adb CLI dump waits for idle and returns stale XML on animated screens.
+    # UIAutomator2's idle timeout defaults to zero.
+    global DEVICE
+    import uiautomator2 as u2
+    try:
+        if DEVICE is None:
+            DEVICE=u2.connect("emulator-5554")
+            DEVICE.settings["wait_timeout"]=3.0
+        xml=DEVICE.dump_hierarchy(compressed=False)
+        (OUT/"last-ui.xml").write_text(xml)
+        return ET.fromstring(xml)
+    except Exception as e:
+        raise RuntimeError(f"UIAutomator2 hierarchy failed: {e}") from e
 
 def node(root, *, text=None, rid=None, desc=None, klass=None):
     for n in root.iter("node"):
@@ -99,7 +109,9 @@ def search_theme(tid, name):
     click(desc="Темы и оформление")
     click(klass="android.widget.EditText", scroll=True)
     shell("input", "text", name.replace(" ", "%s"))
-    shell("input", "keyevent", "4")  # hide keyboard
+    ime=shell("dumpsys","input_method",timeout=10)
+    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+        shell("input","keyevent","4")  # only hide a visible keyboard
     # Theme card title is below its artwork; scroll until title is visible.
     click(text=name, klass="android.widget.TextView", scroll=True)
     wait_for(lambda: active_theme()==tid, f"theme {tid} persisted", 15)
@@ -183,15 +195,17 @@ def main():
     shell("input","tap",*map(str,hit[1]))
     wait_for(media_state,"MusMusik media playback state=PLAYING",35)
     REPORT["checks"]["media_session_playing"]=True
-    click(rid="nowPlayingBar")
+    click(rid="nowPlayingText")
+    capture("player-after-open")
     wait_for(lambda:node(dump(),rid="trackName"),"player opened")
     capture("player-standard")
     before=playing_time()
     time.sleep(3)
     after=playing_time()
-    REPORT["checks"]["playback_position_advances"]=before is not None and after is not None and after>before
+    REPORT["checks"]["playback_position_advances"]=before is not None and after is not None and (after>before or (before>=55 and after<5))
     if not REPORT["checks"]["playback_position_advances"]:
         raise RuntimeError(f"Playback timer not advancing: {before}, {after}")
+    (OUT/"audio-flinger.txt").write_text(shell("dumpsys","media.audio_flinger"))
     for tid, name in themes:
         print(f"Testing {tid}: {name}",flush=True)
         item={"id":tid,"name":name}

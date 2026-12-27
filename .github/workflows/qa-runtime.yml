@@ -120,6 +120,11 @@ jobs:
             ~/.android/avd/MusMusikQA.avd
             ~/.android/avd/MusMusikQA.ini
           key: ${{ steps.sdk.outputs.avd_key }}
+      - name: Install pinned no-idle UIAutomator2 client
+        run: |
+          python -m venv "$RUNNER_TEMP/qa-python"
+          "$RUNNER_TEMP/qa-python/bin/pip" install --disable-pip-version-check uiautomator2==3.15.4
+          echo "$RUNNER_TEMP/qa-python/bin" >> "$GITHUB_PATH"
       - name: Boot real Android and run UI tests
         run: |
           bash qa/emulator.sh run
