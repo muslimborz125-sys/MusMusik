@@ -1,0 +1,155 @@
+name: Native visual QA
+
+on:
+  push:
+    branches: [qa/native-polish-4ed44b6]
+    paths:
+      - '.github/workflows/native-visual.yml'
+      - 'qa/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: musmusik-native-visual
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      QA_OUT: qa-results
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate requested APK provenance
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          run_id=$(jq -er '.build_run_id | numbers' qa/request.json)
+          sha=$(jq -er '.target_sha | select(test("^[a-f0-9]{40}$"))' qa/request.json)
+          branch=$(jq -er '.target_branch | strings' qa/request.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" | jq '{id,name,conclusion,head_sha,head_branch,html_url}' > qa-results/build-run.json
+          jq -e --arg sha "$sha" --arg branch "$branch" '.name=="Build APK" and .conclusion=="success" and .head_sha==$sha and .head_branch==$branch' qa-results/build-run.json
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "avd_cache=$(jq -r '.cache_avd // false' qa/request.json)" >> "$GITHUB_OUTPUT"
+          api=$(jq -er '(.api_level // 30) | select(.==30 or .==34)' qa/request.json)
+          w=$(jq -er '(.device.width // 720) | select(.>=480 and .<=1080 and .%2==0)' qa/request.json)
+          h=$(jq -er '(.device.height // 1280) | select(.>=800 and .<=2400 and .%2==0)' qa/request.json)
+          d=$(jq -er '(.device.density // 240) | select(.>=160 and .<=480)' qa/request.json)
+          printf 'QA_API=%s\nQA_WIDTH=%s\nQA_HEIGHT=%s\nQA_DENSITY=%s\n' "$api" "$w" "$h" "$d" >> "$GITHUB_ENV"
+          printf 'api=%s\nwidth=%s\nheight=%s\ndensity=%s\n' "$api" "$w" "$h" "$d" >> "$GITHUB_OUTPUT"
+          echo "baseline_run=$(jq -r '.baseline_run_id // empty' qa/request.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: MusMusik-APK
+          run-id: ${{ steps.request.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: apk
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.sha }}
+          path: target-source
+          persist-credentials: false
+          sparse-checkout: |
+            app/src/main/java/com/musmusik/app/ThemePresets.kt
+            app/src/main/java/com/musmusik/app/StudioCollection.kt
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        if: steps.request.outputs.baseline_run != ''
+        continue-on-error: true
+        with:
+          pattern: MusMusik-runtime-QA-*
+          run-id: ${{ steps.request.outputs.baseline_run }}
+          github-token: ${{ github.token }}
+          path: baseline
+          merge-multiple: true
+      - name: Check KVM device
+        run: |
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          ls -l /dev/kvm
+      - uses: actions/cache/restore@v4
+        id: sdk-cache
+        with:
+          path: ~/qa-android-sdk
+          key: ${{ steps.request.outputs.api == '30' && 'qa-sdk-linux-emu16970787-platform37.0.3-api30-r16-v1' || 'qa-sdk-linux-emu16970787-platform37.0.3-api34-r14-v1' }}
+      - name: Install pinned official Android SDK packages
+        id: sdk
+        run: |
+          bash qa/sdk.sh
+          echo "avd_key=avd-v3-$RUNNER_OS-${ImageVersion:-unknown}-emu16970787-api$QA_API-$QA_WIDTH-$QA_HEIGHT-$QA_DENSITY" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ~/qa-android-sdk
+          key: ${{ steps.request.outputs.api == '30' && 'qa-sdk-linux-emu16970787-platform37.0.3-api30-r16-v1' || 'qa-sdk-linux-emu16970787-platform37.0.3-api34-r14-v1' }}
+      - name: Verify KVM acceleration and Android ABI
+        run: |
+          emulator -accel-check | tee qa-results/kvm.txt
+          adb version
+          grep 'ro.product.cpu.abilist=' "$ANDROID_HOME/system-images/android-$QA_API/google_apis/x86_64/build.prop"
+      - name: Configure deterministic audio fixture and QEMU WAV capture
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg || ! ldconfig -p | grep -q 'libpulse.so.0'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg libpulse0
+          fi
+          printf 'QA_WAV_CAPTURE=%s\nQEMU_WAV_PATH=%s\n' "$RUNNER_TEMP/qa-host-audio.wav" "$RUNNER_TEMP/qa-host-audio.wav" >> "$GITHUB_ENV"
+          emulator -version | head -1
+          python qa/fixture.py fixture
+          ffmpeg -hide_banner -loglevel error -y -stream_loop 2 -i fixture/source.wav -metadata title=QA-Original-Test -metadata artist=MusMusik-QA -metadata album=QA-Fixture -c:a libmp3lame -b:a 128k fixture/QA-Original-Test.mp3
+          ffmpeg -hide_banner -loglevel error -y -stream_loop 1 -i fixture/source-alt.wav -metadata title=QA-Tempo-Test -metadata artist=MusMusik-QA -metadata album=QA-Fixture -c:a libmp3lame -b:a 128k fixture/QA-Tempo-Test.mp3
+          sha256sum fixture/QA-*.mp3 > qa-results/fixture.sha256
+          sha256sum apk/*.apk > qa-results/apk.sha256
+          python qa/plan.py target-source qa/request.json | tee qa-results/test-plan.json
+      - uses: actions/cache/restore@v4
+        id: avd
+        if: steps.request.outputs.avd_cache == 'true'
+        with:
+          path: |
+            ~/.android/avd/MusMusikQA.avd
+            ~/.android/avd/MusMusikQA.ini
+          key: ${{ steps.sdk.outputs.avd_key }}
+      - name: Prepare optional clean snapshot
+        id: snapshot
+        continue-on-error: true
+        if: steps.request.outputs.avd_cache == 'true' && steps.avd.outputs.cache-hit != 'true'
+        run: bash qa/emulator.sh snapshot
+      - uses: actions/cache/save@v4
+        if: steps.snapshot.outputs.saved == 'true'
+        continue-on-error: true
+        with:
+          path: |
+            ~/.android/avd/MusMusikQA.avd
+            ~/.android/avd/MusMusikQA.ini
+          key: ${{ steps.sdk.outputs.avd_key }}
+      - name: Install pinned no-idle UIAutomator2 client
+        run: |
+          python -m venv "$RUNNER_TEMP/qa-python"
+          "$RUNNER_TEMP/qa-python/bin/pip" install --disable-pip-version-check uiautomator2==3.15.4
+          echo "$RUNNER_TEMP/qa-python/bin" >> "$GITHUB_PATH"
+      - name: Boot real Android and run UI tests
+        run: |
+          bash qa/emulator.sh run
+          python qa/runtime.py
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MusMusik-runtime-QA-${{ steps.request.outputs.sha }}-${{ github.run_attempt }}
+          path: qa-results/
+          retention-days: 14
+          if-no-files-found: warn

@@ -340,6 +340,9 @@ def main():
             if not item["media_session_playing"]: raise RuntimeError("Playback stopped")
             import quality
             metrics=REQ.get("metrics",True) and (len(themes)<=4 or tid in {"p01","p06","p40","p49","lofi"})
+            if REQ.get("benchmark"):
+                import benchmark
+                benchmark.measure(sys.modules[__name__],tid)
             if metrics: quality.capture_metrics(sys.modules[__name__],f"theme-{tid}-player",reset=True)
             action=None
             if REQ.get("theme_press",True) and tid!="p01":
