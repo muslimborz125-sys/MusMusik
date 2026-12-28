@@ -29,7 +29,7 @@ if (root/"before").exists():
     pairs=[(root/"before"/f.name,f) for f in files if (root/"before"/f.name).exists()]
     sheet(pairs,2,450,"comparison")
     print("Matched pairs",len(pairs))
-for pattern in ["theme-*-video.mp4","supplement/*feedback-high-video.mp4","supplement/*visualizer-active-video.mp4",
+for pattern in ["theme-*-video.mp4","interaction-*-video.mp4","clicks.json","supplement/*feedback-high-video.mp4","supplement/*visualizer-active-video.mp4",
                 "interaction-*-queue-order.png","*summary.json","supplement/*summary.json","*plain*.json"]:
     for f in root.glob(pattern):
         shutil.copy(f,target/f.name)
@@ -38,3 +38,8 @@ for pattern in ["theme-*-video.mp4","supplement/*feedback-high-video.mp4","suppl
             print(f.name,j.get('errors'),j.get('counts'))
             for row in j.get("checks",[]) if isinstance(j.get("checks"),list) else []:
                 print(row["id"],row.get("status"),row.get("reason",""))
+
+for m in root.glob("**/quality-metrics/*-plain-*.txt"):
+    side = "base" if "before" in m.parts else "current"
+    if m.name.endswith(("gfxinfo.txt","meminfo.txt","cpuinfo.txt")):
+        shutil.copy(m,target/(side+"-"+m.name))

@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - id: list
         run: |
-          parts=$(jq -c 'if .scope == "all" then ["catalog","signal","controls","lab"] else ["targeted"] end' qa/request.json)
+          parts=$(jq -c '.parts // (if .scope == "all" then ["catalog","signal","controls","lab"] else ["targeted"] end)' qa/request.json)
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
           echo "studio=$(jq -r '.studio != false' qa/request.json)" >> "$GITHUB_OUTPUT"
   runtime:
@@ -65,6 +65,7 @@ jobs:
           jq -e --arg sha "$sha" --arg branch "$branch" '.name=="Build APK" and .conclusion=="success" and .head_sha==$sha and .head_branch==$branch' qa-results/build-run.json
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "library=$(jq -r '.library != false' qa/request.json)" >> "$GITHUB_OUTPUT"
           echo "covers=$(jq -r '.compact_covers // false' qa/request.json)" >> "$GITHUB_OUTPUT"
           echo "avd_cache=$(jq -r '.cache_avd // false' qa/request.json)" >> "$GITHUB_OUTPUT"
           api=$(jq -er '(.api_level // 30) | select(.==30 or .==34)' qa/request.json)
@@ -195,8 +196,11 @@ jobs:
         if: matrix.part == 'signal'
         run: |
           QA_OUT=qa-results/supplement python qa/signal_checks.py
+      - name: Material transients and restored queue order
+        if: matrix.part == 'materials'
+        run: python qa/material_checks.py
       - name: Local covers, long titles, real MediaStore and compact screens
-        if: matrix.part == 'lab' || (matrix.part == 'targeted' && steps.request.outputs.covers == 'true')
+        if: (matrix.part == 'lab' && steps.request.outputs.library == 'true') || (matrix.part == 'targeted' && steps.request.outputs.covers == 'true')
         run: |
           QA_OUT=qa-results/library python qa/library_matrix.py
       - name: Prepare Dot captures

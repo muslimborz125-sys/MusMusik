@@ -9,6 +9,8 @@ if part == 'lab':
              interaction_mode="none", theme_press=False)
 elif part == 'catalog':
     r.update(scope="focused",theme_ids=["summer"],catalog_stills=True,interaction_mode="none")
+elif part == 'materials':
+    r.update(scope="focused",theme_ids=["p13","p02"],interaction_mode="none")
 elif part == 'signal':
     r.update(scope="focused",theme_ids=["p13"],interaction_mode="none")
 elif part == 'controls':

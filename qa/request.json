@@ -1,8 +1,14 @@
 {
-  "build_run_id": 52381820496,
-  "target_sha": "48cb156052dfb8886f3ff688b0116db10d8cced7",
+  "build_run_id": 52398149504,
+  "target_sha": "afded5a87f5a19cd61af85a82f90bb61e748dc1b",
   "target_branch": "design/material-worlds-1a289f0",
-  "scope": "all",
+  "scope": "focused",
+  "parts": [
+    "lab",
+    "catalog",
+    "materials"
+  ],
+  "library": false,
   "api_level": 30,
   "theme_press": true,
   "studio": false
