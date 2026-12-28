@@ -206,10 +206,16 @@ internal class ArtTrack {
                 c.restore()
             }
         }
-        c.translate(x,0f)
+        val thumbY = if (key == "dunes") -4f + 3.8f*sin(x*.087f) + 1.4f*sin(x*.052f) else 0f
+        c.translate(x,thumbY)
         val scale = if (dragging && motion) 1.16f else 1f
         c.scale(scale,scale)
         when(key) {
+            "level" -> {
+                c.drawRect(-5f,-9f,5f,9f,fill(bg))
+                c.drawRect(-4f,-8f,4f,8f,fill(fg))
+                c.drawRect(-2f,-6f,2f,6f,fill(a))
+            }
             "lamp" -> {
                 val pulse = .9f + .1f*cos(t*2.7f)
                 c.drawCircle(0f,1f,11f*pulse,fill(withAlpha(a,57)))
@@ -239,7 +245,7 @@ internal class ArtTrack {
             }
             "bloom","sunflower" -> flower(c,0f,0f,8.5f,if(key=="bloom") 5 else 11,
                 if(key=="bloom") 0xffff9bb6.toInt() else 0xffffc522.toInt(), if(key=="bloom") white else 0xff744623.toInt())
-            "fader","tape","film","photo","ruler","sumi","level","signal" -> {
+            "fader","tape","film","photo","ruler","sumi","signal" -> {
                 c.drawRoundRect(-6.5f,-11f,6.5f,11f,1.8f,1.8f,fill(bg))
                 c.drawRoundRect(-5f,-10f,5f,10f,1.2f,1.2f,fill(if (key=="sumi") 0xffc3261c.toInt() else a))
                 c.drawLine(0f,-7f,0f,7f,line(ThemeCustomization.contrastText(p.color),if (key=="film") 2.4f else 1.6f))
@@ -253,8 +259,9 @@ internal class ArtTrack {
                 c.drawLine(-4f,-4f,3f,3f,line(withAlpha(white,140),1f))
             }
             "stars" -> {
+                c.drawCircle(0f,0f,6f,fill(bg))
                 for(i in 0..3) {
-                    c.drawOval(-1.3f,-10f,1.3f,10f,fill(if(i%2==0) white else a))
+                    c.drawOval(-1.8f,-10f,1.8f,10f,fill(if(i%2==0) white else a))
                     c.rotate(45f)
                 }
             }

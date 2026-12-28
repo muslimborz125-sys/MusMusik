@@ -32,6 +32,10 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
             "plasma","wash","glaze","pearl","filigree" -> 640L
             "satellite","frost","dash","amber","obsidian","fiber","mercury","horizon","prism","pigment" -> 520L
             "pixel","glitch","bakelite","cement","album" -> 290L
+            "marble","sandstone","leather","lead" -> 380L
+            "crystal","starlight","toffee" -> 455L
+            "tunnel","uv","sign","cad" -> 315L
+            "impasto","sumi","noir" -> 430L
             else -> 360L
         }
 

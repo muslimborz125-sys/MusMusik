@@ -32,7 +32,7 @@ internal fun KeyPainter.drawWorldSurface() {
         }
         "frost","uv" -> {
             val ice=t.controlFinish=="frost"
-            halo(50f,50f,49f,if(ice) 0x008785 else 0x9b2eef,146)
+            halo(50f,50f,49f,if(ice) 0x008785 else 0x9b2eef,if (ice) 109 else 128)
             for(i in 0..6) {
                 val wave=Path().apply {
                     moveTo(4f+i*.65f,75f-i*4)
@@ -58,7 +58,7 @@ internal fun KeyPainter.drawWorldSurface() {
                     moveTo(90f-i,42f+i*2)
                     cubicTo(95f,90f,42f,105f-i*3,14f,82f-i)
                 }
-                c.drawPath(path,ink(0xbbff00,1.3f,204-i*16))
+                c.drawPath(path,ink(0xc8ff3b,1.1f,193-i*16))
             }
         }
         "sign" -> {
@@ -262,15 +262,15 @@ private fun KeyPainter.consoleKey() {
 private fun KeyPainter.lens() {
     when(t.controlFinish) {
         "amber" -> {
-            halo(50f,50f,50f,0xff651a,223)
-            c.drawCircle(50f,50f,39f,ramp(0xfff6b6,0xffc549,0xff985b,0xff650b,from=15f,to=85f))
+            halo(50f,50f,50f,0xd65b22,138)
+            c.drawCircle(50f,50f,39f,ramp(0xffedb5,0xf6c382,0xe6884c,0xa44b2a,from=15f,to=85f))
             c.drawArc(11f,11f,89f,89f,190f,145f,false,ink(0xfffbd7,2.3f))
             for(i in 0..3) c.drawLine(11f+i*6,71f+i*5,89f-i*6,71f+i*5,ink(0x6a2a19,1.5f+i*.54f,205))
         }
         "pearl" -> {
-            halo(40f,40f,40f,0xffceff,237)
-            halo(58f,58f,42f,0x9cdbff,237)
-            for(i in 6 downTo 0) c.drawCircle(50f,50f,34f+i*2,ramp(0xffdaff,0xe3fbff,0xd398ff,tilt=18f).apply {
+            halo(40f,40f,40f,0xffceff,164)
+            halo(58f,58f,42f,0x9cdbff,142)
+            for(i in 3 downTo 0) c.drawCircle(50f,50f,34f+i*3,ramp(0xffdaff,0xe3fbff,0xd398ff,tilt=18f).apply {
                 alpha=if(i==0) 228 else (7-i)*7
             })
             c.drawOval(27f,23f,62f,36f,solid(0xffffff,96))
@@ -278,18 +278,18 @@ private fun KeyPainter.lens() {
         "crystal" -> {
             c.drawCircle(50f,50f,44f,ramp(0xe5ffff,0xc0eaff,0x2755a2,0xa6ffff,tilt=27f).apply { alpha=103 })
             c.drawCircle(50f,50f,43f,ramp(0xffffff,0x5bddff,0x1e4294,0xfaffff,tilt=24f).apply {
-                style=Paint.Style.STROKE; strokeWidth=5f; alpha=181
+                style=Paint.Style.STROKE; strokeWidth=3.2f; alpha=198
             })
             c.drawArc(9f,9f,91f,91f,201f,72f,false,ink(0xffffff,2.4f,229))
-            c.drawArc(16f,16f,84f,84f,8f,75f,false,ink(0xa8ffff,3f,155))
+            c.drawArc(16f,16f,84f,84f,8f,75f,false,ink(0xa8ffff,1.8f,142))
         }
         "toffee" -> {
             val bean=Path().apply {
                 moveTo(36f,8f); cubicTo(89f,0f,109f,53f,77f,80f)
                 cubicTo(28f,119f,1f,71f,9f,37f); quadTo(14f,13f,36f,8f)
             }
-            c.drawPath(bean,radial(33f,22f,73f,0xffbada,0xff367d,0xda014c,0x940828,0xff639b))
-            c.drawArc(17f,16f,69f,70f,200f,59f,false,ink(0xffe6f4,6f,209))
+            c.drawPath(bean,radial(33f,22f,73f,0xffcfdd,0xf75081,0xcf174e,0x9b163e,0xff85aa))
+            c.drawArc(17f,16f,69f,70f,200f,59f,false,ink(0xffe6f4,4f,196))
             c.drawCircle(50f,16f,3.8f,solid(0xffffff))
             c.drawArc(18f,17f,86f,84f,44f,66f,false,ink(0xff87a1,3.5f))
         }
@@ -301,7 +301,7 @@ private fun KeyPainter.lens() {
             }
             c.drawPath(drop,ramp(0x1f2737,0xffffff,0xc1dbff,0xffffff,0x6c7788,0x1c1d26,0xffffff,from=16f,to=95f,tilt=15f))
             c.drawPath(drop,ink(0xe2faff,2f,176))
-            c.drawArc(15f,26f,78f,84f,161f,91f,false,ink(0xffffff,4f,218))
+            c.drawArc(15f,26f,78f,84f,161f,91f,false,ink(0xffffff,2.4f,192))
             c.drawCircle(88f,79f,6f,radial(86f,77f,8f,0xffffff,0x3a4659,0xffffff))
         }
     }

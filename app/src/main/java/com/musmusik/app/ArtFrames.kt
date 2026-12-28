@@ -121,9 +121,16 @@ internal class ArtFrames {
                 for(i in 0..3) c.drawRect(114f,43f+i*7f,181f,48f+i*7f,fill(blend(t.accent,t.background,i*.24f)))
                 for(i in 0..2) c.drawLine(82f,76f+7*i,181f,76f+7*i,stroke(0xff755538.toInt(),.9f))
                 c.drawRoundRect(27f,99f,173f,140f,18f,18f,fill(0xff20201f.toInt()))
+                val supply = sqrt(92f + 276f * (1f - f))
+                val takeUp = sqrt(92f + 276f * f)
+                // Common outer tangent follows the changing pack radii.
+                val nx = (supply - takeUp) / 82f
+                val ny = sqrt(1f - nx*nx)
+                c.drawLine(59f + supply*nx,119f + supply*ny,141f + takeUp*nx,119f + takeUp*ny,
+                    stroke(0xffac7c54.toInt(),1.7f))
                 for (i in 0..1) {
                     val x=if (i==0) 59f else 141f
-                    val radius=sqrt(92f+276f*(if (i==0) 1f-f else f))
+                    val radius=if(i==0) supply else takeUp
                     c.drawCircle(x,119f,19f,fill(0xff9d6943.toInt()))
                     c.drawCircle(x,119f,radius,fill(0xff161418.toInt()))
                     c.drawCircle(x,119f,9f,fill(0xffeee3c5.toInt()))
@@ -136,7 +143,6 @@ internal class ArtFrames {
                     }
                     c.restore()
                 }
-                c.drawRect(82f,117f,118f,120f,fill(0xff5d3c21.toInt()))
                 for(i in 0..3) {
                     val x=if(i%2==0) 11f else 189f
                     val y=if(i<2) 32f else 166f
@@ -147,7 +153,10 @@ internal class ArtFrames {
                 for(i in 0..3) c.drawCircle(54f+i*31f,162f,4f,fill(Color.BLACK))
             }
             "print" -> {
-                if(t.controlFinish=="album") c.rotate(-4f,100f,100f)
+                if (t.controlFinish=="album") {
+                    c.scale(.965f,.965f,100f,100f)
+                    c.rotate(-4f,100f,100f)
+                }
                 c.drawRect(12f,14f,194f,197f,fill(0x65000000))
                 c.drawRect(9f,9f,191f,192f,fill(0xfff9f1df.toInt()))
                 rect.set(16f,16f,184f,174f)

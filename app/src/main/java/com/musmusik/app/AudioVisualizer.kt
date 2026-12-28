@@ -508,10 +508,10 @@ class VisualizerView @JvmOverloads constructor(
                     p.color = ThemeUi.blend(theme.surface, theme.background, .5f)
                     c.drawRect(ox - w * .228f, h * .81f, ox + w * .228f, h * .98f, p)
                     p.color = theme.textPrimary
-                    p.textSize = min(h * .124f, w * .052f)
+                    p.textSize = min(h * .148f, w * .056f)
                     p.textAlign = Paint.Align.CENTER
                     p.typeface = android.graphics.Typeface.MONOSPACE
-                    c.drawText(if (i == 0) "LOW" else "MID • HIGH", ox, h * .947f, p)
+                    c.drawText(if (i == 0) "LOW" else "MID • HIGH", ox, h * .954f, p)
                 }
             }
             AppTheme.VIS_FREQUENCY_BAND -> {

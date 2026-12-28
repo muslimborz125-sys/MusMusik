@@ -15,7 +15,7 @@ internal val AppTheme.stoneSplit get() = playerLayout == AppTheme.LAYOUT_SPLIT &
 internal val AppTheme.botanicalSplit get() = playerLayout == AppTheme.LAYOUT_SPLIT && backgroundStyle == "scene_d5"
 internal val AppTheme.wideSceneArt get() = playerLayout == StudioCollection.SCENE &&
     (backgroundStyle == "silver_lines" || backgroundStyle == "scene_a0" || backgroundStyle == "scene_d4" ||
-        backgroundStyle == "scene_d2" || backgroundStyle == "scene_g4")
+        backgroundStyle == "scene_d2" || backgroundStyle == "scene_g4" || backgroundStyle == "scene_e7")
 internal val AppTheme.submerged get() = playerLayout == StudioCollection.ORBIT && backgroundStyle == "scene_c0"
 internal val AppTheme.cherryGrove get() = backgroundStyle == "scene_b1"
 

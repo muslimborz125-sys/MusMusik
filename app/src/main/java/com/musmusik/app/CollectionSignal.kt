@@ -141,9 +141,9 @@ internal class CollectionSignal {
         for (i in 0..2) {
             val reach = r+gap*(.18f+.27f*i+.14f*low)
             val weight = max(1.2f,r*.012f)
-            c.drawCircle(cx,cy,reach,pen(color,44+((1-i*.22f)*75f*low).toInt(),weight))
+            c.drawCircle(cx,cy,reach,pen(color,26+((1-i*.22f)*82f*low).toInt(),weight))
             arc.set(cx-reach,cy-reach,cx+reach,cy+reach)
-            for(j in 0..3) c.drawArc(arc,16f+j*90f,12f+36f*high,false,pen(color,127-i*24,weight*1.48f))
+            for(j in 0..3) c.drawArc(arc,16f+j*90f,12f+36f*high,false,pen(color,105-i*23,weight*1.36f))
         }
     }
 
@@ -162,7 +162,7 @@ internal class CollectionSignal {
                     c.drawLine(x,y,cx+(reach+.15f*gap)*cos(a+.05f),cy+(reach+.15f*gap)*sin(a+.05f),pen(detail,168,1.6f))
             }
             path.close()
-            c.drawPath(path,pen(if(i==1) detail else color,145-i*20,max(1.2f,gap*.025f)))
+            c.drawPath(path,pen(if(i==1) detail else color,if(i==1) 146 else 91,max(1.2f,gap*.025f)))
         }
     }
 

@@ -1083,7 +1083,9 @@ class ArtworkView @JvmOverloads constructor(
                     color = alpha(theme.accent, 150)
                     strokeWidth = dp(1.2f)
                 }
-                canvas.drawRoundRect(innerRect, dp(2f), dp(2f), inner)
+                if (theme.controlFinish != "velvet" && rect.width() >= dp(120f)) {
+                    canvas.drawRoundRect(innerRect, dp(2f), dp(2f), inner)
+                }
                 val d = min(dp(9f),rect.width()*.071f)
                 inner.strokeWidth = d*.16f
                 for (i in 0..3) {
@@ -1123,7 +1125,7 @@ class ArtworkView @JvmOverloads constructor(
             AppTheme.COVER_STYLE_GLASS -> {
                 val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
                 sheen.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
-                    intArrayOf(alpha(0xFFFFFFFF.toInt(), 85), alpha(0xFFFFFFFF.toInt(), 12), Color.TRANSPARENT, alpha(theme.accent, 45)),
+                    intArrayOf(alpha(Color.WHITE, 62), alpha(Color.WHITE, 8), Color.TRANSPARENT, alpha(theme.accent, 34)),
                     floatArrayOf(0f, 0.35f, 0.62f, 1f), Shader.TileMode.CLAMP)
                 canvas.drawRoundRect(rect, dp(20f) * theme.cornerScale, dp(20f) * theme.cornerScale, sheen)
                 val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1132,13 +1134,12 @@ class ArtworkView @JvmOverloads constructor(
                     strokeWidth = dp(1.6f)
                 }
                 canvas.drawRoundRect(rect, dp(20f) * theme.cornerScale, dp(20f) * theme.cornerScale, border)
-                val accentEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    this.style = Paint.Style.STROKE
-                    color = alpha(theme.accent, 110)
-                    strokeWidth = dp(1f)
-                }
-                val inset = RectF(rect.left + dp(4f), rect.top + dp(4f), rect.right - dp(4f), rect.bottom - dp(4f))
-                canvas.drawRoundRect(inset, dp(17f) * theme.cornerScale, dp(17f) * theme.cornerScale, accentEdge)
+                // A short reflection keeps the centre and the jacket's own frame clear.
+                val corner = dp(20f) * theme.cornerScale
+                border.color = alpha(Color.WHITE, 218)
+                border.strokeWidth = dp(2.1f)
+                canvas.drawArc(rect.left, rect.top, rect.left + 2 * corner, rect.top + 2 * corner,
+                    195f, 62f, false, border)
             }
             AppTheme.COVER_STYLE_FLOATING -> {
                 val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1271,7 +1272,7 @@ class ArtworkView @JvmOverloads constructor(
                         canvas.drawPath(facet, p)
                         p.style = Paint.Style.STROKE
                         p.strokeWidth = u * .005f
-                        p.color = alpha(theme.background, 203)
+                        p.color = alpha(theme.background, 226)
                         canvas.drawPath(facet, p)
                     }
                     canvas.restore()
@@ -1303,7 +1304,7 @@ class ArtworkView @JvmOverloads constructor(
             AppTheme.COVER_STYLE_ART_OIL -> {
                 p.style = Paint.Style.STROKE
                 p.color = theme.accent
-                p.strokeWidth = u * .035f
+                p.strokeWidth = u * .018f
                 canvas.drawRect(rect, p)
                 // Short adjacent strokes catch the light on one side of the paint ridge.
                 p.strokeCap = Paint.Cap.ROUND

@@ -79,6 +79,10 @@ internal object Atelier {
         "leaf", "wood", "sakura", "petals" -> .90f to .97f
         "plasma", "uv", "fiber", "frost", "tunnel" -> .91f to .91f
         "bakelite", "leather", "glaze", "noir" -> .96f to .90f
+        "matte", "lead", "filigree", "obsidian" -> .975f to .95f
+        "amber", "horizon", "lamplight", "pearl" -> .93f to .96f
+        "wash", "impasto", "pigment" -> 1.015f to .90f
+        "prism", "starlight", "sign", "dash", "glitch" -> .90f to .96f
         else -> .94f to .94f
     }
 
