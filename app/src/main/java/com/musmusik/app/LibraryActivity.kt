@@ -223,7 +223,10 @@ class LibraryActivity : AppCompatActivity() {
         show(R.id.searchField, controls && searching)
         show(R.id.clearSearch, controls && searching && query.isNotEmpty())
         show(R.id.sortSummary, controls && !searching)
-        show(R.id.btnSort, controls && searching)
+        show(R.id.btnSort, controls)
+        btnSort.importantForAccessibility = if (searching) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        val surface = ThemeUi.blend(theme.background, theme.textPrimary, .065f)
+        findViewById<View>(R.id.sortRow).background = if (controls && !searching) ThemeUi.rounded(surface, 12f) else null
         show(R.id.librarySubtitle, addToPlaylist != null)
         pageBack.isEnabled = selectionMode || (audioPermissionGranted && browsing && page != Page.HOME)
         findViewById<TextView>(R.id.libraryTitle).apply {
@@ -845,14 +848,17 @@ class LibraryActivity : AppCompatActivity() {
             val wantGrid = theme.libraryLayout == AppTheme.LIB_GRID || theme.libraryLayout == AppTheme.LIB_GALLERY
             val changeMode = wantGrid != gridMode
             gridMode = wantGrid
-            val wide = resources.configuration.screenWidthDp >= 510
-            trackList.numColumns = when {
-                !gridMode || resources.configuration.screenWidthDp < 300 -> 1
-                resources.configuration.fontScale >= 1.3f -> if (wide) 3 else 2
-                theme.libraryLayout == AppTheme.LIB_GALLERY && resources.configuration.screenWidthDp >= 390 -> if (wide) 4 else 3
-                wide -> 3
+            // Reserve a 48dp overflow target alongside at least 84sp of caption.
+            val width = resources.configuration.screenWidthDp
+            val minimum = 48 + (84 * resources.configuration.fontScale).toInt()
+            val fit = ((width - 20 + 8) / (minimum + 8)).coerceAtLeast(1)
+            val limit = when {
+                !gridMode -> 1
+                theme.libraryLayout == AppTheme.LIB_GALLERY -> 4
+                width >= 510 -> 3
                 else -> 2
             }
+            trackList.numColumns = minOf(fit, limit)
             trackList.horizontalSpacing = if (gridMode) dp(8) else 0
             trackList.verticalSpacing = if (gridMode) dp(10) else 0
             trackList.selector = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
@@ -1106,14 +1112,9 @@ class LibraryActivity : AppCompatActivity() {
         btnSort.contentDescription = "Сортировка, $summary"
         findViewById<TextView>(R.id.sortSummary).apply {
             text = if (currentTab == 0) trackCount(count) + "   ·   " + summary else summary
-            contentDescription = "Сортировка, $summary"
-            val icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(context, R.drawable.ic_sort)
-            icon?.setTint(ThemeUi.readable(libraryTheme.accent, libraryTheme.background, 3.0))
-            setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon, null)
-            compoundDrawablePadding = dp(8)
+            contentDescription = "Сортировка, $text"
             setPadding(dp(12), 0, dp(12), 0)
             val surface = ThemeUi.blend(libraryTheme.background, libraryTheme.textPrimary, .065f)
-            background = ThemeUi.rounded(surface, 12f)
             setTextColor(ThemeUi.readable(libraryTheme.textSecondary, surface, 5.0))
             typeface = ThemeUi.typeface(libraryTheme, false, context)
         }
