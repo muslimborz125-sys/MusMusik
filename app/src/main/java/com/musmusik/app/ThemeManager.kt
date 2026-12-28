@@ -823,8 +823,9 @@ object ThemeUi {
     fun styleInput(edit: EditText, theme: AppTheme) {
         edit.background = if (theme.isStandard) rounded(blend(theme.background, theme.textPrimary, .065f), 14f)
             else glassCard(theme, 16f, 55, strong = true)
-        edit.setTextColor(theme.textPrimary)
-        edit.setHintTextColor(withAlpha(theme.textSecondary, 180))
+        val fieldSurface = if (theme.isStandard) blend(theme.background, theme.textPrimary, .065f) else theme.surface
+        edit.setTextColor(readable(theme.textPrimary, fieldSurface))
+        edit.setHintTextColor(readable(theme.textSecondary, fieldSurface))
         edit.typeface = typeface(theme, false, edit.context)
         edit.setPadding(
             dp(edit.context, 16), dp(edit.context, 12),
@@ -876,7 +877,8 @@ object ThemeUi {
         list.dividerHeight = 0
         list.selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         list.clipToPadding = false
-        list.setPadding(dp(list.context, 12), dp(list.context, 4), dp(list.context, 12), dp(list.context, 10))
+        val endPad = if (list.isFastScrollEnabled) 24 else 12
+        list.setPaddingRelative(dp(list.context, 12), dp(list.context, 4), dp(list.context, endPad), dp(list.context, 10))
         list.scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
     }
 

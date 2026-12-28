@@ -415,8 +415,7 @@ class MainActivity : AppCompatActivity() {
                 Motion.animateIn(titleBlock, theme, distanceDp = 5f)
             }
             if (uri != lastPresentedUri) {
-                trackName.maxLines = 2
-                artistText.maxLines = 2
+                collapseTrackTitle(theme)
             }
             lastPresentedUri = uri
             val identity = uri ?: PlayerEngine.title.ifBlank { "MusMusik" }
@@ -591,9 +590,13 @@ class MainActivity : AppCompatActivity() {
         btnHeart = makeIcon(R.drawable.heart_empty, "Избранное") { toggleFavorite() }.apply { id = R.id.btnHeart }
         titleRow.addView(titleBlock, LinearLayout.LayoutParams(0, WRAP, 1f))
         titleBlock.setOnClickListener {
-            val expand = trackName.maxLines == 2
-            trackName.maxLines = if (expand) Int.MAX_VALUE else 2
-            artistText.maxLines = if (expand) Int.MAX_VALUE else 2
+            val expand = trackName.maxLines != Int.MAX_VALUE
+            if (expand) {
+                trackName.maxLines = Int.MAX_VALUE
+                artistText.maxLines = Int.MAX_VALUE
+                trackName.ellipsize = null
+                artistText.ellipsize = null
+            } else collapseTrackTitle(theme)
         }
 
         seekBar = WaveSeekBar(this).apply { id = R.id.seekBar }
@@ -1412,6 +1415,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun collapseTrackTitle(t: AppTheme) {
+        // A narrow split view cannot fit a readable long title in two word fragments.
+        trackName.maxLines = if (isNarrow() && (t.stoneSplit || t.botanicalSplit || t.playerLayout == AppTheme.LAYOUT_SPLIT)) 1 else 2
+        artistText.maxLines = 2
+        trackName.ellipsize = android.text.TextUtils.TruncateAt.END
+        artistText.ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+
     private fun applyTheme(t: AppTheme) {
         if (!::rootFrame.isInitialized || !::backgroundView.isInitialized ||
             !::content.isInitialized || !::headerText.isInitialized ||
@@ -1469,12 +1480,12 @@ class MainActivity : AppCompatActivity() {
         titleBlock.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
         trackName.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
         artistText.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
-        trackName.setTextColor(t.textPrimary)
+        trackName.setTextColor(ThemeUi.readable(t.textPrimary, t.background))
         val legible = ThemeUi.readable(t.textSecondary, t.background, 6.0)
         artistText.setTextColor(legible)
         trackName.typeface = ThemeUi.typeface(t, true, this@MainActivity)
         artistText.typeface = ThemeUi.typeface(t, false, this@MainActivity)
-        trackName.maxLines = 2
+        collapseTrackTitle(t)
         trackName.textSize = when (t.playerLayout) {
             AppTheme.LAYOUT_HERO -> if (t.isStandard) (if (narrow) 22f else 25f) else 21f
             StudioCollection.TYPE -> if (narrow && KeyArt.supports(t)) 24f else if (narrow) 29f else 36f
@@ -1507,6 +1518,7 @@ class MainActivity : AppCompatActivity() {
         val uppercase = t.playerLayout == AppTheme.LAYOUT_POSTER || t.playerLayout == AppTheme.LAYOUT_MAGAZINE
         artistText.setAllCaps(uppercase)
         artistText.letterSpacing = if (uppercase) 0.10f else 0.02f
+        val protectedLabels = t.controlFinish in setOf("pebble","sakura","leaf","marble","toffee","sign")
         val photo = t.backgroundStyle.startsWith("scene_") || t.imageUri.isNotEmpty() ||
             t.playerLayout == StudioCollection.IMMERSIVE || t.backgroundStyle == AppTheme.BG_GEOMETRIC
         if (photo) {
@@ -1525,6 +1537,10 @@ class MainActivity : AppCompatActivity() {
             titleBlock.background = null
         }
 
+        // Preserve the artwork: protect only the text, not the whole background.
+        if (protectedLabels) {
+            titleBlock.background = ThemeUi.rounded(ThemeUi.withAlpha(t.background, 184), 11f)
+        }
         titleBlock.setPadding(dp(6), dp(4), dp(6), dp(4))
         ThemeUi.styleIconButton(btnHeart, t)
         btnHeart.imageTintList = null
@@ -1546,6 +1562,7 @@ class MainActivity : AppCompatActivity() {
             clock.setPadding(0, dp(2), 0, dp(3))
         }
         timesRow.background = if (photo && t.controlFinish !in listOf("pearl","toffee","horizon","mercury","noir","amber","glaze","crystal","sumi","album","marble","wash") && !t.cherryGrove && t.backgroundStyle!=AppTheme.BG_GEOMETRIC && !t.botanicalSplit) ThemeUi.rounded(ThemeUi.withAlpha(t.background,99),10f) else null
+        if (protectedLabels) timesRow.background = ThemeUi.rounded(ThemeUi.withAlpha(t.background, 158), 8f)
         timesRow.setPadding(dp(6),0,dp(6),0)
         counterText.ellipsize = android.text.TextUtils.TruncateAt.END
         val timeSize = if (narrow) 12f else 13f

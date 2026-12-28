@@ -479,54 +479,41 @@ class ThemeSettingsActivity : AppCompatActivity() {
             setSeedText(theme.name)
         }
         previewWrap.addView(preview, FrameLayout.LayoutParams(MATCH, previewH))
-        if (active) {
-            val badge = TextView(this).apply {
-                text = "✓ АКТИВНА"
-                textSize = 8.5f
-                letterSpacing = 0.06f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(ThemeCustomization.contrastText(theme.accent))
-                setPadding(dp(6), dp(3), dp(6), dp(3))
-                background = ThemeUi.rounded(theme.accent, 100f)
-            }
-            previewWrap.addView(badge, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply {
-                topMargin = dp(7); leftMargin = dp(7)
-            })
-        }
         card.addView(previewWrap, LinearLayout.LayoutParams(MATCH, previewH))
 
         val nameRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(7) }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
-        val nameCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val name = TextView(this).apply {
             text = theme.name
-            textSize = 12.5f
+            textSize = 13.5f
+            setPadding(dp(6), dp(7), dp(6), 0)
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(displayTheme.textPrimary)
+            setTextColor(ThemeUi.readable(displayTheme.textPrimary, displayTheme.surface))
         }
+        card.addView(name, LinearLayout.LayoutParams(MATCH, WRAP))
         val sub = TextView(this).apply {
-            text = theme.category.uppercase()
-            textSize = 8.5f
+            text = if (active) "✓ АКТИВНА" else theme.category.uppercase()
+            textSize = 9.5f
+            setPadding(dp(6), 0, 0, 0)
             letterSpacing = 0.07f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(if (active) displayTheme.playing else displayTheme.textSecondary)
+            setTextColor(ThemeUi.readable(if (active) displayTheme.playing else displayTheme.textSecondary, displayTheme.surface))
+            if (active) setTypeface(typeface, Typeface.BOLD)
         }
-        nameCol.addView(name)
-        nameCol.addView(sub)
-        nameRow.addView(nameCol, LinearLayout.LayoutParams(0, WRAP, 1f))
+        nameRow.addView(sub, LinearLayout.LayoutParams(0, WRAP, 1f))
 
         val fav = ThemeManager.favoriteThemes(this).contains(theme.id)
         val favBtn = ImageButton(this).apply {
             setImageResource(if (fav) R.drawable.heart_filled else R.drawable.heart_empty)
             contentDescription = if (fav) "Убрать из избранного" else "В избранное"
             background = null
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(10), dp(14), dp(10), dp(14))
             imageTintList = ColorStateList.valueOf(if (fav) theme.playing else displayTheme.textSecondary)
             setOnClickListener {
                 val now = ThemeManager.toggleFavorite(this@ThemeSettingsActivity, theme.id)
@@ -535,16 +522,16 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 renderThemes(ThemeManager.current(this@ThemeSettingsActivity), true)
             }
         }
-        nameRow.addView(favBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
+        nameRow.addView(favBtn, LinearLayout.LayoutParams(dp(40), dp(48)))
         val more = ImageButton(this).apply {
             setImageResource(R.drawable.ic_more_vert)
             contentDescription = "Действия с темой"
             background = null
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(10), dp(14), dp(10), dp(14))
             imageTintList = ColorStateList.valueOf(displayTheme.textSecondary)
             setOnClickListener { showThemeMenu(theme) }
         }
-        nameRow.addView(more, LinearLayout.LayoutParams(dp(26), dp(26)))
+        nameRow.addView(more, LinearLayout.LayoutParams(dp(40), dp(48)))
         card.addView(nameRow)
 
         card.setOnClickListener { applyFullTheme(theme) }

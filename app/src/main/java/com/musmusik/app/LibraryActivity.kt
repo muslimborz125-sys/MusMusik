@@ -223,7 +223,7 @@ class LibraryActivity : AppCompatActivity() {
         show(R.id.searchField, controls && searching)
         show(R.id.clearSearch, controls && searching && query.isNotEmpty())
         show(R.id.sortSummary, controls && !searching)
-        show(R.id.btnSort, controls)
+        show(R.id.btnSort, controls && searching)
         show(R.id.librarySubtitle, addToPlaylist != null)
         pageBack.isEnabled = selectionMode || (audioPermissionGranted && browsing && page != Page.HOME)
         findViewById<TextView>(R.id.libraryTitle).apply {
@@ -866,7 +866,9 @@ class LibraryActivity : AppCompatActivity() {
                 AppTheme.LIB_MINIMAL -> 14
                 else -> 12
             }
-            trackList.setPadding(dp(hPad), dp(4), dp(hPad), dp(10))
+            // Keep the native fast-scroll thumb outside the 48dp overflow menu.
+            trackList.scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+            trackList.setPaddingRelative(dp(hPad), dp(4), dp(hPad + 12), dp(10))
             trackList.invalidateViews()
         }
         if (::albumGrid.isInitialized) {
@@ -1092,7 +1094,14 @@ class LibraryActivity : AppCompatActivity() {
         btnSort.contentDescription = "Сортировка, $summary"
         findViewById<TextView>(R.id.sortSummary).apply {
             text = if (currentTab == 0) trackCount(count) + "   ·   " + summary else summary
-            setTextColor(libraryTheme.textSecondary)
+            contentDescription = "Сортировка, $summary"
+            val icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(context, R.drawable.ic_sort)
+            icon?.setTint(ThemeUi.readable(libraryTheme.accent, libraryTheme.background, 3.0))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon, null)
+            compoundDrawablePadding = dp(8)
+            setPadding(dp(12), 0, dp(12), 0)
+            background = ThemeUi.rounded(ThemeUi.blend(libraryTheme.background, libraryTheme.textPrimary, .08f), 12f)
+            setTextColor(ThemeUi.readable(libraryTheme.textSecondary, libraryTheme.background))
             typeface = ThemeUi.typeface(libraryTheme, false, context)
         }
     }

@@ -44,7 +44,7 @@ internal class LibraryHome(
         text = value
         typeface = ThemeUi.typeface(theme, bold, context)
         textSize = size
-        setTextColor(color)
+        setTextColor(ThemeUi.readable(color, theme.background))
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
