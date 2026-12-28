@@ -1,14 +1,9 @@
 {
-  "build_run_id": 52042785287,
-  "target_sha": "818543e9bcec0f87f32fbe2b01760baa9a8c80ee",
-  "target_branch": "design/musmusik-3",
-  "scope": "focused",
-  "theme_ids": [],
-  "interaction_mode": "supplement",
-  "compact_probe": false,
-  "api_level": 30,
-  "timer_expiry": false,
-  "supplement_checks": [
-    "visualizer-pause-signal"
-  ]
+  "build_run_id": 52247347725,
+  "target_sha": "4ed44b6053c8545b3b8e0c4cef4de4d16bd0033c",
+  "target_branch": "design/dot-polish-818543e",
+  "scope": "all",
+  "interaction_mode": "extended",
+  "compact_probe": true,
+  "api_level": 30
 }
