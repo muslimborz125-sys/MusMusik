@@ -483,7 +483,8 @@ class Suite:
         self.expect(rid="artistGrid")
         self.tap(rid="tabTracks")
         self.expect(rid="trackList")
-        self.tap(rid="btnSort")
+        sort_control = "sortSummary" if self.lookup(rid="sortSummary") is not None else "btnSort"
+        self.tap(rid=sort_control)
         self.expect(text="Сортировка")
         self.back()
         # A two-track fixture cannot guarantee a scroll offset, but swiping is
@@ -735,7 +736,7 @@ class Suite:
         return report
 
 
-def run(api, extended=True):
+def run(api, extended=True, only=None):
     """Execute after app launch on the test-only emulator; never clear app data.
 
     Integration: result = interactions.run(sys.modules[__name__], extended=...)
@@ -754,6 +755,9 @@ def run(api, extended=True):
         checks.extend([Check("independent-library-theme",suite.independent_library_theme),
                        Check("component-mix",suite.mix_components),Check("appearance-persistence",suite.appearance_toggles),
                        Check("custom-editor-export-import",suite.editor_save_export_import)])
+    if only is not None:
+        require(bool(only) and len(only)==len(set(only)) and set(only) <= {c.id for c in checks}, "invalid targeted interaction selection")
+        checks=[c for c in checks if c.id in only]
     started=time.monotonic()
     deadline=started+(600 if extended else 300)
     for check in checks:
@@ -764,6 +768,6 @@ def run(api, extended=True):
             suite.execute(check)
     suite.execute(Check("restore-player",suite.safe_restore))
     result=suite.flush()
-    result.update(complete=True,elapsed_seconds=round(time.monotonic()-started,2),mode="extended" if extended else "smoke")
+    result.update(complete=True,elapsed_seconds=round(time.monotonic()-started,2),mode="targeted" if only is not None else ("extended" if extended else "smoke"))
     (api.OUT/"interaction-summary.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
     return result

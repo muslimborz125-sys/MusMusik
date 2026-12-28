@@ -374,7 +374,10 @@ def main():
         (OUT/"interaction-results.json").write_text(json.dumps(REPORT["interactions"],ensure_ascii=False,indent=2))
     elif mode!="none":
         import interactions
-        REPORT["interactions"]=interactions.run(sys.modules[__name__],extended=mode=="extended")
+        if mode=="targeted" and REQ.get("interaction_theme"):
+            tid=REQ["interaction_theme"]
+            search_theme(tid, catalog("target-source")[tid])
+        REPORT["interactions"]=interactions.run(sys.modules[__name__],extended=mode in {"extended","targeted"},only=REQ["interaction_checks"] if mode=="targeted" else None)
         (OUT/"interaction-results.json").write_text(json.dumps(REPORT["interactions"],ensure_ascii=False,indent=2))
     if mode!="none":
         failed=[c.get("id","unknown") for c in REPORT["interactions"].get("checks",[]) if c.get("status") in {"fail","failed","error"}]
