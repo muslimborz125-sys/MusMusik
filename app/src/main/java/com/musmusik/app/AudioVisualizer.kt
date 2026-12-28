@@ -894,6 +894,39 @@ class VisualizerView @JvmOverloads constructor(
         }
     }
 
+    // Bake both layers of the tongue once. Keep all 64 bins live, without
+    // rasterising 128 new cubic paths for every FFT frame.
+    private object Flame {
+        const val W = 64
+        const val H = 128
+        val strip = android.graphics.Bitmap.createBitmap(W*8,H,android.graphics.Bitmap.Config.ARGB_8888)
+        init {
+            val c = Canvas(strip)
+            val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+            val tongue = Path().apply {
+                moveTo(-28f,0f)
+                cubicTo(-30f,-54f,14f,-76f,0f,-126f)
+                cubicTo(30f,-92f,28f,-37f,28f,0f)
+                close()
+            }
+            c.translate(W*.5f,H.toFloat())
+            for (i in 0..7) {
+                ink.color = ThemeUi.blend(0xffbb3112.toInt(),0xffffda55.toInt(),i/7f)
+                c.drawPath(tongue,ink)
+                c.save()
+                c.scale(.57f,.68f)
+                ink.color = ThemeUi.blend(0xffff6712.toInt(),0xfffff5a1.toInt(),i/7f)
+                c.drawPath(tongue,ink)
+                c.restore()
+                c.translate(W.toFloat(),0f)
+            }
+        }
+    }
+
+    private val fireSource = android.graphics.Rect()
+    private val fireTarget = RectF()
+    private val firePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     private fun drawFire(c: Canvas, x: Float, y: Float, radius: Float, limit: Float,
                          bins: FloatArray, low: Float, t: Float) {
         val p = detailPaint
@@ -909,19 +942,19 @@ class VisualizerView @JvmOverloads constructor(
             if (len < .1f) continue
             val drift = .31f*len*sin(i*1.8f+t*4f)
             val start = y-radius
-            val half = (.052f+.026f*amp)*radius
-            trace.rewind()
-            trace.moveTo(x-half,start)
-            trace.cubicTo(x-half-drift,start-len*.45f,x+drift,start-len*.6f,x-drift,start-len)
-            trace.cubicTo(x+drift+half,start-len*.73f,x+half-drift*.6f,start-len*.3f,x+half,start)
-            p.color = ThemeUi.blend(0xffbb3112.toInt(),0xffffda55.toInt(),amp)
-            c.drawPath(trace,p)
+            val half = (.059f+.03f*amp)*radius
+            val offset = (amp*7f+.5f).toInt()*Flame.W
+            fireSource.set(offset,0,offset+Flame.W,Flame.H)
+            fireTarget.set(-half,-len,half,0f)
             c.save()
-            c.scale(.57f,.68f,x,start)
-            p.color = ThemeUi.blend(0xffff6712.toInt(),0xfffff5a1.toInt(),amp)
-            c.drawPath(trace,p)
+            c.translate(x,start)
+            c.skew(drift/len,0f)
+            c.drawBitmap(Flame.strip,fireSource,fireTarget,firePaint)
             c.restore()
-            if (amp>.39f && i%4==0) c.drawCircle(x+drift,start-len*.55f-span*.31f,span*.033f,p)
+            if (amp>.39f && i%4==0) {
+                p.color = ThemeUi.blend(0xffff6712.toInt(),0xfffff5a1.toInt(),amp)
+                c.drawCircle(x+drift,start-len*.55f-span*.31f,span*.033f,p)
+            }
         }
         c.restore()
     }

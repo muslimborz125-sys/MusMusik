@@ -51,9 +51,45 @@ internal class Atmosphere {
         style = if (width > 0) Paint.Style.STROKE else Paint.Style.FILL
     }
 
+    // Two small glass stamps per palette. Only their opacity, dimensions and
+    // position change while sliding. Keep a separate stretchable meniscus.
+    private val lensPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val lensBox = RectF()
+    private class Drop(val rgb: Int) {
+        val lens = Bitmap.createBitmap(40,48,Bitmap.Config.ARGB_8888)
+        val trail = Bitmap.createBitmap(16,96,Bitmap.Config.ARGB_8888)
+        init {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x510b1026 }
+            val c = Canvas(lens)
+            c.drawOval(3f,3f,37f,45f,p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 5f
+            p.color = rgb or Color.BLACK
+            p.alpha = 192
+            c.drawArc(3f,3f,37f,45f,10f,124f,false,p)
+            p.style = Paint.Style.FILL
+            p.color = 0xe7ffffff.toInt()
+            c.drawCircle(15f,18f,4.7f,p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 8f
+            p.strokeCap = Paint.Cap.ROUND
+            p.color = rgb or Color.BLACK
+            p.alpha = 62
+            Canvas(trail).drawPath(Path().apply {
+                moveTo(5f,5f)
+                cubicTo(14f,24f,1f,71f,8f,96f)
+            },p)
+        }
+    }
+    private var clear: Drop? = null
+    private var tinted: Drop? = null
+
     private fun rain(c: Canvas, h: Float, t: Float, theme: AppTheme) {
         val window = theme.backgroundStyle == "scene_a1"
         val cold = theme.backgroundStyle == "scene_a2"
+        val rgb = if (window) 0xffc890 else 0xc3eeff
+        val glass = clear?.takeIf { it.rgb == rgb } ?: Drop(rgb).also { clear = it }
+        val color = tinted?.takeIf { it.rgb == theme.accent } ?: Drop(theme.accent).also { tinted = it }
         for (i in 0..31) {
             val r = .9f + 2.8f * seeds[i]
             val x = 397*seeds[31+i] + 1.8f*sin(t*.4f+i)
@@ -61,18 +97,16 @@ internal class Atmosphere {
             val v = u*u*(3-2*u)
             val y = h*(.028f+.56f*v)
             val a = sin(u*PI.toFloat())
-            val reflection = if (i%3==0) theme.accent else if(window) 0xffc890 else 0xc3eeff
+            val drop = if (i%3==0) color else glass
+            lensPaint.alpha = (255*a*intensity).toInt().coerceIn(0,255)
             if (r>2.2f) {
                 val start = y - r*(if (cold) 18 else 11)*a
-                curve.rewind()
-                curve.moveTo(x-1f,start)
-                curve.cubicTo(x+2f,start+4,x-2,y-8,x,y)
-                c.drawPath(curve,ink(reflection,62*a,r*.62f))
-                if (cold) c.drawLine(x-6f,h*.48f,x+4f,h*.48f,ink(reflection,130*a,1.7f))
+                lensBox.set(x-.67f*r,start,x+.67f*r,y)
+                c.drawBitmap(drop.trail,null,lensBox,lensPaint)
+                if (cold) c.drawLine(x-6f,h*.48f,x+4f,h*.48f,ink(drop.rgb,130*a,1.7f))
             }
-            c.drawOval(x-r,y-r*1.52f,x+r,y+r,ink(0x0b1026,81*a))
-            c.drawArc(x-r,y-r*1.52f,x+r,y+r,10f,124f,false,ink(reflection,192*a,1.05f))
-            c.drawCircle(x-.27f*r,y-.58f*r,r*.31f,ink(0xffffff,231*a))
+            lensBox.set(x-1.18f*r,y-1.7f*r,x+1.18f*r,y+1.18f*r)
+            c.drawBitmap(drop.lens,null,lensBox,lensPaint)
         }
     }
 

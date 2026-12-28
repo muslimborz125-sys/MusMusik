@@ -1837,7 +1837,7 @@ class BackgroundView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
+) : android.widget.FrameLayout(context, attrs, defStyleAttr) {
     private var theme: AppTheme = defaultTheme()
     internal val sceneFrame = SceneFrame(this)
     private var resolution = 1440
@@ -1866,13 +1866,33 @@ class BackgroundView @JvmOverloads constructor(
         override fun run() {
             if (!attached || !windowVisible || !animateAllowed || !needsTicker()) return
             timeMs = android.os.SystemClock.uptimeMillis()
-            invalidate()
-            handler.nextPlayerFrame(this, if(kind=="embers" || kind=="rain" || soundField(theme)) 50L else 83L)
+            // Share a traversal with the 33 ms signal clock. Slow scenery never
+            // needs to re-record the full-screen SceneFrame display list.
+            if (soundField(theme)) invalidate() else air.invalidate()
+            handler.nextPlayerFrame(this, if(kind=="embers" || kind=="rain" || soundField(theme)) 66L else 99L)
         }
     }
 
     private val atmosphere = Atmosphere()
     private var kind = ""
+    private val air = object : View(context) {
+        override fun onDraw(canvas: Canvas) {
+            if (!playing || !animateAllowed || albumKey != null || !theme.showParticles ||
+                theme.motionIntensity <= 0 || kind.isEmpty()) return
+            atmosphere.draw(canvas, effectiveTheme(), kind, timeMs, width, this@BackgroundView.height)
+        }
+    }
+
+    init {
+        setWillNotDraw(false)
+        addView(air)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec,heightMeasureSpec)
+        air.measure(MeasureSpec.makeMeasureSpec(measuredWidth,MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec((measuredHeight*.63f).toInt(),MeasureSpec.EXACTLY))
+    }
 
     private var signalAvailable = false
 
@@ -1892,6 +1912,7 @@ class BackgroundView @JvmOverloads constructor(
 
     private fun updateTicker() {
         handler.removeCallbacks(ticker)
+        air.invalidate()
         if (attached && windowVisible && visibility == View.VISIBLE && needsTicker()) {
             timeMs = android.os.SystemClock.uptimeMillis()
             handler.post(ticker)
@@ -1911,6 +1932,7 @@ class BackgroundView @JvmOverloads constructor(
         dynamicAccent = accent
         dynamicBg = background
         dynamicBgEnd = backgroundEnd
+        air.invalidate()
         invalidate()
     }
 
@@ -1981,9 +2003,6 @@ class BackgroundView @JvmOverloads constructor(
                 generated.draw(canvas,t,backdrop,identity,w,h)
                 canvas.restore()
             }
-        }
-        if (identity == null && kind.isNotEmpty() && t.showParticles && t.motionIntensity > 0) {
-            atmosphere.draw(canvas,t,kind,timeMs,w,h)
         }
     }
 }
