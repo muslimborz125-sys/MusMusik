@@ -123,11 +123,11 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         headerTitle = TextView(this).apply {
             text = "Оформление"
-            textSize = 24f
+            textSize = 26f
             setTypeface(typeface, Typeface.BOLD)
         }
         headerSubtitle = TextView(this).apply {
-            text = ThemeCatalog.presets.size.toString() + " авторские темы и стандартное оформление"
+            text = "${ThemeCatalog.presets.size} авторские темы · стандартный вид"
             textSize = 12f
         }
         titleCol.addView(headerTitle)
@@ -140,43 +140,55 @@ class ThemeSettingsActivity : AppCompatActivity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) }
         }
+        val stacked = resources.configuration.screenWidthDp < 360 || resources.configuration.fontScale > 1.25f
+        val previewBody = LinearLayout(this).apply {
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         previewView = ThemePreviewView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(MATCH, dp(236))
             setSeedText("Midnight Drive")
             contentDescription = "Открыть плеер"
             setOnClickListener {
                 startActivity(android.content.Intent(this@ThemeSettingsActivity, MainActivity::class.java))
             }
         }
-        previewCard.addView(previewView)
-        val previewMeta = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        previewBody.addView(previewView, if (stacked)
+            LinearLayout.LayoutParams(MATCH, dp(188)) else LinearLayout.LayoutParams(dp(108), dp(166)))
+        val metaCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+            setPadding(if (stacked) dp(4) else dp(14), dp(8), dp(4), dp(8))
         }
-        val metaCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        metaCol.addView(TextView(this).apply {
+            text = "СЕЙЧАС В ПЛЕЕРЕ"
+            textSize = 10.5f
+            letterSpacing = .08f
+            tag = "currentLabel"
+        })
         previewActive = TextView(this).apply {
-            textSize = 13f
+            textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         previewCategory = TextView(this).apply {
-            textSize = 12f
+            textSize = 12.5f
             maxLines = 2
+            setPadding(0, dp(4), 0, dp(8))
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         metaCol.addView(previewActive)
         metaCol.addView(previewCategory)
-        previewMeta.addView(metaCol, LinearLayout.LayoutParams(0, WRAP, 1f))
         editorButton = Button(this).apply {
             isAllCaps = false
-            textSize = 12f
+            textSize = 14f
             text = "Редактор"
             setOnClickListener { openEditorForActive() }
         }
-        previewMeta.addView(editorButton, LinearLayout.LayoutParams(dp(104), dp(48)))
-        previewCard.addView(previewMeta)
+        metaCol.addView(editorButton, LinearLayout.LayoutParams(MATCH, WRAP))
+        previewBody.addView(metaCol, if (stacked) LinearLayout.LayoutParams(MATCH, WRAP)
+            else LinearLayout.LayoutParams(0, WRAP, 1f))
+        previewCard.addView(previewBody)
         resetMixButton = Button(this).apply {
             isAllCaps = false
             textSize = 13f
@@ -186,6 +198,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         previewCard.addView(resetMixButton, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
         root.addView(previewCard)
+        addSectionTitle("Стандартное оформление", dp(20))
         standardRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -198,6 +211,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         root.addView(libraryChoice, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
 
+        addSectionTitle("Каталог тем", dp(22))
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
@@ -208,14 +222,14 @@ class ThemeSettingsActivity : AppCompatActivity() {
             textSize = 13f
             setOnClickListener { openEditorCopy(ThemeManager.current(this@ThemeSettingsActivity)) }
         }
-        actionRow.addView(createButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actionRow.addView(createButton, LinearLayout.LayoutParams(0, WRAP, 1f))
         importButton = Button(this).apply {
             text = "Импорт"
             isAllCaps = false
             textSize = 12.5f
             setOnClickListener { showImportDialog() }
         }
-        actionRow.addView(importButton, LinearLayout.LayoutParams(dp(92), dp(48)).apply { marginStart = dp(8) })
+        actionRow.addView(importButton, LinearLayout.LayoutParams(dp(92), WRAP).apply { marginStart = dp(8) })
         root.addView(actionRow)
 
         searchInput = EditText(this).apply {
@@ -285,7 +299,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         root.addView(mixContainer)
 
-        addSectionTitle("ЭФФЕКТЫ И ПРОИЗВОДИТЕЛЬНОСТЬ", dp(18))
+        addSectionTitle("ЭФФЕКТЫ И ПРОИЗВОДИТЕЛЬНОСТЬ", dp(24))
         appearanceContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(6), dp(12), dp(8))
@@ -293,7 +307,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         root.addView(appearanceContainer)
 
-        addSectionTitle("ЭКСПОРТ И ИМПОРТ", dp(18))
+        addSectionTitle("ЭКСПОРТ И ИМПОРТ", dp(24))
         toolsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
@@ -304,8 +318,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
     private fun addSectionTitle(text: String, top: Int) {
         val tv = TextView(this).apply {
             this.text = text
-            textSize = 10.5f
-            letterSpacing = 0.14f
+            textSize = 18f
+            letterSpacing = 0f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(2), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = top }
@@ -350,24 +364,25 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         val label = if (ThemeManager.libraryId(this) == null) "Как у плеера" else ThemeManager.library(this).name
         libraryChoice.text = "Медиатека  ·  $label"
-        ThemeUi.styleTextButton(libraryChoice, theme, false)
-        ThemeUi.styleCard(previewCard, theme, 24f, strong = true, elevated = true)
-        ThemeUi.styleTextButton(createButton, theme, true)
-        ThemeUi.styleTextButton(importButton, theme, false)
-        ThemeUi.styleTextButton(editorButton, theme, true)
-        ThemeUi.styleTextButton(resetMixButton, theme, false)
+        ScreenChrome.action(libraryChoice, theme, false)
+        ScreenChrome.surface(previewCard, theme, 18f)
+        ScreenChrome.action(createButton, theme, true)
+        ScreenChrome.action(importButton, theme, false)
+        ScreenChrome.action(editorButton, theme, false)
+        ScreenChrome.action(resetMixButton, theme, false)
         ThemeUi.styleInput(searchInput, theme)
         searchInput.setHintTextColor(ThemeUi.readable(theme.textSecondary, theme.surface))
-        hintText.setTextColor(theme.textPrimary)
-        hintText.background = ThemeUi.rounded(ThemeUi.withAlpha(theme.surface, 220), 16f)
+        hintText.setTextColor(ThemeUi.readable(theme.accent, theme.background))
+        hintText.background = ScreenChrome.touch(theme.background, theme, 12f)
         root.setBackgroundColor(theme.background)
-        previewActive.setTextColor(ThemeUi.readable(theme.playing, theme.surface))
+        previewActive.setTextColor(ThemeUi.readable(theme.textPrimary, theme.surface))
+        previewCard.findViewWithTag<TextView>("currentLabel")?.setTextColor(ThemeUi.readable(theme.accent, theme.surface))
         previewCategory.setTextColor(ThemeUi.readable(theme.textSecondary, theme.surface))
-        mixHeader.setTextColor(theme.textSecondary)
-        mixReset.setTextColor(theme.accent)
+        mixHeader.setTextColor(ThemeUi.readable(theme.textSecondary, theme.background))
+        mixReset.setTextColor(ThemeUi.readable(theme.accent, theme.background))
         for (i in 0 until root.childCount) {
             val child = root.getChildAt(i)
-            if (child.tag == "sectionTitle" && child is TextView) child.setTextColor(theme.accent)
+            if (child.tag == "sectionTitle" && child is TextView) child.setTextColor(ThemeUi.readable(theme.textPrimary, theme.background))
         }
     }
 
@@ -375,7 +390,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         previewView.setTheme(theme)
         previewView.demo(true)
         previewActive.text = "Активна: ${theme.name}"
-        previewCategory.text = "Демо · ${theme.category} · ${theme.label()} · ${ThemeChoices.label(ThemeChoices.progressStyles, theme.progressStyle)}"
+        previewCategory.text = "Демо · ${theme.category} · ${theme.label()}"
         val isCustom = ThemeManager.customThemes(this).any { it.id == theme.id }
         editorButton.text = if (isCustom) "Изменить" else "Своя копия"
         val hasMix = ThemeManager.overrides(this).isNotEmpty()
@@ -508,8 +523,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(7))
-            background = if (active) ThemeUi.playingRowBackground(displayTheme, this@ThemeSettingsActivity)
-            else ThemeUi.glassCard(displayTheme, 20f, 40)
+            background = ThemeUi.rounded(displayTheme.surface, 16f,
+                ThemeUi.withAlpha(if (active) displayTheme.accent else displayTheme.textPrimary, if (active) 190 else 24), if (active) 1.5f else 0.8f)
             clipToOutline = true
             elevation = 0f
         }
@@ -538,10 +553,10 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         val name = TextView(this).apply {
             text = theme.name
-            textSize = 13.5f
+            textSize = 14f
             setPadding(dp(6), dp(7), dp(6), 0)
             setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(ThemeUi.readable(displayTheme.textPrimary, displayTheme.surface))
         }
@@ -564,7 +579,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             contentDescription = if (fav) "Убрать из избранного" else "В избранное"
             background = null
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            imageTintList = ColorStateList.valueOf(if (fav) theme.playing else displayTheme.textSecondary)
+            imageTintList = ColorStateList.valueOf(ThemeUi.readable(if (fav) displayTheme.playing else displayTheme.textSecondary, displayTheme.surface, 3.0))
             setOnClickListener {
                 val now = ThemeManager.toggleFavorite(this@ThemeSettingsActivity, theme.id)
                 Toast.makeText(this@ThemeSettingsActivity,
@@ -740,7 +755,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
 
     private fun renderMix(theme: AppTheme) {
         mixContainer.removeAllViews()
-        mixContainer.background = ThemeUi.glassCard(theme, 22f, 40)
+        ScreenChrome.surface(mixContainer, theme, 18f)
         mixContainer.clipToOutline = true
         val overrides = ThemeManager.overrides(this)
         val base = ThemeManager.baseTheme(this)
@@ -750,7 +765,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         val library = ThemeManager.library(this)
         val parts = mixComponents().associateBy { it.key }
         val sections = listOf(
-            "Композиция" to listOf("playerLayout","coverStyle","progressStyle","visualizer"),
+            "Композиция" to listOf("playerLayout","coverStyle","coverSize","progressStyle","visualizer"),
             "Управление" to listOf("controlFinish","buttonShape","controlsAlign","controlsPosition","animationStyle"),
             "Сцена и текст" to listOf("backgroundStyle","decoration","texture","typography","density"),
             "Медиатека" to listOf("libraryLayout","miniStyle","cardStyle")
@@ -769,24 +784,25 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = dp(52)
-                    setPadding(dp(2), dp(8), dp(2), dp(8))
+                    minimumHeight = dp(58)
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                    background = ScreenChrome.touch(theme.surface, theme, 10f)
                     setOnClickListener { showMixDialog(comp) }
                 }
                 val title = TextView(this).apply {
                     text = if (overridden) "● ${comp.title}" else comp.title
-                    textSize = 13f
-                    setTextColor(if (overridden) ThemeUi.readable(theme.accent, theme.surface) else theme.textPrimary)
+                    textSize = 14f
+                    setTextColor(ThemeUi.readable(if (overridden) theme.accent else theme.textPrimary, theme.surface))
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 val value = TextView(this).apply {
                     text = ThemeChoices.label(comp.options, comp.current(if (ThemeManager.libraryComponent(comp.key)) library else theme)) + "  ›"
-                    textSize = 12f
-                    gravity = Gravity.END
-                    maxLines = 2
+                    textSize = 12.5f
+                    gravity = Gravity.START
+                    maxLines = 3
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTextColor(theme.textSecondary)
+                    setTextColor(ThemeUi.readable(theme.textSecondary, theme.surface))
                 }
                 if (key in listOf("controlFinish","progressStyle","visualizer","coverStyle","miniStyle")) {
                     row.addView(ThemePreviewView(this).apply {
@@ -795,8 +811,10 @@ class ThemeSettingsActivity : AppCompatActivity() {
                         setTheme(if (ThemeManager.libraryComponent(key)) library else theme)
                     },LinearLayout.LayoutParams(dp(74),dp(48)).apply { marginEnd=dp(8) })
                 }
-                row.addView(title, LinearLayout.LayoutParams(0, WRAP, 1f))
-                row.addView(value, LinearLayout.LayoutParams(0, WRAP, 1f))
+                val description = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                description.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+                description.addView(value, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(3) })
+                row.addView(description, LinearLayout.LayoutParams(0, WRAP, 1f))
                 mixContainer.addView(row)
             }
         }
@@ -806,10 +824,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
         text = label
         textSize = 15f
         setTypeface(typeface, Typeface.BOLD)
-        setPadding(dp(10),dp(10),dp(8),dp(10))
-        val fill = ThemeUi.blend(t.surface,t.accent,.11f)
-        background = ThemeUi.rounded(fill,10f)
-        setTextColor(ThemeUi.readable(t.accent,fill))
+        setPadding(dp(4), dp(14), dp(4), dp(8))
+        setTextColor(ThemeUi.readable(t.accent,t.surface))
     }
 
     private fun showMixDialog(comp: MixComponent) {
@@ -847,7 +863,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
 
     private fun renderAppearance(theme: AppTheme) {
         appearanceContainer.removeAllViews()
-        appearanceContainer.background = ThemeUi.glassCard(theme, 22f, 40)
+        ScreenChrome.surface(appearanceContainer, theme, 18f)
         appearanceContainer.clipToOutline = true
         data class ToggleRow(val title: String, val subtitle: String, val value: Boolean, val set: (Boolean) -> Unit)
         val settings = ThemeManager.prefs(this)
@@ -922,7 +938,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
         val packButton = Button(this).apply {
             isAllCaps = false
             text = packLabel()
-            ThemeUi.styleTextButton(this,theme,false)
+            ScreenChrome.action(this,theme,false)
             setOnClickListener {
                 AlertDialog.Builder(this@ThemeSettingsActivity).setTitle("Звук кнопок")
                     .setSingleChoiceItems(packs.toTypedArray(),settings.getInt(TouchFeedback.PACK,0)) { dialog,index ->
@@ -958,7 +974,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             text = "Прослушать пример"
             isAllCaps = false
             isSoundEffectsEnabled = false
-            ThemeUi.styleTextButton(this,theme,true)
+            ScreenChrome.action(this,theme,true)
             setOnClickListener { TouchFeedback.trigger(this,theme,demo=true) }
         },LinearLayout.LayoutParams(MATCH,WRAP))
     }
@@ -977,8 +993,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
             textSize = 12f
             setOnClickListener { showImportDialog() }
         }
-        ThemeUi.styleTextButton(exportBtn, theme, false)
-        ThemeUi.styleTextButton(importBtn, theme, false)
+        ScreenChrome.action(exportBtn, theme, false)
+        ScreenChrome.action(importBtn, theme, false)
         toolsContainer.addView(exportBtn, LinearLayout.LayoutParams(0, dp(48), 1f))
         toolsContainer.addView(importBtn, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
     }
@@ -1039,5 +1055,39 @@ class ThemeSettingsActivity : AppCompatActivity() {
             }
             .setNegativeButton("Отмена", null)
             .showThemed()
+    }
+}
+
+
+/** Quiet application chrome: use palette, not the player’s ornamental material for tool buttons. */
+internal object ScreenChrome {
+    fun touch(fill: Int, theme: AppTheme, radius: Float, stroke: Boolean = false): android.graphics.drawable.Drawable {
+        val content = ThemeUi.rounded(fill, radius, ThemeUi.withAlpha(theme.textPrimary, if (stroke) 35 else 0), if (stroke) 1f else 0f)
+        val ink = ThemeCustomization.contrastText(fill)
+        return android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(ThemeUi.withAlpha(ink, 28)), content, null)
+    }
+
+    fun surface(view: View, theme: AppTheme, radius: Float = 16f) {
+        view.background = ThemeUi.rounded(theme.surface, radius, ThemeUi.withAlpha(theme.textPrimary, 24), .8f)
+        view.elevation = 0f
+    }
+
+    fun action(button: Button, theme: AppTheme, primary: Boolean) {
+        val fill = if (primary) theme.accent else ThemeUi.blend(theme.surface, theme.accent, .085f)
+        val label = if (primary) ThemeCustomization.contrastText(fill) else ThemeUi.readable(theme.textPrimary, fill)
+        button.backgroundTintList = null
+        button.background = touch(fill, theme, 12f, !primary)
+        button.stateListAnimator = null
+        button.elevation = 0f
+        button.isAllCaps = false
+        button.setTextColor(ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(ThemeUi.withAlpha(label, 115), label)
+        ))
+        button.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val d = button.resources.displayMetrics.density
+        button.minHeight = (48 * d).toInt()
+        button.setPaddingRelative((12 * d).toInt(), (7 * d).toInt(), (12 * d).toInt(), (7 * d).toInt())
     }
 }

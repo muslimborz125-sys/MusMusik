@@ -65,10 +65,11 @@ internal fun KeyPainter.drawWorldSurface() {
             val cyan=res==R.drawable.ic_next || res==R.drawable.ic_prev
             val h=if(cyan) 7f else 14f
             val color=if(cyan) 0x19e4ff else 0xff2553
-            c.drawRoundRect(11f,h,89f,100-h,8f,8f,solid(if(cyan) 0x094076 else 0x71082a,217))
-            for(i in 4 downTo 1) c.drawRoundRect(11f,h,89f,100-h,8f,8f,ink(color,3f*i,216/i/i))
-            c.drawRoundRect(11f,h,89f,100-h,8f,8f,ink(0xffefda,1.7f))
-            c.drawLine(24f,h+5f,53f,h+5f,ink(color,2f))
+            c.drawRoundRect(5f,h,95f,100-h,10f,10f,solid(0x191625,235))
+            c.drawRoundRect(5f,h,95f,100-h,10f,10f,ink(color,7f,53))
+            c.drawRoundRect(5f,h,95f,100-h,10f,10f,ink(color,2.1f,230))
+            c.drawLine(17f,h+5f,50f,h+5f,ink(0xffe6df,1.4f,180))
+            c.drawLine(56f,95f-h,84f,95f-h,ink(0x56dffc,1.4f,144))
         }
         "noir" -> {
             c.rotate(-27f,50f,50f)
@@ -95,8 +96,23 @@ internal fun KeyPainter.drawWorldSurface() {
         }
         "leather","album","glaze","cashmere" -> handcraft()
         "obsidian" -> basalt()
-        // The channel offsets and the outline are the entire surface in these designs.
-        "glitch","horizon" -> Unit
+        "glitch" -> {
+            val face = polygon(7f,22f,18f,9f,92f,9f,92f,68f,80f,90f,7f,90f)
+            c.drawPath(face,solid(0x161b23,232))
+            c.drawLine(7f,22f,18f,9f,ink(0x8beef0,2.5f,210))
+            c.drawLine(18f,9f,92f,9f,ink(0x8beef0,2f,165))
+            c.drawLine(80f,90f,7f,90f,ink(0xe74475,2f,190))
+            c.drawLine(92f,68f,80f,90f,ink(0xe74475,2.5f,210))
+            c.drawRect(10f,76f,31f,82f,solid(0x90f7ef,150))
+            c.drawRect(67f,17f,88f,22f,solid(0xfe7e9c,150))
+        }
+        "horizon" -> {
+            c.drawCircle(50f,50f,44f,radial(29f,20f,72f,0x32596b,0x1d354a,0x142836))
+            c.drawArc(6f,6f,94f,94f,195f,154f,false,ink(0xc5e9f4,1.8f,230))
+            c.drawArc(6f,6f,94f,94f,8f,146f,false,ink(0x719ba9,1.5f,170))
+            c.drawLine(19f,77f,81f,77f,ink(0x9bd5de,1.6f,175))
+            c.drawLine(29f,82f,71f,82f,ink(0x9bd5de,1f,90))
+        }
     }
 }
 
@@ -161,7 +177,12 @@ private fun KeyPainter.roseGlass() {
 private fun KeyPainter.masonry() {
     when(t.controlFinish) {
         "marble" -> {
-            val slab=polygon(7f,28f,26f,9f,93f,9f,93f,72f,74f,91f,7f,91f)
+            val slab=Path().apply {
+                moveTo(10f,92f); lineTo(10f,45f)
+                cubicTo(10f,20f,33f,7f,50f,7f)
+                cubicTo(67f,7f,90f,20f,90f,45f)
+                lineTo(90f,92f); close()
+            }
             c.save()
             c.translate(0f,5f)
             c.drawPath(slab,solid(0x907453))
@@ -174,9 +195,10 @@ private fun KeyPainter.masonry() {
                     moveTo(x,100f); lineTo(x+7,80f); lineTo(x+18,75f); lineTo(x+12,69f); lineTo(x+48,0f)
                 }
                 c.drawPath(vein,ink(0x817059,6f,30))
-                c.drawPath(vein,ink(0xb08036,1.4f,160))
+                c.drawPath(vein,ink(0xb08036,1.15f,115))
             }
-            c.drawPath(slab,ink(0xc19647,4f))
+            c.drawPath(slab,ink(0xa58b62,2.1f))
+            c.drawLine(10f,86f,90f,86f,ink(0xb29b74,1.6f))
         }
         "cement" -> {
             c.drawRect(13f,16f,96f,95f,solid(0x0a0a09))
@@ -288,10 +310,11 @@ private fun KeyPainter.lens() {
                 moveTo(36f,8f); cubicTo(89f,0f,109f,53f,77f,80f)
                 cubicTo(28f,119f,1f,71f,9f,37f); quadTo(14f,13f,36f,8f)
             }
-            c.drawPath(bean,radial(33f,22f,73f,0xffcfdd,0xf75081,0xcf174e,0x9b163e,0xff85aa))
-            c.drawArc(17f,16f,69f,70f,200f,59f,false,ink(0xffe6f4,4f,196))
-            c.drawCircle(50f,16f,3.8f,solid(0xffffff))
-            c.drawArc(18f,17f,86f,84f,44f,66f,false,ink(0xff87a1,3.5f))
+            bean.close()
+            c.drawPath(bean,radial(33f,22f,73f,0xf7a4bd,0xe4507b,0xb91d4e,0xa92e56,0xda7094))
+            c.drawPath(bean,ink(0xcc4570,1.4f,183))
+            c.drawArc(17f,16f,69f,70f,200f,59f,false,ink(0xffe6f4,2.7f,174))
+            c.drawArc(18f,17f,86f,84f,44f,66f,false,ink(0xff9cb7,1.8f,180))
         }
         "mercury" -> {
             val drop=Path().apply {
@@ -347,11 +370,12 @@ private fun KeyPainter.handcraft() {
         }
         "cashmere" -> {
             val patch=Path().apply { addRoundRect(5f,12f,95f,88f,18f,18f,Path.Direction.CW) }
-            c.drawPath(patch,ramp(0x793726,0xa54a2e,0x773623,tilt=-27f))
+            c.save(); c.translate(0f,3f); c.drawPath(patch,solid(0x4b2b21,160)); c.restore()
+            c.drawPath(patch,ramp(0x8a5141,0xa76550,0x75463b,tilt=-27f))
             c.clipPath(patch)
-            for(i in 0..40) {
-                c.drawLine(0f,2.5f*i,100f,2.5f*i,ink(0xffefbf,1.2f,45))
-                c.drawLine(2.5f*i,0f,2.5f*i,100f,ink(0x301907,.93f,121))
+            for(i in -18..32) {
+                c.drawLine(4f*i,0f,4f*i+46f,100f,ink(0xffe5c4,1.2f,52))
+                c.drawLine(4f*i+46f,0f,4f*i,100f,ink(0x38211b,1.1f,80))
             }
             c.drawRoundRect(11f,18f,89f,82f,14f,14f,ink(0xffebc8,1.9f).apply {
                 pathEffect=DashPathEffect(floatArrayOf(4f,4f),0f)

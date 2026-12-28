@@ -334,7 +334,10 @@ class VisualizerView @JvmOverloads constructor(
     }
 
     fun setReducedMotion(reduced: Boolean) {
+        if (reducedMotion == reduced) return
         reducedMotion = reduced
+        updateTicker()
+        invalidate()
     }
 
     fun setColorOverrides(accent: Int?, secondary: Int?) {
@@ -911,11 +914,20 @@ class VisualizerView @JvmOverloads constructor(
             }
             c.translate(W*.5f,H.toFloat())
             for (i in 0..7) {
-                ink.color = ThemeUi.blend(0xffbb3112.toInt(),0xffffda55.toInt(),i/7f)
+                val heat = i/7f
+                // Feather the tips and keep the warm core, so a moving
+                // spectrum reads as firelight instead of solid yellow spikes.
+                ink.shader = LinearGradient(0f,-126f,0f,0f,intArrayOf(
+                    0x00ff842e, ThemeUi.blend(0x64ff6b22,0xc0ffc451.toInt(),heat),
+                    ThemeUi.blend(0xb6b52e12.toInt(),0xefff7826.toInt(),heat)),
+                    floatArrayOf(0f,.53f,1f), Shader.TileMode.CLAMP)
                 c.drawPath(tongue,ink)
                 c.save()
-                c.scale(.57f,.68f)
-                ink.color = ThemeUi.blend(0xffff6712.toInt(),0xfffff5a1.toInt(),i/7f)
+                c.scale(.58f,.72f)
+                ink.shader = LinearGradient(0f,-126f,0f,0f,intArrayOf(
+                    0x00ff9827,ThemeUi.blend(0x94ff9a25.toInt(),0xe8ffd46a.toInt(),heat),
+                    ThemeUi.blend(0xc8ee5b20.toInt(),0xfff9d27f.toInt(),heat)),
+                    floatArrayOf(0f,.68f,1f), Shader.TileMode.CLAMP)
                 c.drawPath(tongue,ink)
                 c.restore()
                 c.translate(W.toFloat(),0f)
@@ -933,27 +945,38 @@ class VisualizerView @JvmOverloads constructor(
         p.style = Paint.Style.FILL
         p.shader = null
         val span = (limit-radius).coerceAtLeast(0f)
+        if (span < .1f) return
         c.save()
+        // Mirror adjacent frequency pairs into an upward arch. All 64 real
+        // FFT bins still contribute, but the fire does not jump to one side
+        // just because a single note sits high in the spectrum. No generated
+        // signal; flicker only shapes a non-zero measured amplitude.
+        c.rotate(-112.5f,x,y)
+        val step = 225f/63f
         for(i in 0 until 64) {
-            c.rotate(5.625f,x,y)
-            val amp = (bins[i]*.78f+low*.22f).coerceIn(0f,1f)
-            val flicker=.76f+.14f*sin(1.84f*i+4*t)+.10f*cos(2.15f*i-3.5f*t)
-            val len = span*amp*flicker
+            if (i > 0) c.rotate(step,x,y)
+            val band = (31-min(i,63-i))*2
+            val signal = max(bins[band],bins[band+1])
+            val amp = (signal*.86f+low*.14f).coerceIn(0f,1f)
+            val position = sin(PI.toFloat()*i/63f).coerceAtLeast(0f)
+            val flicker = .77f+.14f*sin(1.84f*i+4*t)+.09f*cos(2.15f*i-3.5f*t)
+            val len = span*sqrt(amp)*(.5f+.5f*position)*flicker
             if (len < .1f) continue
-            val drift = .31f*len*sin(i*1.8f+t*4f)
+            val drift = .27f*len*sin(i*1.8f+t*4f)
             val start = y-radius
-            val half = (.059f+.03f*amp)*radius
+            val half = (.034f+.02f*amp)*radius
             val offset = (amp*7f+.5f).toInt()*Flame.W
             fireSource.set(offset,0,offset+Flame.W,Flame.H)
             fireTarget.set(-half,-len,half,0f)
             c.save()
             c.translate(x,start)
             c.skew(drift/len,0f)
+            firePaint.alpha = (115+125*amp).toInt()
             c.drawBitmap(Flame.strip,fireSource,fireTarget,firePaint)
             c.restore()
-            if (amp>.39f && i%4==0) {
-                p.color = ThemeUi.blend(0xffff6712.toInt(),0xfffff5a1.toInt(),amp)
-                c.drawCircle(x+drift,start-len*.55f-span*.31f,span*.033f,p)
+            if (amp>.54f && i%8==0) {
+                p.color = alpha(0xffffc476.toInt(),(76+100*amp).toInt())
+                c.drawCircle(x+drift,start-len*.88f-span*.10f,span*.022f,p)
             }
         }
         c.restore()
@@ -1172,3 +1195,4 @@ class VisualizerView @JvmOverloads constructor(
         return (bands[lo] * (1f - f) + bands[hi] * f).coerceIn(0f, 1f)
     }
 }
+

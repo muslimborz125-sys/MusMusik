@@ -21,19 +21,23 @@ internal val AppTheme.cherryGrove get() = backgroundStyle == "scene_b1"
 
 internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: Float): Int {
         fun dp(n: Int) = (n*density).toInt()
+        // Compact phones keep their previous safe footprint. Taller screens
+        // give genuine album artwork more presence while preserving composition.
+        val compact = screenW / density < 340 || screenH / density < 700
         val layoutFactor = when (t.playerLayout) {
-            StudioCollection.SCENE -> if(t.wideSceneArt) .267f else .225f
-            StudioCollection.STATION -> .26f
-            StudioCollection.REACTOR -> .22f
-            StudioCollection.IMMERSIVE -> if (t.controlFinish=="pigment") .29f else .19f
-            StudioCollection.GALLERY -> .39f
-            StudioCollection.DECK -> if (t.hifiDeck) .55f else .34f
+            StudioCollection.SCENE -> if(compact) (if(t.wideSceneArt) .267f else .225f)
+                else (if(t.wideSceneArt) .35f else .33f)
+            StudioCollection.STATION -> if(compact) .26f else .34f
+            StudioCollection.REACTOR -> if(compact) .22f else .30f
+            StudioCollection.IMMERSIVE -> if(compact) (if (t.controlFinish=="pigment") .29f else .19f) else .34f
+            StudioCollection.GALLERY -> if(compact) .39f else .47f
+            StudioCollection.DECK -> if (t.hifiDeck) .55f else if(compact) .34f else .39f
             StudioCollection.ORBIT -> if (t.hasDial) .60f else .53f
             StudioCollection.SLEEVE -> .56f
-            StudioCollection.TYPE -> .53f
-            AppTheme.LAYOUT_MINIMAL -> 0.42f
+            StudioCollection.TYPE -> if(compact) .53f else .58f
+            AppTheme.LAYOUT_MINIMAL -> if(compact) .42f else .52f
             AppTheme.LAYOUT_COMPACT -> 0.30f
-            AppTheme.LAYOUT_SPLIT -> if (t.stoneSplit) .50f else 0.36f
+            AppTheme.LAYOUT_SPLIT -> if (t.stoneSplit) .50f else if(compact) .36f else .40f
             AppTheme.LAYOUT_HERO -> 0.82f
             AppTheme.LAYOUT_CINEMATIC -> 0.90f
             AppTheme.LAYOUT_POSTER -> 0.62f
@@ -57,8 +61,10 @@ internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: F
         }
         val base = minOf(screenW * layoutFactor, screenH * 0.42f) * densityScale * coverScale * (t.coverScale / 100f)
         val limit = when (t.playerLayout) {
-            AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW * if (t.stoneSplit) .50f else if (t.botanicalSplit) .46f else .34f
-            StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW * if (t.wideSceneArt && t.backgroundStyle!="scene_d2") .29f else .25f
+            AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW *
+                if (t.stoneSplit) .50f else if (t.botanicalSplit) .46f else if(compact) .34f else .41f
+            StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW *
+                if(compact) (if (t.wideSceneArt && t.backgroundStyle!="scene_d2") .29f else .25f) else .41f
             StudioCollection.SLEEVE -> screenW * .60f
             else -> screenW - dp(64)
         }

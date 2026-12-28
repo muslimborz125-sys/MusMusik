@@ -20,9 +20,9 @@ class MiniPlayerBar @JvmOverloads constructor(
 
     fun style(t: AppTheme) {
         finish = t.controlFinish
-        second = t.accentSecondary
+        second = ThemeUi.readable(t.accentSecondary, t.surface, 3.0)
         accent = ThemeUi.readable(t.accent, t.surface, 3.0)
-        rail = ThemeUi.withAlpha(t.textPrimary, 42)
+        rail = ThemeUi.withAlpha(ThemeUi.readable(t.textPrimary, t.surface, 4.5), 56)
         findViewById<TextView>(R.id.nowPlayingArtist).apply {
             typeface = ThemeUi.typeface(t, false, context)
             setTextColor(ThemeUi.readable(t.textSecondary, t.surface, 5.5))
@@ -38,13 +38,13 @@ class MiniPlayerBar @JvmOverloads constructor(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (!isShown || windowVisibility != VISIBLE || !PlayerEngine.isPrepared) return
+        if (!isShown || windowVisibility != VISIBLE || !PlayerEngine.isPrepared || width <= unit * 30f) return
         val duration = PlayerEngine.duration()
         if (duration > 0) {
             val position = (PlayerEngine.position().toFloat() / duration).coerceIn(0f, 1f)
             val left = unit * 14
             val right = width - left
-            val y = height - unit * 4
+            val y = height - unit * 5
             val end = left + position * (right-left)
             paint.color = rail
             canvas.drawRoundRect(left, y, right, y + unit * 2, unit, unit, paint)
@@ -73,7 +73,7 @@ class MiniPlayerBar @JvmOverloads constructor(
                         val x=left+i*step
                         if(x>=end) break
                         paint.color=if((finish=="pixel" || finish=="lead") && i%3==0) second else accent
-                        canvas.drawRect(x,y,minOf(end,x+step-unit),height.toFloat(),paint)
+                        canvas.drawRect(x,y,minOf(end,x+step-unit),y + unit * 2,paint)
                     }
                 }
                 else -> {
@@ -106,3 +106,4 @@ class MiniPlayerBar @JvmOverloads constructor(
         if (PlayerEngine.isPlaying()) postInvalidateDelayed(500L)
     }
 }
+

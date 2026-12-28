@@ -227,8 +227,7 @@ class LibraryActivity : AppCompatActivity() {
             width = if (searching) dp(48) else 0
         }
         updateSortButton(sortCount)
-        val surface = ThemeUi.blend(theme.background, theme.textPrimary, .065f)
-        findViewById<View>(R.id.sortRow).background = if (controls && !searching) ThemeUi.rounded(surface, 12f) else null
+        findViewById<View>(R.id.sortRow).background = null
         show(R.id.librarySubtitle, addToPlaylist != null)
         pageBack.isEnabled = selectionMode || (audioPermissionGranted && browsing && page != Page.HOME)
         findViewById<TextView>(R.id.libraryTitle).apply {
@@ -240,7 +239,7 @@ class LibraryActivity : AppCompatActivity() {
             textSize = if (resources.configuration.screenWidthDp < 360) 22f else 26f
         }
         findViewById<TextView>(R.id.librarySubtitle).text = addToPlaylist
-        findViewById<View>(R.id.bottomNav).setBackgroundColor(theme.background)
+        findViewById<View>(R.id.bottomNav).background = ThemeUi.rounded(theme.background, 0f)
         Page.values().forEach { item ->
             findViewById<TextView>(item.navId).apply {
                 isSelected = page == item
@@ -777,7 +776,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         applyDynamicBackground(theme)
         findViewById<PlayerButton>(R.id.brandBadge).apply {
-            ThemeUi.styleIconButton(this,theme)
+            ThemeUi.styleIconButton(this,theme,false)
             isSoundEffectsEnabled = false
             setOnClickListener {
                 TouchFeedback.trigger(it,theme)
@@ -820,7 +819,7 @@ class LibraryActivity : AppCompatActivity() {
         ThemeUi.styleTextButton(findViewById<Button>(R.id.grantMusicAccess), theme, true)
         if (::emptyText.isInitialized) emptyText.setTextColor(theme.textSecondary)
         if (::metadataProgress.isInitialized) metadataProgress.setTextColor(theme.playing)
-        btnSort.compoundDrawableTintList = ColorStateList.valueOf(ThemeUi.readable(theme.accent,theme.background,3.0))
+        btnSort.compoundDrawableTintList = ColorStateList.valueOf(ThemeUi.readable(theme.textPrimary, theme.surface, 3.0))
         ThemeUi.styleIconButton(findViewById(R.id.clearSearch), theme)
         findViewById<ImageButton>(R.id.btnSettings)?.let {
             ThemeUi.styleIconButton(it, theme, false)
@@ -838,7 +837,8 @@ class LibraryActivity : AppCompatActivity() {
         }
         if (::nowPlayingBar.isInitialized) {
             ThemeUi.styleMini(nowPlayingBar, nowPlayingCover, nowPlayingText, theme)
-            nowPlayingText.setTextColor(theme.textPrimary)
+            nowPlayingText.setTextColor(ThemeUi.readable(theme.textPrimary, theme.surface))
+            nowPlayingBar.style(theme)
         }
         if (::barPlay.isInitialized) {
             Transport.apply(barPlay, theme, true)
@@ -1117,9 +1117,12 @@ class LibraryActivity : AppCompatActivity() {
             text = if (page == Page.SEARCH || addToPlaylist != null) "" else labelWithCount
             contentDescription = "Сортировка, $labelWithCount"
             setPadding(dp(12), 0, dp(12), 0)
-            val surface = ThemeUi.blend(libraryTheme.background, libraryTheme.textPrimary, .065f)
-            setTextColor(ThemeUi.readable(libraryTheme.textSecondary, surface, 5.0))
-            typeface = ThemeUi.typeface(libraryTheme, false, context)
+            val surface = ThemeUi.blend(libraryTheme.surface, libraryTheme.accent, .06f)
+            backgroundTintList = null
+            background = ScreenChrome.touch(surface, libraryTheme, 12f, true)
+            setTextColor(ThemeUi.readable(libraryTheme.textPrimary, surface, 5.0))
+            compoundDrawableTintList = ColorStateList.valueOf(ThemeUi.readable(libraryTheme.textPrimary, surface, 3.0))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
     }
 
@@ -2807,3 +2810,4 @@ class LibraryActivity : AppCompatActivity() {
         return String.format("%d:%02d", total / 60, total % 60)
     }
 }
+

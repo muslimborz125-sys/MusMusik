@@ -143,11 +143,11 @@ class ThemeEditorActivity : AppCompatActivity() {
         }
         headerTitle = TextView(this).apply {
             text = "Редактор темы"
-            textSize = 18f
+            textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
         }
         headerSubtitle = TextView(this).apply {
-            text = "Демо · нажмите для примерки"
+            text = "Предпросмотр · нажмите для примерки"
             textSize = 12f
         }
         titleCol.addView(headerTitle)
@@ -156,10 +156,10 @@ class ThemeEditorActivity : AppCompatActivity() {
         saveButton = Button(this).apply {
             text = "Сохранить"
             isAllCaps = false
-            textSize = 12f
+            textSize = 13f
             setOnClickListener { saveTheme(finishAfter = false) }
         }
-        topBar.addView(saveButton, LinearLayout.LayoutParams(dp(104), dp(48)))
+        topBar.addView(saveButton, LinearLayout.LayoutParams(WRAP, WRAP))
         column.addView(topBar)
 
         previewCard = LinearLayout(this).apply {
@@ -178,9 +178,9 @@ class ThemeEditorActivity : AppCompatActivity() {
         }
         previewCard.addView(previewView)
         previewMeta = TextView(this).apply {
-            textSize = 11f
+            textSize = 12f
             setPadding(dp(4), dp(6), dp(4), 0)
-            maxLines = 1
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         previewCard.addView(previewMeta)
@@ -208,8 +208,8 @@ class ThemeEditorActivity : AppCompatActivity() {
     private fun sectionTitle(text: String, top: Int = 16): TextView {
         val tv = TextView(this).apply {
             this.text = text
-            textSize = 12f
-            letterSpacing = 0.06f
+            textSize = 16f
+            letterSpacing = 0f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(4), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(top) }
@@ -230,7 +230,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         return card
     }
 
-    private fun labelText(t: String, size: Float = 13f): TextView = TextView(this).apply {
+    private fun labelText(t: String, size: Float = 14f): TextView = TextView(this).apply {
         text = t
         textSize = size
         maxLines = 1
@@ -242,8 +242,8 @@ class ThemeEditorActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(48)
-            setPadding(dp(2), dp(10), dp(2), dp(10))
+            minimumHeight = dp(58)
+            setPadding(dp(4), dp(9), dp(4), dp(9))
             setOnClickListener {
                 val checked = ThemeChoices.indexOf(options, getter(theme))
                 StudioPicker.show(this@ThemeEditorActivity, title, StudioPicker.key(options),
@@ -256,9 +256,9 @@ class ThemeEditorActivity : AppCompatActivity() {
         }
         val titleView = labelText(title).apply { maxLines = 2 }
         val valueView = TextView(this).apply {
-            textSize = 12f
-            gravity = Gravity.END
-            maxLines = 2
+            textSize = 12.5f
+            gravity = Gravity.START
+            maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val key = StudioPicker.key(options)
@@ -270,11 +270,14 @@ class ThemeEditorActivity : AppCompatActivity() {
             row.addView(sample,LinearLayout.LayoutParams(dp(72),dp(48)).apply { marginEnd=dp(8) })
             refreshers.add { sample.setTheme(theme) }
         }
-        row.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
-        row.addView(valueView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val description = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        description.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
+        description.addView(valueView, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(3) })
+        row.addView(description, LinearLayout.LayoutParams(0, WRAP, 1f))
         parent.addView(row)
         refreshers.add {
-            titleView.setTextColor(theme.textPrimary)
+            row.background = ScreenChrome.touch(theme.surface, theme, 10f)
+            titleView.setTextColor(ThemeUi.readable(theme.textPrimary, theme.surface))
             valueView.setTextColor(ThemeUi.readable(theme.accent,theme.surface))
             val changed = getter(theme) != getter(original)
             valueView.text = (if (changed) "● " else "") + ThemeChoices.label(options, getter(theme)) + "  ›"
@@ -400,7 +403,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         addChoiceRow(quick, "Стиль обложки", ThemeChoices.coverStyles, { it.coverStyle }) { t, v -> t.copy(coverStyle = v) }
         addChoiceRow(quick, "Визуализатор", ThemeChoices.visualizers, { it.visualizer }) { t, v -> t.copy(visualizer = v) }
         addChoiceRow(quick, "Стиль прогресс-бара", ThemeChoices.progressStyles, { it.progressStyle }) { t, v -> t.copy(progressStyle = v) }
-        addChoiceRow(quick, "Материал кнопок", ThemeChoices.finishes, { it.controlFinish }) { t, v -> t.copy(controlFinish = v, buttonShape = Atelier.defaultShape(v) ?: t.buttonShape) }
+        addChoiceRow(quick, "Материал кнопок", ThemeChoices.finishes, { it.controlFinish }) { t, v -> t.copy(controlFinish = v) }
         val toggle = Button(this).apply {
             isAllCaps = false
             minHeight = dp(48)
@@ -518,9 +521,9 @@ class ThemeEditorActivity : AppCompatActivity() {
         refreshers.add {
             uriLabel.setTextColor(theme.textPrimary)
             ThemeUi.styleInput(imageUriInput, theme)
-            ThemeUi.styleTextButton(pickBtn, theme, false)
-            ThemeUi.styleTextButton(applyUriBtn, theme, false)
-            ThemeUi.styleTextButton(clearBtn, theme, false)
+            ScreenChrome.action(pickBtn, theme, false)
+            ScreenChrome.action(applyUriBtn, theme, false)
+            ScreenChrome.action(clearBtn, theme, false)
         }
         divider(bgCard)
         addToggleRow(bgCard, "Показывать декор", { it.showDecorations }) { t, v -> t.copy(showDecorations = v) }
@@ -583,7 +586,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             }
         }
         toggle.setOnClickListener { expand(!advanced) }
-        refreshers.add { ThemeUi.styleTextButton(toggle, theme, false) }
+        refreshers.add { ScreenChrome.action(toggle, theme, false) }
         expand(advanced)
 
         // Actions
@@ -597,7 +600,7 @@ class ThemeEditorActivity : AppCompatActivity() {
                 textSize = 12f
                 setOnClickListener { click() }
             }
-            refreshers.add { ThemeUi.styleTextButton(b, theme, primary) }
+            refreshers.add { ScreenChrome.action(b, theme, primary) }
             return b
         }
         fun actionRow(vararg views: Button) {
@@ -689,22 +692,22 @@ class ThemeEditorActivity : AppCompatActivity() {
 
     private fun applyChrome(t: AppTheme) {
         ThemeUi.applyWindow(this, t)
-        backgroundView.setTheme(t.copy(darken = 0f, imageUri = "", backgroundStyle = "gradient", texture = "none", decoration = "none"))
-        backgroundView.setAnimateAllowed(false)
-        headerTitle.setTextColor(t.textPrimary)
+        backgroundView.visibility = View.GONE
+        (backgroundView.parent as View).setBackgroundColor(t.background)
+        headerTitle.setTextColor(ThemeUi.readable(t.textPrimary,t.background))
         headerTitle.typeface = ThemeUi.typeface(t, true, this@ThemeEditorActivity)
-        headerSubtitle.setTextColor(t.textSecondary)
+        headerSubtitle.setTextColor(ThemeUi.readable(t.textSecondary,t.background))
         ThemeUi.styleIconButton(backButton, t, false)
-        ThemeUi.styleTextButton(saveButton, t, true)
-        previewCard.background = ThemeUi.glassCard(t, 22f, 50, strong = true)
+        ScreenChrome.action(saveButton, t, true)
+        ScreenChrome.surface(previewCard, t, 16f)
         previewCard.clipToOutline = true
-        previewMeta.setTextColor(t.textSecondary)
+        previewMeta.setTextColor(ThemeUi.readable(t.textSecondary,t.surface))
         for (i in 0 until content.childCount) {
             val v = content.getChildAt(i)
             when (v.tag) {
-                "sectionTitle" -> (v as? TextView)?.setTextColor(t.accent)
+                "sectionTitle" -> (v as? TextView)?.setTextColor(ThemeUi.readable(t.textPrimary, t.background))
                 "sectionCard" -> {
-                    v.background = ThemeUi.glassCard(t, 20f, 40)
+                    ScreenChrome.surface(v, t, 16f)
                     v.clipToOutline = true
                 }
             }
@@ -935,3 +938,4 @@ class ThemeEditorActivity : AppCompatActivity() {
             .showThemed(theme)
     }
 }
+

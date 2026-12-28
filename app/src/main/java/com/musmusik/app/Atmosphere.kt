@@ -87,25 +87,32 @@ internal class Atmosphere {
     private fun rain(c: Canvas, h: Float, t: Float, theme: AppTheme) {
         val window = theme.backgroundStyle == "scene_a1"
         val cold = theme.backgroundStyle == "scene_a2"
-        val rgb = if (window) 0xffc890 else 0xc3eeff
+        val rgb = if (window) 0xffd49f else 0xc3eeff
         val glass = clear?.takeIf { it.rgb == rgb } ?: Drop(rgb).also { clear = it }
         val color = tinted?.takeIf { it.rgb == theme.accent } ?: Drop(theme.accent).also { tinted = it }
-        for (i in 0..31) {
-            val r = .9f + 2.8f * seeds[i]
-            val x = 397*seeds[31+i] + 1.8f*sin(t*.4f+i)
-            val u = (seeds[i+5] + t*(.04f+.037f*seeds[i]) * if(window) .65f else 1.35f)%1
+        // The Tokyo scene is a room with a window on the right, not a wet
+        // camera lens across the bookshelves. Place its foreground rain on
+        // the glass. Sparse near/far drops produce depth without a screenful
+        // of animated white dashes competing with the album and track text.
+        val count = if (window) 22 else 28
+        for (i in 0 until count) {
+            val near = i % 4 == 0
+            val r = (if (near) 2.2f else .65f) + seeds[i] * (if (near) 1.4f else .95f)
+            val x = if (window) 156f+239f*seeds[31+i] else 396f*seeds[31+i]
+            val u = (seeds[i+5] + t*(.035f+.048f*seeds[i]) *
+                (if (window) .65f else 1.35f))%1
             val v = u*u*(3-2*u)
             val y = h*(.028f+.56f*v)
             val a = sin(u*PI.toFloat())
-            val drop = if (i%3==0) color else glass
-            lensPaint.alpha = (255*a*intensity).toInt().coerceIn(0,255)
-            if (r>2.2f) {
-                val start = y - r*(if (cold) 18 else 11)*a
-                lensBox.set(x-.67f*r,start,x+.67f*r,y)
+            val drop = if (near && i%3==0) color else glass
+            val opacity = if (near) .76f else .46f
+            lensPaint.alpha = (255*a*intensity*opacity).toInt().coerceIn(0,255)
+            if (near) {
+                val start = y-r*(if (cold) 15f else 11f)*a
+                lensBox.set(x-.51f*r,start,x+.51f*r,y)
                 c.drawBitmap(drop.trail,null,lensBox,lensPaint)
-                if (cold) c.drawLine(x-6f,h*.48f,x+4f,h*.48f,ink(drop.rgb,130*a,1.7f))
             }
-            lensBox.set(x-1.18f*r,y-1.7f*r,x+1.18f*r,y+1.18f*r)
+            lensBox.set(x-1.06f*r,y-1.68f*r,x+1.06f*r,y+1.18f*r)
             c.drawBitmap(drop.lens,null,lensBox,lensPaint)
         }
     }
@@ -138,6 +145,7 @@ internal class Atmosphere {
     }
 
     fun draw(c: Canvas,theme: AppTheme, kind: String, ms: Long, w: Int = c.width, height: Int = c.height) {
+        if (w <= 0 || height <= 0) return
         val scale = w / 400f
         val h = height / scale
         val t = (ms % 3600000L) * .00001f * theme.motionSpeed
@@ -214,3 +222,4 @@ internal class Atmosphere {
         c.restore()
     }
 }
+

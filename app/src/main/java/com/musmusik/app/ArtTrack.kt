@@ -32,13 +32,13 @@ internal class ArtTrack {
     fun draw(c: Canvas, key: String, theme: AppTheme, w: Float, h: Float, unit: Float, fraction: Float,
              seconds: Float, dragging: Boolean, motion: Boolean) {
         val width = (w / unit - 20f).coerceAtLeast(1f)
-        val x = width * fraction
-        val a = theme.accent
-        val b = theme.accentSecondary
+        val x = width * fraction.coerceIn(0f,1f)
+        val a = ThemeUi.readable(theme.accent, theme.background, 2.7)
+        val b = ThemeUi.readable(theme.accentSecondary, theme.background, 2.7)
         val white = Color.WHITE
         val fg = theme.textPrimary
         val bg = theme.background
-        val muted = withAlpha(fg, if (key == "level" || key == "signal") 42 else 63)
+        val muted = withAlpha(fg, if (key == "level" || key == "signal") 68 else 90)
         val t = if (motion) seconds * theme.motionSpeed / 100f else 0f
         if (prevWidth != width || prevTheme != theme || key != prevKey) {
             prevWidth = width
@@ -67,8 +67,8 @@ internal class ArtTrack {
         c.translate(10f*unit, h*.5f)
         c.scale(unit, unit)
         p.strokeCap = Paint.Cap.ROUND
-        c.drawLine(0f,0f,width,0f,line(withAlpha(bg,148),4.4f))
-        c.drawLine(0f,0f,width,0f,line(muted,2.6f))
+        c.drawLine(0f,0f,width,0f,line(withAlpha(bg,148),5.2f))
+        c.drawLine(0f,0f,width,0f,line(muted,3.2f))
         when (key) {
             "sail", "current", "curtain", "lava", "dunes" -> {
                 val fire = key == "lava"
@@ -151,9 +151,9 @@ internal class ArtTrack {
                         c.drawLine(0f,-2f,width,-2f,line(0xaaffffff.toInt(),1.3f))
                     }
                     else -> {
-                        line(a,2.4f).shader=gradient
+                        line(a,3.4f).shader=gradient
                         c.drawLine(0f,0f,width,0f,p)
-                        for(i in 0..39) {
+                        for(i in 0..19) {
                             val u=x-(i*37f+t*9)%width
                             val y=sin(i*1.72f+t)*if(key=="jet") 4f else 8f
                             c.drawLine(u-12f,y,u,y,line(withAlpha(if(i%2==0) a else b,154),1f))
@@ -174,11 +174,11 @@ internal class ArtTrack {
                 c.clipRect(0f,-16f,x,16f)
                 c.drawPath(path,line(a,2.4f))
                 if (key=="bloom") {
-                    for (i in 0 until (x / 39f).toInt()) {
-                        val u = i * 39f + 7f
+                    for (i in 0 until (x / 54f).toInt()) {
+                        val u = i * 54f + 7f
                         val y = if (i%2==0) -10f else 10f
                         c.drawLine(u,1.8f*sin(u*.06f),u+16f,y,line(0xff733148.toInt(),1.5f))
-                        flower(c,u+16f,y,5.7f,5,0xffe96994.toInt(),white)
+                        flower(c,u+16f,y,4.2f,5,0xffe96994.toInt(),white)
                     }
                 }
                 val step = if (key=="fern") 6 else 15
@@ -189,7 +189,7 @@ internal class ArtTrack {
                     c.scale(1f, if (i%2==0) 1f else -1f)
                     c.rotate(-47f)
                     c.drawOval(0f,-2.1f,10f,2.1f,fill(if (key=="bloom") b else blend(a,b,.42f)))
-                    if (key=="bloom" && i%3==0) flower(c,10f,0f,4f,5,0xffffa4bc.toInt(),white)
+                    // Keep the large blossom at the real playhead. The rail is a stem.
                     c.restore()
                 }
                 c.restore()
@@ -226,7 +226,7 @@ internal class ArtTrack {
                 val thickness = when (key) {
                     "column","tape","film" -> 9f
                     "highway","spectrum_light","emerald","fader" -> 5f
-                    else -> 2.3f
+                    else -> 3.6f
                 }
                 if (key=="inlay" || key=="cord" || key=="groove") {
                     for (dy in floatArrayOf(-3.9f,3.9f)) c.drawLine(0f,dy,width,dy,line(withAlpha(a,145),.8f))

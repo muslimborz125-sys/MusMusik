@@ -1862,10 +1862,13 @@ class BackgroundView @JvmOverloads constructor(
     private var windowVisible = true
     private val handler = Handler(Looper.getMainLooper())
     private var timeMs = 0L
+    private var lastTickAt = 0L
     private val ticker = object : Runnable {
         override fun run() {
             if (!attached || !windowVisible || !animateAllowed || !needsTicker()) return
-            timeMs = android.os.SystemClock.uptimeMillis()
+            val now = android.os.SystemClock.uptimeMillis()
+            timeMs += (now-lastTickAt).coerceIn(0L,160L)
+            lastTickAt = now
             // Share a traversal with the 33 ms signal clock. Slow scenery never
             // needs to re-record the full-screen SceneFrame display list.
             if (soundField(theme)) invalidate() else air.invalidate()
@@ -1877,7 +1880,10 @@ class BackgroundView @JvmOverloads constructor(
     private var kind = ""
     private val air = object : View(context) {
         override fun onDraw(canvas: Canvas) {
-            if (!playing || !animateAllowed || albumKey != null || !theme.showParticles ||
+            // Pausing music freezes the atmosphere rather than making it visibly
+            // vanish. Before playback, and whenever motion is disabled, leave the
+            // original scene alone.
+            if (timeMs == 0L || !animateAllowed || albumKey != null || !theme.showParticles ||
                 theme.motionIntensity <= 0 || kind.isEmpty()) return
             atmosphere.draw(canvas, effectiveTheme(), kind, timeMs, width, this@BackgroundView.height)
         }
@@ -1903,9 +1909,10 @@ class BackgroundView @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun soundField(t: AppTheme) = signalAvailable && t.controlFinish=="pigment" &&
-        t.backgroundStyle==AppTheme.BG_MESH && t.visualizer==AppTheme.VIS_AMBIENT &&
-        t.imageUri.isEmpty() && t.motionIntensity>0 && t.visualizerOpacity>0
+    private fun soundField(t: AppTheme) = albumKey != null && signalAvailable &&
+        t.controlFinish=="pigment" && t.backgroundStyle==AppTheme.BG_MESH &&
+        t.visualizer==AppTheme.VIS_AMBIENT && t.imageUri.isEmpty() &&
+        t.motionIntensity>0 && t.visualizerOpacity>0
 
     private fun needsTicker(): Boolean = animateAllowed && playing && isShown &&
         (theme.motionIntensity > 0 && theme.showParticles && kind.isNotEmpty() && albumKey == null || soundField(theme))
@@ -1914,12 +1921,17 @@ class BackgroundView @JvmOverloads constructor(
         handler.removeCallbacks(ticker)
         air.invalidate()
         if (attached && windowVisible && visibility == View.VISIBLE && needsTicker()) {
-            timeMs = android.os.SystemClock.uptimeMillis()
+            // Resume the local atmosphere clock from the last rendered frame.
+            // Wall-clock time would jump the droplets and petals after a pause.
+            if (timeMs == 0L) timeMs = 1L
+            lastTickAt = android.os.SystemClock.uptimeMillis()
             handler.post(ticker)
         }
     }
 
     fun setTheme(t: AppTheme) {
+        if (theme.id != t.id || theme.backgroundStyle != t.backgroundStyle ||
+            theme.imageUri != t.imageUri) timeMs = 0L
         theme = t
         kind = Atmosphere.kind(t)
         resolution = if (AppearanceSettings.performanceMode(context)) 960 else 1440
@@ -2111,3 +2123,4 @@ class PlaceholderArtDrawable(
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
+

@@ -152,7 +152,8 @@ class SettingsActivity : AppCompatActivity() {
         val card = advanced.parent as android.view.ViewGroup
         fun expand(open: Boolean) {
             advanced.isSelected = open
-            advanced.text = if (open) "−   ИИ-РАСПОЗНАВАНИЕ" else "＋   ИИ-РАСПОЗНАВАНИЕ"
+            advanced.text = if (open) "ИИ-распознавание  ↑" else "ИИ-распознавание  ↓"
+            advanced.contentDescription = if (open) "ИИ-распознавание, свернуть" else "ИИ-распознавание, развернуть"
             for (i in 1 until card.childCount) card.getChildAt(i).visibility = if (open) View.VISIBLE else View.GONE
         }
         advanced.setOnClickListener { expand(!advanced.isSelected) }
@@ -169,21 +170,19 @@ class SettingsActivity : AppCompatActivity() {
     private fun applyTheme() {
         val theme = ThemeManager.current(this)
         ThemeUi.applyWindow(this, theme)
-        ThemeUi.styleIconButton(findViewById(R.id.settingsUp), theme)
+        ThemeUi.styleIconButton(findViewById(R.id.settingsUp), theme, false)
         val bg = findViewById<BackgroundView>(R.id.settingsBackground)
         if (bg != null) {
-            bg.setTheme(theme)
-            bg.setAnimateAllowed(false)
-            bg.setPlaying(PlayerEngine.isPlaying())
+            bg.visibility = View.GONE
         }
         window.decorView.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-        findViewById<View>(R.id.settingsRoot)?.setBackgroundColor(ThemeUi.withAlpha(theme.background, 224))
+        findViewById<View>(R.id.settingsRoot)?.setBackgroundColor(theme.background)
         for (id in listOf(R.id.btnRescan, R.id.btnFullRebuild, R.id.btnExportReport,
             R.id.btnBack, R.id.btnWriteAllTags)) {
-            findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
+            findViewById<Button>(id)?.let { ScreenChrome.action(it, theme, false) }
         }
         findViewById<Button>(R.id.btnThemes)?.let {
-            ThemeUi.styleTextButton(it, theme, true)
+            ScreenChrome.action(it, theme, true)
             it.text = "Выбрать тему  ·  ${theme.name}"
             it.isAllCaps = false
             it.maxLines = 2
@@ -207,19 +206,21 @@ class SettingsActivity : AppCompatActivity() {
         val root = window.decorView
         fun walk(view: View) {
             if (view.tag == "card") {
-                view.background = ThemeUi.rounded(theme.surface, 18f, ThemeUi.withAlpha(theme.textSecondary, 38), 1f)
+                ScreenChrome.surface(view, theme, 16f)
             }
             if (view is TextView) {
                 when {
                     view === statusText || view === switchAuto -> {}
                     view is Button || view is EditText || view is SwitchCompat -> {}
                     view.tag == "accent" -> {
-                        view.setTextColor(ThemeUi.readable(theme.accent, theme.surface))
-                        view.typeface = ThemeUi.typeface(theme, true, this@SettingsActivity)
+                        view.setTextColor(ThemeUi.readable(theme.textPrimary, theme.surface))
+                        view.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                     }
                     else -> {
                         val sp = view.textSize / resources.displayMetrics.scaledDensity
-                        view.setTextColor(ThemeUi.readable(if (sp >= 13.2f) theme.textPrimary else theme.textSecondary, theme.surface))
+                        val inCard = generateSequence(view.parent as? View) { it.parent as? View }.any { it.tag == "card" }
+                        val fill = if (inCard) theme.surface else theme.background
+                        view.setTextColor(ThemeUi.readable(if (sp >= 13.2f) theme.textPrimary else theme.textSecondary, fill))
                     }
                 }
             }
@@ -435,3 +436,4 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 }
+
