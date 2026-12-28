@@ -1,10 +1,11 @@
 {
-  "build_run_id": 52313541752,
-  "target_sha": "5ce8354a71a969a4d19f75ae4113b474781f2604",
+  "build_run_id": 52314978136,
+  "target_sha": "1a289f0d3128f252b71a0db5f059e1799c9e0529",
   "target_branch": "design/native-polish-4ed44b6",
-  "scope": "all",
-  "interaction_mode": "extended",
-  "compact_probe": true,
+  "scope": "focused",
+  "theme_ids": ["p04","p13","p15","p24","p47"],
+  "interaction_mode": "none",
+  "compact_covers": true,
   "api_level": 30,
   "theme_press": true
 }

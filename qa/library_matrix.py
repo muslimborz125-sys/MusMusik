@@ -9,7 +9,8 @@ from plan import catalog
 
 ids = ["p04","p13","p15","p24","p42","p47"]
 root = Path("Matrix")
-count = 600
+requested = a.REQ.get("compact_covers", False)
+count = len(ids) if requested else 600
 log = {"frames": [], "errors": []}
 
 def prepare():
@@ -49,10 +50,12 @@ def index():
     time.sleep(4)
     if not scanned():
         a.shell("for f in "+path+"/*.mp3; do content call --uri content://media --method scan_file --arg \"$f\" >/dev/null; done",timeout=300)
-    a.wait_for(scanned,"600 local audio files",50)
+    a.wait_for(scanned,f"{count} local audio files",50)
 
 def compact(suite, themes):
     for i, tid in enumerate(ids):
+        if requested and tid not in a.REQ["theme_ids"]:
+            continue
         print("Checking embedded artwork and labels", tid, flush=True)
         try:
             suite.restart_library()
@@ -102,6 +105,10 @@ def main():
     index()
     suite = Suite(a,False)
     suite.library()
+    if requested:
+        compact(suite, catalog("target-source"))
+        assert len(log["frames"]) == 3 * len(a.REQ["theme_ids"]) and not log["errors"], log["errors"]
+        return
     def first():
         return suite.expect(rid="text1").get("text")
     log["before"] = first()
