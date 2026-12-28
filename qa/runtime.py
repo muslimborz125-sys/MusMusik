@@ -368,6 +368,9 @@ def main():
             wait_for(lambda:node(dump(),rid="trackName"),"player recovery")
         finally:
             (OUT/"qa-summary.json").write_text(json.dumps(REPORT,ensure_ascii=False,indent=2))
+    if REQ.get("pairs") or REQ.get("catalog_stills"):
+        import stills
+        stills.capture(sys.modules[__name__])
     mode=REQ.get("interaction_mode", "extended" if REQ["scope"]=="all" else "smoke")
     REPORT["checks"]["themes_verified"]=(len(REPORT["themes"])==len(themes) and all(t.get("selection_verified") and not t.get("error") for t in REPORT["themes"])) if themes else None
     REPORT["checks"]["captured_audio_non_silent"]=all(t.get("captured_audio_non_silent") for t in REPORT["themes"]) if themes else None

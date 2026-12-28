@@ -430,6 +430,12 @@ class Suite:
         root=self.root()
         rows=[n for n in root.iter("node") if n.get("resource-id")==f"{self.a.PKG}:id/text1" and bounds(n)]
         require(rows and start in {n.get("text") for n in rows},"active track absent in queue")
+        before_shuffle = self.pref("shuffle",False)
+        for enabled in (not before_shuffle, before_shuffle):
+            self.tap(rid="queueShuffle")
+            self.check_pref("shuffle",enabled,False)
+            self.expect(text=start,rid="text1")
+        self.capture("queue-order")
         self.tap_node(rows[0],long=True)
         self.expect(text="Убрать из очереди?")
         self.capture("long-press-dialog")
