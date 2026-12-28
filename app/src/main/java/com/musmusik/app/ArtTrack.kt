@@ -143,7 +143,8 @@ internal class ArtTrack {
                 val step = width/n
                 for (i in 0 until n) {
                     val l = i*step
-                    val dy = if (key=="signal") sin(i*1.92f+t*3f)*3f else 0f
+                    // Glitch only the completed segments. Leave the playhead and the future still.
+                    val dy = if (key=="signal" && l + step < x) sin(i*1.92f+t*3f)*3f else 0f
                     val color = when {
                         key=="bau" && i%3==0 -> 0xffe6a51a.toInt()
                         key=="panes" -> blend(a,b,(i*7%11)/10f)

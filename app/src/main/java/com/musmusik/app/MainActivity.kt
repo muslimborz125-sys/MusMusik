@@ -307,12 +307,20 @@ class MainActivity : AppCompatActivity() {
         }
         val left = (area.centerX() - label.measuredWidth / 2)
             .coerceIn(dp(12),rootFrame.width - dp(12) - label.measuredWidth)
-        val nearest = listOf(controlsRow, secondaryRow, seekBar, anchor).filter { it.isShown }.minOf {
-            val rect = android.graphics.Rect(0, 0, it.width, it.height)
-            rootFrame.offsetDescendantRectToMyCoords(it, rect)
-            rect.top
+        // Find the closest free vertical gap above the controls. Decks and
+        // posters put the title on opposite sides of the album.
+        val avoid = listOf(controlsRow, secondaryRow, titleRow, timesRow, seekBar, topBar)
+            .filter { it.isShown }.map {
+                val rect = android.graphics.Rect(0, 0, it.width, it.height)
+                rootFrame.offsetDescendantRectToMyCoords(it, rect)
+                rect
+            }.sortedByDescending { it.bottom }
+        var bottom = minOf(area.top, rootFrame.height) - dp(4)
+        for (box in avoid) {
+            if (box.bottom <= bottom - label.measuredHeight) break
+            if (box.top < bottom) bottom = box.top - dp(4)
         }
-        val bottom = (nearest - dp(4)).coerceAtLeast(dp(60) + label.measuredHeight)
+        if (bottom < label.measuredHeight) bottom = dp(60) + label.measuredHeight
         label.layout(left,bottom - label.measuredHeight,left + label.measuredWidth,bottom)
         rootFrame.overlay.add(label)
         notice = label

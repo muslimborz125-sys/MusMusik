@@ -1147,7 +1147,14 @@ class ArtworkView @JvmOverloads constructor(
                     color = alpha(0xFFFFFFFF.toInt(), 75)
                     strokeWidth = dp(1.4f)
                 }
-                canvas.drawRoundRect(rect, dp(24f) * theme.cornerScale, dp(24f) * theme.cornerScale, highlight)
+                if (theme.controlFinish == "pearl") {
+                    highlight.color = alpha(0xff352647.toInt(), 134)
+                    highlight.strokeWidth = dp(2.6f)
+                    canvas.drawPath(clip, highlight)
+                    highlight.color = alpha(0xfff9efff.toInt(), 222)
+                    highlight.strokeWidth = dp(1.2f)
+                }
+                canvas.drawPath(clip, highlight)
             }
             AppTheme.COVER_STYLE_MASK -> {
                 val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {

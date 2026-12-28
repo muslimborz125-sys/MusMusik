@@ -560,7 +560,11 @@ class ThemeSettingsActivity : AppCompatActivity() {
                 renderThemes(ThemeManager.current(this@ThemeSettingsActivity), true)
             }
         }
-        nameRow.addView(favBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
+        // Preserve the label under the preview. On a narrow card the two
+        // full-size actions get their own line instead of squeezing its text.
+        val controls = if (resources.configuration.screenWidthDp <= 380 || resources.configuration.fontScale > 1.15f)
+            LinearLayout(this).apply { gravity = Gravity.END } else nameRow
+        controls.addView(favBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
         val more = ImageButton(this).apply {
             setImageResource(R.drawable.ic_more_vert)
             contentDescription = "Действия с темой"
@@ -569,8 +573,9 @@ class ThemeSettingsActivity : AppCompatActivity() {
             imageTintList = ColorStateList.valueOf(displayTheme.textSecondary)
             setOnClickListener { showThemeMenu(theme) }
         }
-        nameRow.addView(more, LinearLayout.LayoutParams(dp(48), dp(48)))
+        controls.addView(more, LinearLayout.LayoutParams(dp(48), dp(48)))
         card.addView(nameRow)
+        if (controls !== nameRow) card.addView(controls, LinearLayout.LayoutParams(MATCH, WRAP))
 
         card.setOnClickListener { applyFullTheme(theme) }
         card.setOnLongClickListener { showThemeMenu(theme); true }
