@@ -21,11 +21,11 @@ class MiniPlayerBar @JvmOverloads constructor(
     fun style(t: AppTheme) {
         finish = t.controlFinish
         second = t.accentSecondary
-        accent = t.accent
+        accent = ThemeUi.readable(t.accent, t.surface, 3.0)
         rail = ThemeUi.withAlpha(t.textPrimary, 42)
         findViewById<TextView>(R.id.nowPlayingArtist).apply {
             typeface = ThemeUi.typeface(t, false, context)
-            setTextColor(t.textSecondary)
+            setTextColor(ThemeUi.readable(t.textSecondary, t.surface, 5.5))
         }
         invalidate()
     }
@@ -44,7 +44,7 @@ class MiniPlayerBar @JvmOverloads constructor(
             val position = (PlayerEngine.position().toFloat() / duration).coerceIn(0f, 1f)
             val left = unit * 14
             val right = width - left
-            val y = height - unit * 2
+            val y = height - unit * 4
             val end = left + position * (right-left)
             paint.color = rail
             canvas.drawRoundRect(left, y, right, y + unit * 2, unit, unit, paint)

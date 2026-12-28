@@ -95,13 +95,13 @@ class QueueActivity : AppCompatActivity() {
                 bg.setDynamicColors(null, null, null)
             }
         }
-        findViewById<View>(R.id.queueRoot)?.background = ThemeUi.gradient(ThemeUi.withAlpha(theme.background,175),ThemeUi.withAlpha(theme.background,75))
+        findViewById<View>(R.id.queueRoot)?.background = ThemeUi.gradient(ThemeUi.withAlpha(theme.background,226),ThemeUi.withAlpha(theme.background,178))
         findViewById<TextView>(R.id.queueTitle)?.let {
             it.setTextColor(theme.textPrimary)
             it.typeface = ThemeUi.typeface(theme, true, this@QueueActivity)
         }
         findViewById<TextView>(R.id.queueSubtitle)?.let {
-            it.setTextColor(theme.textSecondary)
+            it.setTextColor(ThemeUi.readable(theme.textSecondary, theme.background, 6.0))
             it.typeface = ThemeUi.typeface(theme, false, this@QueueActivity)
         }
         emptyText.setTextColor(theme.textSecondary)
@@ -156,9 +156,14 @@ class QueueActivity : AppCompatActivity() {
                 ThemeUi.applyTypeface(t1, theme, current)
                 ThemeUi.applyTypeface(t2, theme)
                 val number = v.findViewById<TextView>(R.id.queueNumber)
-                number.text = if (current) "▶" else (position + 1).toString()
+                row.isSelected = current
+                number.text = when {
+                    !current -> (position + 1).toString()
+                    PlayerEngine.isPlaying() -> "▶"
+                    else -> "Ⅱ"
+                }
                 number.setTextColor(ThemeUi.readable(if (current) theme.playing else theme.textSecondary, theme.surface))
-                number.contentDescription = if (current) "Текущий трек" else number.text
+                number.contentDescription = if (current) "Текущий трек, ${position + 1} из ${q.size}" else number.text
                 row.background = if (current) ThemeUi.playingRowBackground(theme, v.context)
                 else if (theme.isStandard) null else ThemeUi.normalRowBackground(theme, v.context)
                 row.clipToOutline = true

@@ -624,7 +624,7 @@ object ThemeUi {
             }
         }
         return when (t.miniStyle) {
-            "dock" -> rounded(blend(t.surface, t.accent, .10f), 16f)
+            "dock" -> rounded(blend(t.surface, t.accent, .065f), 18f, withAlpha(t.accent, 48), 1f)
             "glass" -> lens(t, radius)
             "gradient" -> gradient(blend(t.surface, t.accent, .31f), blend(t.surface, t.accentSecondary, .19f),
                 GradientDrawable.Orientation.LEFT_RIGHT).apply { cornerRadius = radius * globalDensity() }
@@ -637,17 +637,18 @@ object ThemeUi {
 
     fun styleMini(bar: View, image: ImageView, name: TextView, t: AppTheme) {
         val style = t.miniStyle
+        val compact = bar.resources.configuration.screenWidthDp <= 360 || bar.resources.configuration.fontScale >= 1.3f
         val size = when (style) {
             "strip" -> 34
-            "sleeve" -> 56
-            else -> 44
+            "sleeve" -> if (compact) 44 else 56
+            else -> if (compact) 38 else 44
         }
-        val pad = when (style) {
+        val pad = if (compact) 5 else when (style) {
             "strip" -> 4
             "sleeve" -> 6
             else -> 9
         }
-        bar.setPadding(dp(bar.context, pad), dp(bar.context, pad), dp(bar.context, pad), dp(bar.context, pad))
+        bar.setPadding(dp(bar.context, pad), dp(bar.context, pad), dp(bar.context, pad), dp(bar.context, pad + 3))
         image.layoutParams = image.layoutParams.apply {
             width = dp(bar.context, size)
             height = width
@@ -802,12 +803,14 @@ object ThemeUi {
     fun styleTab(view: TextView, theme: AppTheme, selected: Boolean) {
         view.background = when {
             !selected -> null
+            theme.isStandard -> rounded(blend(theme.background, theme.accent, .16f), 14f)
             KeyArt.supports(theme) -> rounded(blend(theme.background,theme.accent,.17f),
                 if(theme.controlFinish in listOf("deco","lathe","swiss","bauhaus","letterpress")) 5f else 30f)
             Atelier.custom(theme.controlFinish) -> MaterialFace(theme,false)
             else -> rounded(withAlpha(theme.accent,36),cornerRadius(theme,14f))
         }
-        view.setTextColor(if (KeyArt.supports(theme)) readable(if(selected) theme.textPrimary else theme.textSecondary,theme.background,6.0)
+        view.setTextColor(if (theme.isStandard && selected) readable(theme.accent,blend(theme.background, theme.accent, .16f))
+            else if (KeyArt.supports(theme)) readable(if(selected) theme.textPrimary else theme.textSecondary,theme.background,6.0)
             else if (selected && Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,false)
             else readable(if(selected) theme.textPrimary else theme.textSecondary,theme.background))
         view.typeface = typeface(theme, selected, view.context)

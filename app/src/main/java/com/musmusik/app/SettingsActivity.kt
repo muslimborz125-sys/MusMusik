@@ -159,11 +159,11 @@ class SettingsActivity : AppCompatActivity() {
         val bg = findViewById<BackgroundView>(R.id.settingsBackground)
         if (bg != null) {
             bg.setTheme(theme)
-            bg.setAnimateAllowed(Motion.enabled(this, theme) && !AppearanceSettings.effectsOff(this))
+            bg.setAnimateAllowed(false)
             bg.setPlaying(PlayerEngine.isPlaying())
         }
         window.decorView.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-        findViewById<View>(R.id.settingsRoot)?.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        findViewById<View>(R.id.settingsRoot)?.setBackgroundColor(ThemeUi.withAlpha(theme.background, 224))
         for (id in listOf(R.id.btnRescan, R.id.btnFullRebuild, R.id.btnExportReport,
             R.id.btnBack, R.id.btnWriteAllTags)) {
             findViewById<Button>(id)?.let { ThemeUi.styleTextButton(it, theme, false) }
@@ -185,23 +185,23 @@ class SettingsActivity : AppCompatActivity() {
         providerSpinner.setPopupBackgroundDrawable(android.graphics.drawable.ColorDrawable(theme.surface))
         switchAuto.setTextColor(theme.textPrimary)
         switchAuto.tintSwitch(theme)
-        statusText.setTextColor(theme.playing)
+        statusText.setTextColor(ThemeUi.readable(theme.playing, theme.surface))
         val root = window.decorView
         fun walk(view: View) {
             if (view.tag == "card") {
-                ThemeUi.styleCard(view, theme, 24f, strong = false, elevated = true)
+                view.background = ThemeUi.rounded(theme.surface, 18f, ThemeUi.withAlpha(theme.textSecondary, 38), 1f)
             }
             if (view is TextView) {
                 when {
                     view === statusText || view === switchAuto -> {}
                     view is Button || view is EditText || view is SwitchCompat -> {}
                     view.tag == "accent" -> {
-                        view.setTextColor(theme.accent)
-                        view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)
+                        view.setTextColor(ThemeUi.readable(theme.accent, theme.surface))
+                        view.typeface = ThemeUi.typeface(theme, true, this@SettingsActivity)
                     }
                     else -> {
                         val sp = view.textSize / resources.displayMetrics.scaledDensity
-                        view.setTextColor(if (sp >= 13.2f) theme.textPrimary else theme.textSecondary)
+                        view.setTextColor(ThemeUi.readable(if (sp >= 13.2f) theme.textPrimary else theme.textSecondary, theme.surface))
                     }
                 }
             }

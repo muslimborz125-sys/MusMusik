@@ -277,6 +277,14 @@ class LibraryActivity : AppCompatActivity() {
         } else {
             home.shelf("Новые треки", entries(added.take(8)), true) { navigate(Page.LIBRARY, 0) }
         }
+        // Reserve the first shelf for listening. Favourites can be reached directly
+        // without repeating any of the eight sleeves above or the rows below.
+        val seen = (if (recent.isEmpty()) added.take(8) else recent).mapTo(hashSetOf()) { it.uri }
+        val picks = added.asSequence().filter { it.uri !in seen && isFav(it.uri) }.take(6).toList()
+        if (picks.isNotEmpty()) {
+            home.shelf("Избранное", entries(picks), false) { navigate(Page.FAVORITES) }
+            seen.addAll(picks.map { it.uri })
+        }
         if (albums.isNotEmpty()) {
             val cards = albums.sortedByDescending { it.uris.size }.take(8).map { a ->
                 LibraryHome.Entry(a.name, trackCount(a.uris.size), a.name, a.coverAlbumId, a.uris.firstOrNull(), {
@@ -285,7 +293,7 @@ class LibraryActivity : AppCompatActivity() {
             }
             home.shelf("Альбомы", cards, false) { navigate(Page.LIBRARY, 1) }
         }
-        val rest = if (recent.isEmpty()) added.drop(8) else added.filterNot { it in recent }
+        val rest = added.filterNot { it.uri in seen }
         home.list(if (recent.isEmpty()) "Ещё в медиатеке" else "Недавно добавлены",
             entries(rest.take(6))) { navigate(Page.LIBRARY, 0) }
         offsets.forEachIndexed { index, x ->
@@ -840,7 +848,7 @@ class LibraryActivity : AppCompatActivity() {
             val wide = resources.configuration.screenWidthDp >= 510
             trackList.numColumns = when {
                 !gridMode || resources.configuration.screenWidthDp < 300 -> 1
-                resources.configuration.fontScale > 1.3f -> if (wide) 3 else 2
+                resources.configuration.fontScale >= 1.3f -> if (wide) 3 else 2
                 theme.libraryLayout == AppTheme.LIB_GALLERY && resources.configuration.screenWidthDp >= 390 -> if (wide) 4 else 3
                 wide -> 3
                 else -> 2
@@ -912,6 +920,10 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun styleTabs(theme: AppTheme) {
+        findViewById<android.widget.HorizontalScrollView>(R.id.tabScroll).apply {
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(18))
+        }
         for (i in tabIds.indices) {
             val tv = findViewById<TextView>(tabIds[i]) ?: continue
             ThemeUi.styleTab(tv, theme, i == currentTab)
@@ -1100,8 +1112,9 @@ class LibraryActivity : AppCompatActivity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon, null)
             compoundDrawablePadding = dp(8)
             setPadding(dp(12), 0, dp(12), 0)
-            background = ThemeUi.rounded(ThemeUi.blend(libraryTheme.background, libraryTheme.textPrimary, .08f), 12f)
-            setTextColor(ThemeUi.readable(libraryTheme.textSecondary, libraryTheme.background))
+            val surface = ThemeUi.blend(libraryTheme.background, libraryTheme.textPrimary, .065f)
+            background = ThemeUi.rounded(surface, 12f)
+            setTextColor(ThemeUi.readable(libraryTheme.textSecondary, surface, 5.0))
             typeface = ThemeUi.typeface(libraryTheme, false, context)
         }
     }
@@ -1232,10 +1245,7 @@ class LibraryActivity : AppCompatActivity() {
         if (page == Page.LIBRARY) libraryTab = index
         findViewById<View>(R.id.homePage).visibility = View.GONE
         val theme = libraryTheme
-        for (i in tabIds.indices) {
-            val tv = findViewById<TextView>(tabIds[i]) ?: continue
-            ThemeUi.styleTab(tv, theme, i == index)
-        }
+        styleTabs(theme)
 
         trackList.visibility = View.GONE
         albumGrid.visibility = View.GONE
@@ -1300,12 +1310,14 @@ class LibraryActivity : AppCompatActivity() {
             ThemeUi.applyCoverShape(art, theme, 16f)
             covers.bind(art, theme, a.name, a.coverAlbumId, a.uris.firstOrNull())
             v.findViewById<TextView>(R.id.albumName).apply {
+                typeface = ThemeUi.typeface(theme, true, context)
+                maxLines = 2
                 text = a.name
                 setTextColor(theme.textPrimary)
             }
             v.findViewById<TextView>(R.id.albumCount).apply {
                 text = trackCount(a.uris.size)
-                setTextColor(theme.textSecondary)
+                setTextColor(ThemeUi.trackInk(theme, false, true))
             }
         }
         albumAdapter = adapter
@@ -1340,6 +1352,8 @@ class LibraryActivity : AppCompatActivity() {
             ThemeUi.applyCoverShape(art, theme, 16f)
             covers.bind(art, theme, g.name, g.coverAlbumId, g.uris.firstOrNull())
             v.findViewById<TextView>(R.id.albumName).apply {
+                typeface = ThemeUi.typeface(theme, true, context)
+                maxLines = 2
                 text = g.name
                 setTextColor(theme.textPrimary)
             }
@@ -1420,6 +1434,8 @@ class LibraryActivity : AppCompatActivity() {
             ThemeUi.applyCoverShape(art, theme, 16f)
             covers.bind(art, theme, l.name, l.coverAlbumId, l.uris.firstOrNull())
             v.findViewById<TextView>(R.id.albumName).apply {
+                typeface = ThemeUi.typeface(theme, true, context)
+                maxLines = 2
                 text = l.name
                 setTextColor(theme.textPrimary)
             }
@@ -1464,12 +1480,14 @@ class LibraryActivity : AppCompatActivity() {
             art.clipToOutline = true
             covers.bind(art, theme, c.name, coverIdOf(c), c.uris.firstOrNull())
             v.findViewById<TextView>(R.id.artistName).apply {
+                typeface = ThemeUi.typeface(theme, true, context)
+                maxLines = 2
                 text = c.name
                 setTextColor(theme.textPrimary)
             }
             v.findViewById<TextView>(R.id.artistSub).apply {
-                text = albumCount(c.albums.size) + " • " + trackCount(c.uris.size)
-                setTextColor(theme.textSecondary)
+                text = albumCount(c.albums.size) + " · " + trackCount(c.uris.size)
+                setTextColor(ThemeUi.trackInk(theme, false, true))
             }
         }
         artistAdapter = adapter
@@ -2455,7 +2473,7 @@ class LibraryActivity : AppCompatActivity() {
                     AppTheme.LIB_MINIMAL -> {
                         artView.visibility = View.GONE
                         t1.textSize = 14f
-                        t2.textSize = 11.5f
+                        t2.textSize = 12f
                         rowRoot.setPadding(dp(10), dp(8), dp(6), dp(8))
                         itemRoot.setPadding(0, 0, 0, dp(2))
                     }
@@ -2463,7 +2481,7 @@ class LibraryActivity : AppCompatActivity() {
                         artView.visibility = View.VISIBLE
                         setArtBox(artView, 38)
                         t1.textSize = 13.5f
-                        t2.textSize = 11f
+                        t2.textSize = 12f
                         rowRoot.setPadding(dp(8), dp(6), dp(6), dp(6))
                         itemRoot.setPadding(0, 0, 0, dp(4))
                     }
@@ -2552,11 +2570,11 @@ class LibraryActivity : AppCompatActivity() {
                         height = (cell - 2 * inset).coerceIn(dp(72), dp(298))
                     }
                     t1.textSize = if (cols >= 3) 12f else 14f
-                    t2.textSize = 11f
+                    t2.textSize = 12f
                     t2.text = t.artist.ifBlank { formatDuration(t.duration) }
                     t2.visibility = if (cols >= 3 && !compactCaption) View.GONE else View.VISIBLE
                 }
-                t1.maxLines = if (compactCaption || mode == AppTheme.LIB_COMPACT || mode == AppTheme.LIB_MINIMAL) 1 else 2
+                t1.maxLines = if ((compactCaption && resources.configuration.fontScale < 1.3f) || mode == AppTheme.LIB_COMPACT || mode == AppTheme.LIB_MINIMAL) 1 else 2
                 t1.minLines = if (gridMode && !compactCaption) 2 else 1
                 val cardMode = mode == AppTheme.LIB_CARDS || gridMode
                 rowRoot.background = when {

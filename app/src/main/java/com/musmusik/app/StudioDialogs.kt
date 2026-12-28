@@ -18,10 +18,16 @@ internal fun AlertDialog.Builder.showThemed(t: AppTheme = ThemeManager.current(c
 internal fun AlertDialog.applyStudioColors(t: AppTheme) {
     val ink = ThemeUi.readable(t.textPrimary, t.surface)
     val action = ThemeUi.readable(t.accent, t.surface)
-    window?.setBackgroundDrawable(ThemeUi.rounded(t.surface, 22f, ThemeUi.withAlpha(t.textPrimary, 46), 1f))
+    window?.setBackgroundDrawable(ThemeUi.rounded(t.surface, ThemeUi.cornerRadius(t, 22f), ThemeUi.withAlpha(t.accent, 62), 1f))
     fun colorItem(view: View) {
         if (view is TextView && view !is EditText) {
             view.setTextColor(if (view is Button) action else ink)
+            if (view is Button || view is CheckedTextView) {
+                view.minimumHeight = ThemeUi.dp(view.context, 48)
+            }
+            if (view is Button || view.id == androidx.appcompat.R.id.alertTitle) {
+                view.typeface = ThemeUi.typeface(t, true, view.context)
+            }
             if (view is CheckedTextView) view.checkMarkTintList = ColorStateList.valueOf(action)
         }
     }

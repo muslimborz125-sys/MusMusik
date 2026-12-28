@@ -54,7 +54,7 @@ internal class LibraryHome(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), if (rows.childCount == 0) 0 else dp(14), dp(18), 0)
             minimumHeight = dp(50)
-            addView(label(title, 21f, true, theme.textPrimary), LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(label(title, 20f, true, theme.textPrimary).apply { maxLines = 2 }, LayoutParams(0, WRAP_CONTENT, 1f))
             if (action != null) {
                 val more = label("Все", 14f, true, theme.accent).apply {
                     gravity = Gravity.CENTER
@@ -86,17 +86,18 @@ internal class LibraryHome(
     fun shelf(title: String, items: List<Entry>, large: Boolean, all: (() -> Unit)? = null) {
         if (items.isEmpty()) return
         heading(title, all)
-        if (large && items.size == 1) {
+        if (items.size == 1) {
             val item = items.first()
-            val side = dp((context.resources.configuration.screenWidthDp / 3).coerceIn(96, 156))
+            val side = dp(if (large) (context.resources.configuration.screenWidthDp / 3).coerceIn(96, 144) else 80)
             val hero = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                background = ThemeUi.rounded(ThemeUi.blend(theme.surface, theme.accent, .07f), 16f)
+                background = if (large) ThemeUi.rounded(ThemeUi.blend(theme.surface, theme.accent, .07f), 16f) else null
+                clipToOutline = large
                 addView(art(item, true), LayoutParams(side, side))
                 addView(column().apply {
                     addView(label(item.title, 18f, true, theme.textPrimary).apply { maxLines = 2 })
                     addView(label(item.detail, 14f, false, theme.textSecondary))
-                    addView(ImageView(context).apply {
+                    if (large) addView(ImageView(context).apply {
                         setImageResource(R.drawable.ic_play)
                         imageTintList = ColorStateList.valueOf(theme.buttonIcon)
                         background = ThemeUi.rounded(theme.buttonBg, 22f)
@@ -122,12 +123,12 @@ internal class LibraryHome(
             setPadding(dp(18), 0, dp(6), 0)
         }
         val shelf = LinearLayout(context)
-        val fraction = if (large) .425f else .34f
+        val fraction = if (!large) .31f else if (items.size == 2) .40f else .36f
         val width = dp((context.resources.configuration.screenWidthDp * fraction).toInt().coerceIn(114, 216))
         for (item in items) {
             val tile = column().apply {
                 addView(art(item, true), LayoutParams(width, width))
-                addView(label(item.title, 15f, true, theme.textPrimary),
+                addView(label(item.title, 15f, true, theme.textPrimary).apply { maxLines = 2 },
                     LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
                 addView(label(item.detail, 13f, false, theme.textSecondary))
                 bindActions(item)
