@@ -64,10 +64,11 @@ class NativePolishTest {
                     root.layout(0,0,720,1320)
                 }
                 place()
+                val image = Bitmap.createBitmap(720,1320,Bitmap.Config.ARGB_8888)
+                root.draw(Canvas(image))
                 SceneArt.request(screen,ThemeManager.current(screen),89,177) {}.get(15,TimeUnit.SECONDS)
                 shadowOf(Looper.getMainLooper()).idle()
                 place()
-                val image = Bitmap.createBitmap(720,1320,Bitmap.Config.ARGB_8888)
                 root.draw(Canvas(image))
                 File(dir,"$id-$scale.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
                 image.recycle()
@@ -81,17 +82,36 @@ class NativePolishTest {
                     assertTrue("$id $scale $b",b.width() >= 96 && b.height() >= 96 && b.left >= 0 && b.right <= 720 && b.bottom <= root.height)
                     assertTrue(buttons.take(j).none { Rect.intersects(it,b) })
                 }
+                val group = title.parent as View
+                group.performClick()
+                place()
+                assertTrue("$id $scale ${title.text} ${title.lineCount}",title.lineCount > 2)
+                group.performClick()
                 val header = screen.findViewById<TextView>(R.id.headerText)
                 val label = header.text
                 repeat(3) { screen.findViewById<View>(R.id.btnRepeat).performClick() }
                 assertEquals(label,header.text)
-                val group = title.parent as View
-                group.performClick()
-                place()
-                assertTrue(title.lineCount > 2)
-                group.performClick()
             }
             a.pause().stop().destroy()
         }
+    }
+
+    @Test fun responseToMidrangeGainAndSilence() {
+        val engine = AudioVisualizerEngine
+        val frame = ByteArray(1024)
+        fun midrange(strength: Int): Float {
+            engine.release()
+            for (bin in 10..42) frame[bin * 2] = strength.toByte()
+            repeat(8) { engine.processFft(frame, 48_000_000) }
+            assertTrue(engine.mid > engine.bass && engine.mid > engine.treble)
+            return engine.mid
+        }
+        val quiet = midrange(12)
+        val loud = midrange(60)
+        assertTrue(loud > quiet * 2)
+        frame.fill(0)
+        repeat(72) { engine.processFft(frame, 48_000_000) }
+        assertTrue(engine.mid < .001f)
+        engine.release()
     }
 }

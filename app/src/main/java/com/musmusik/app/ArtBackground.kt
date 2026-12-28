@@ -1867,7 +1867,7 @@ class BackgroundView @JvmOverloads constructor(
             if (!attached || !windowVisible || !animateAllowed || !needsTicker()) return
             timeMs = android.os.SystemClock.uptimeMillis()
             invalidate()
-            handler.postDelayed(this, 50)
+            handler.nextPlayerFrame(this, 50L)
         }
     }
 

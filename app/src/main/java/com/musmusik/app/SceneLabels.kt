@@ -2,6 +2,9 @@ package com.musmusik.app
 
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.ComposeShader
+import android.graphics.LinearGradient
+import android.graphics.PorterDuff
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
@@ -13,10 +16,13 @@ import android.widget.TextView
  * Keep its edge outside the glyphs even when the title takes the entire width. */
 internal class SceneLabels(color: Int, opacity: Int, private vararg val labels: TextView) : Drawable() {
     private val paint = Paint().apply {
-        shader = RadialGradient(0f, 0f, 1f, intArrayOf(
+        val tint = RadialGradient(0f, 0f, 1f, intArrayOf(
             ThemeUi.withAlpha(color, opacity), ThemeUi.withAlpha(color, opacity),
             ThemeUi.withAlpha(color, opacity / 2), ThemeUi.withAlpha(color, 0)
         ), floatArrayOf(0f, .56f, .79f, 1f), Shader.TileMode.CLAMP)
+        val fade = LinearGradient(0f, -.5f, 0f, .5f,
+            intArrayOf(0, -1, -1, 0), floatArrayOf(0f, .19f, .81f, 1f), Shader.TileMode.CLAMP)
+        shader = ComposeShader(tint, fade, PorterDuff.Mode.DST_IN)
     }
 
     override fun draw(canvas: Canvas) {
@@ -34,7 +40,7 @@ internal class SceneLabels(color: Int, opacity: Int, private vararg val labels: 
         val h = bounds.height().toFloat()
         canvas.save()
         canvas.translate((left + right) * .5f, h * .5f)
-        canvas.scale((right - left) * .96f + h * .32f, h * 1.06f)
+        canvas.scale((right - left) * .91f + h * .18f, h)
         canvas.drawCircle(0f, 0f, 1f, paint)
         canvas.restore()
     }

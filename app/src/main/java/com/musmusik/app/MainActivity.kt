@@ -116,7 +116,10 @@ class MainActivity : AppCompatActivity() {
                 if (duration > 0) {
                     seekBar.setMaxDuration(duration)
                     if (!seekBar.isDragging) seekBar.setProgressMs(position)
-                    if (!seekBar.isDragging) timeText.text = formatTime(position)
+                    if (!seekBar.isDragging) {
+                        val elapsed = formatTime(position)
+                        if (timeText.text != elapsed) timeText.text = elapsed
+                    }
                     artwork.setPlaybackFraction(seekBar.progress().toFloat()/duration)
                     if (displayDuration != duration) {
                         durationText.text = formatTime(duration)
@@ -758,7 +761,7 @@ class MainActivity : AppCompatActivity() {
         if(short && t.visualizer=="vaults") return 29
         return when (t.playerLayout) {
             AppTheme.LAYOUT_HERO -> 62
-            StudioCollection.TYPE -> if (KeyArt.supports(t) && resources.configuration.screenHeightDp < 700) 26 else 54
+            StudioCollection.TYPE -> if (short || isNarrow() || resources.configuration.fontScale >= 1.3f) 26 else 54
             StudioCollection.STATION -> 32
             StudioCollection.SCENE -> 38
             AppTheme.LAYOUT_CINEMATIC -> 72
@@ -778,7 +781,7 @@ class MainActivity : AppCompatActivity() {
         val cover = coverPixels(t, screenWidthDp() * scale, height * scale, scale)
         val largeText = (resources.configuration.fontScale - 1f).coerceIn(0f, .8f)
         val reserved = when {
-            t.playerLayout == StudioCollection.TYPE -> 506
+            t.playerLayout == StudioCollection.TYPE -> if (isNarrow()) 534 else 506
             t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO -> if (height < 720) 465 else 440
             else -> return cover
         }
@@ -1078,7 +1081,7 @@ class MainActivity : AppCompatActivity() {
             StudioCollection.TYPE -> {
                 add(topBar, matchWrap())
                 rule()
-                addTitle(content, if (height<700 && KeyArt.supports(t)) 4 else 12)
+                addTitle(content, if (height < 700 || narrow) 4 else 12)
                 space(.55f, 8)
                 val art = stageFrame()
                 add(art, LinearLayout.LayoutParams(stageW, stageW).apply { gravity = Gravity.END })
@@ -1525,7 +1528,7 @@ class MainActivity : AppCompatActivity() {
         collapseTrackTitle()
         trackName.textSize = when (t.playerLayout) {
             AppTheme.LAYOUT_HERO -> if (t.isStandard) (if (narrow) 22f else 25f) else 21f
-            StudioCollection.TYPE -> if (narrow && KeyArt.supports(t)) 24f else if (narrow) 29f else 36f
+            StudioCollection.TYPE -> if (narrow || resources.configuration.fontScale >= 1.3f) 24f else 36f
             StudioCollection.GALLERY, StudioCollection.SLEEVE -> if(narrow && KeyArt.supports(t)) 24f else 29f
             StudioCollection.IMMERSIVE -> 28f
             StudioCollection.STATION, StudioCollection.DECK -> if (narrow) 17f else 20f
@@ -1606,7 +1609,7 @@ class MainActivity : AppCompatActivity() {
         if (wash > 0) {
             timesRow.background = SceneLabels(t.background, wash * 2 / 3, timeText, durationText)
         }
-        timesRow.setPadding(dp(6),0,dp(6),0)
+        timesRow.setPadding(dp(6), if (wash > 0) dp(2) else 0, dp(6), if (wash > 0) dp(2) else 0)
         counterText.ellipsize = android.text.TextUtils.TruncateAt.END
         val timeSize = if (narrow) 12f else 13f
         timeText.textSize = timeSize

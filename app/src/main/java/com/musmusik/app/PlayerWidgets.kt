@@ -218,7 +218,6 @@ class WaveSeekBar @JvmOverloads constructor(
     private var dragging = false
     private var timeMs = 0L
     private var listener: OnSeekListener? = null
-    private var lastTickerTime = 0L
     private var signalAvailable = false
 
     fun setSignalAvailable(value: Boolean) {
@@ -250,13 +249,9 @@ class WaveSeekBar @JvmOverloads constructor(
     private val ticker = object : Runnable {
         override fun run() {
             if (!attached) return
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastTickerTime >= 33) {
-                timeMs = now
-                lastTickerTime = now
-                invalidate()
-            }
-            handler.postDelayed(this, 33)
+            timeMs = android.os.SystemClock.uptimeMillis()
+            invalidate()
+            handler.nextPlayerFrame(this)
         }
     }
 
@@ -829,7 +824,6 @@ class ArtworkView @JvmOverloads constructor(
         playbackFraction = next
         if (effectiveStyle() == "tape_deck" || effectiveStyle() == "vinyl") invalidate()
     }
-    private var bob = 0f
     private var timeMs = 0L
     private var placeholder: PlaceholderArtDrawable? = null
     private var placeholderSeed = ""
@@ -846,11 +840,8 @@ class ArtworkView @JvmOverloads constructor(
             if (playing && (style == AppTheme.COVER_STYLE_VINYL || style == "tape_deck")) {
                 rotation = (rotation + 55f * dt) % 360f
             }
-            if (style == AppTheme.COVER_STYLE_FLOATING || style == AppTheme.COVER_STYLE_GLASS) {
-                bob += dt
-            }
             invalidate()
-            handler.postDelayed(this, 33)
+            handler.nextPlayerFrame(this)
         }
     }
 
@@ -1011,7 +1002,11 @@ class ArtworkView @JvmOverloads constructor(
         if (theme.glow) {
             val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             glowPaint.shader = RadialGradient(cx, cy + bobOffset, half * 1.45f,
-                intArrayOf(alpha(theme.accent, 70), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+                intArrayOf(alpha(theme.accent, when (theme.controlFinish) {
+                    "fiber", "uv", "prism" -> 28
+                    "velvet", "pearl", "glaze", "crystal" -> 38
+                    else -> 70
+                }), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy + bobOffset, half * 1.45f, glowPaint)
         }
 

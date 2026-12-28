@@ -259,7 +259,7 @@ class VisualizerView @JvmOverloads constructor(
             if (!attached || !windowVisible || !shouldTick()) return
             timeMs = android.os.SystemClock.uptimeMillis()
             invalidate()
-            handler.postDelayed(this, if (reducedMotion || mode == "mini") 66L else 33L)
+            handler.nextPlayerFrame(this, if (reducedMotion || mode == "mini") 66L else 33L)
         }
     }
 
@@ -300,6 +300,7 @@ class VisualizerView @JvmOverloads constructor(
 
     fun setTheme(theme: AppTheme) {
         this.theme = theme
+        signalFill.shader = null
         alpha = theme.visualizerOpacity / 100f
         invalidate()
     }
@@ -332,6 +333,7 @@ class VisualizerView @JvmOverloads constructor(
     }
 
     fun setColorOverrides(accent: Int?, secondary: Int?) {
+        signalFill.shader = null
         accentOverride = accent
         secondaryOverride = secondary
         invalidate()
@@ -403,7 +405,10 @@ class VisualizerView @JvmOverloads constructor(
         val bass = signal(AudioVisualizerEngine.bass, .8f)
         val mid = signal(AudioVisualizerEngine.mid, 2.8f)
         val treble = signal(AudioVisualizerEngine.treble, 4.1f)
-        val t = if (!active || reducedMotion) 0f else (timeMs % 3600000L) / 1000f * theme.motionSpeed / 100f
+        // An open Android session can deliver silence. Hold the spectrum's
+        // decorative phase still and leave ambient rain to BackgroundView.
+        val audible = sampleFrame || bands.any { it > .001f } || wave.any { abs(it) > .001f }
+        val t = if (!active || !audible || reducedMotion) 0f else (timeMs % 3600000L) / 1000f * theme.motionSpeed / 100f
         val cx = if (stageCx >= 0f) stageCx else w / 2f
         val cy = if (stageCy >= 0f) stageCy else h / 2f
         val scale = theme.visualizerScale / 100f
@@ -711,6 +716,20 @@ class VisualizerView @JvmOverloads constructor(
         }
     }
 
+    private val signalFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val signalStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val lensLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(0f,0f,1f,0x46ffffff,Color.TRANSPARENT,Shader.TileMode.CLAMP)
+    }
+    private var cachedWaveHeight = 0f
+    private var cachedLiquidRadius = 0f
+    private var cachedX = 0f
+    private var cachedY = 0f
+
     private fun drawWave(c: Canvas, w: Float, h: Float, wave: FloatArray, level: Float, active: Boolean) {
         val mid = h / 2f
         val n = 64
@@ -730,32 +749,37 @@ class VisualizerView @JvmOverloads constructor(
         fill.lineTo(w, mid)
         fill.lineTo(0f, mid)
         fill.close()
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        fillPaint.shader = LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(alpha(accent(), 80), alpha(secondary(), 20)), null, Shader.TileMode.CLAMP)
-        c.drawPath(fill, fillPaint)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            strokeWidth = max(2.5f, h * 0.035f)
-            color = accent()
+        if (cachedWaveHeight != h || signalFill.shader == null) {
+            cachedLiquidRadius = 0f
+            cachedWaveHeight = h
+            signalFill.shader = LinearGradient(0f, 0f, 0f, h,
+                alpha(accent(), 80), alpha(secondary(), 20), Shader.TileMode.CLAMP)
         }
-        if (active && level > 0.02f) {
-            line.setShadowLayer(12f, 0f, 0f, alpha(secondary(), 180))
+        c.drawPath(fill, signalFill)
+        val line = signalStroke
+        val width = max(2.5f, h * .035f)
+        if (active && level > .02f) {
+            // A translucent shoulder follows the same path without a per-frame blur.
+            line.color = alpha(secondary(), 48)
+            line.strokeWidth = width * 3f
+            c.drawPath(path, line)
         }
+        line.color = accent()
+        line.strokeWidth = width
         c.drawPath(path, line)
-        val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(secondary(), 50); strokeWidth = 1.2f }
-        c.drawLine(0f, mid, w, mid, base)
+        line.color = alpha(secondary(), 50)
+        line.strokeWidth = 1.2f
+        c.drawLine(0f, mid, w, mid, line)
     }
 
     private fun drawLiquid(c: Canvas, cx: Float, cy: Float, r: Float, bands: FloatArray, bass: Float, level: Float, t: Float, active: Boolean) {
         val n = 48
-        val path = Path()
+        val path = trace
+        path.rewind()
         val pulse = if (active) 1f + bass * 0.22f else 1f
         for (i in 0..n) {
             val ang = i.toFloat() / n * (PI * 2).toFloat()
-            val v = sample(bands, i % 64, 64)
+            val v = sample(bands, i, n)
             val wobble = if (active) r * (0.10f + 0.26f * v) else r * 0.03f
             val rr = r * 0.92f * pulse + wobble + sin(ang * 3f + (if (reducedMotion) 0f else t * 1.2f)) * r * (if (active) 0.05f + level * 0.08f else 0.01f)
             val x = cx + cos(ang) * rr
@@ -763,24 +787,27 @@ class VisualizerView @JvmOverloads constructor(
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         path.close()
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        fill.shader = RadialGradient(cx - r * 0.3f, cy - r * 0.35f, r * 2.1f,
-            intArrayOf(alpha(0xFFFFFFFF.toInt(), 80), alpha(accent(), 130), alpha(secondary(), 45)),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        c.drawPath(path, fill)
-        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = alpha(0xFFFFFFFF.toInt(), 110)
-            strokeWidth = max(1.5f, r * 0.02f)
+        if (cachedLiquidRadius != r || cachedX != cx || cachedY != cy || signalFill.shader == null) {
+            cachedWaveHeight = 0f
+            cachedLiquidRadius = r
+            cachedX = cx
+            cachedY = cy
+            signalFill.shader = RadialGradient(cx - r * .3f, cy - r * .35f, r * 2.1f,
+                intArrayOf(alpha(Color.WHITE, 80), alpha(accent(), 130), alpha(secondary(), 45)),
+                floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
         }
-        c.drawPath(path, stroke)
+        c.drawPath(path, signalFill)
+        signalStroke.color = alpha(Color.WHITE, 110)
+        signalStroke.strokeWidth = max(1.5f, r * .02f)
+        c.drawPath(path, signalStroke)
         // orbiting highlight
         val hx = cx + cos(t * 0.7f) * r * 0.55f
         val hy = cy + sin(t * 0.7f) * r * 0.55f
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-        glow.shader = RadialGradient(hx, hy, r * 0.45f,
-            intArrayOf(alpha(0xFFFFFFFF.toInt(), 70), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        c.drawCircle(hx, hy, r * 0.45f, glow)
+        c.save()
+        c.translate(hx, hy)
+        c.scale(r * .45f, r * .45f)
+        c.drawCircle(0f, 0f, 1f, lensLight)
+        c.restore()
     }
 
     private fun drawParticles(c: Canvas, cx: Float, cy: Float, r: Float, bands: FloatArray, bass: Float, level: Float, treble: Float, t: Float, active: Boolean) {
@@ -870,7 +897,8 @@ class VisualizerView @JvmOverloads constructor(
             c.rotate(5.625f,x,y)
             val amp = (bins[i]*.78f+low*.22f).coerceIn(0f,1f)
             val flicker=.76f+.14f*sin(1.84f*i+4*t)+.10f*cos(2.15f*i-3.5f*t)
-            val len = span*(.055f+amp*.945f)*flicker
+            val len = span*amp*flicker
+            if (len < .1f) continue
             val drift = .31f*len*sin(i*1.8f+t*4f)
             val start = y-radius
             val half = (.052f+.026f*amp)*radius
