@@ -61,6 +61,7 @@ class ThemeEditorActivity : AppCompatActivity() {
     private var original: AppTheme = defaultTheme()
     private var existing = false
     private var suppress = false
+    private var advanced = false
     private val refreshers = ArrayList<() -> Unit>()
     private val seekUpdaters = ArrayList<() -> Unit>()
     private val colorRows = ArrayList<Triple<String, View, TextView>>()
@@ -81,6 +82,7 @@ class ThemeEditorActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("studioDraft", theme.toJson().toString())
+        outState.putBoolean("advanced", advanced)
         outState.putString("studioOriginal", original.toJson().toString())
         super.onSaveInstanceState(outState)
     }
@@ -105,6 +107,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         existing = intent.getBooleanExtra(EXTRA_EXISTING, false) ||
             ThemeManager.customThemes(this).any { it.id == theme.id }
 
+        advanced = savedInstanceState?.getBoolean("advanced") ?: false
         buildRoot()
         buildContent()
         refreshControls()
@@ -133,7 +136,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             contentDescription = "Назад"
             setOnClickListener { confirmExit() }
         }
-        topBar.addView(backButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        topBar.addView(backButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), 0, 0, 0)
@@ -144,8 +147,8 @@ class ThemeEditorActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
         }
         headerSubtitle = TextView(this).apply {
-            text = "Нажмите на превью, чтобы открыть плеер"
-            textSize = 10.5f
+            text = "Демо · нажмите для примерки"
+            textSize = 12f
         }
         titleCol.addView(headerTitle)
         titleCol.addView(headerSubtitle)
@@ -156,7 +159,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             textSize = 12f
             setOnClickListener { saveTheme(finishAfter = false) }
         }
-        topBar.addView(saveButton, LinearLayout.LayoutParams(dp(104), dp(40)))
+        topBar.addView(saveButton, LinearLayout.LayoutParams(dp(104), dp(48)))
         column.addView(topBar)
 
         previewCard = LinearLayout(this).apply {
@@ -165,7 +168,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
         }
         previewView = ThemePreviewView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(MATCH, dp((resources.configuration.screenHeightDp / 4).coerceIn(90, 194)))
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp((resources.configuration.screenHeightDp / 5).coerceIn(90, 194)))
             setSeedText("Midnight Drive")
             contentDescription = "Открыть плеер с текущим оформлением"
             setOnClickListener {
@@ -205,8 +208,8 @@ class ThemeEditorActivity : AppCompatActivity() {
     private fun sectionTitle(text: String, top: Int = 16): TextView {
         val tv = TextView(this).apply {
             this.text = text
-            textSize = 10.5f
-            letterSpacing = 0.14f
+            textSize = 12f
+            letterSpacing = 0.06f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(4), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(top) }
@@ -239,6 +242,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
             setPadding(dp(2), dp(10), dp(2), dp(10))
             setOnClickListener {
                 val checked = ThemeChoices.indexOf(options, getter(theme))
@@ -263,7 +267,8 @@ class ThemeEditorActivity : AppCompatActivity() {
         refreshers.add {
             titleView.setTextColor(theme.textPrimary)
             valueView.setTextColor(theme.accent)
-            valueView.text = ThemeChoices.label(options, getter(theme)) + "  ›"
+            val changed = getter(theme) != getter(original)
+            valueView.text = (if (changed) "● " else "") + ThemeChoices.label(options, getter(theme)) + "  ›"
         }
     }
 
@@ -283,7 +288,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         head.addView(valueView)
         col.addView(head)
         val seek = SeekBar(this).apply { this.max = max }
-        col.addView(seek, LinearLayout.LayoutParams(MATCH, dp(34)))
+        col.addView(seek, LinearLayout.LayoutParams(MATCH, dp(48)))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser && !suppress) {
@@ -360,24 +365,37 @@ class ThemeEditorActivity : AppCompatActivity() {
                 }
             })
         }
-        nameCard.addView(nameInput, LinearLayout.LayoutParams(MATCH, dp(44)))
+        nameCard.addView(nameInput, LinearLayout.LayoutParams(MATCH, dp(48)))
         refreshers.add {
             ThemeUi.styleInput(nameInput, theme)
             if (!nameInput.hasFocus() && nameInput.text.toString() != theme.name) nameInput.setText(theme.name)
         }
 
         // Colors
-        sectionTitle("ЦВЕТА")
-        val colorCard = sectionCard()
-        addPaletteRow(colorCard, ThemeCustomization.accents.map { Triple(it.id, it.name, it.accent) }) { id ->
+        sectionTitle("БЫСТРАЯ НАСТРОЙКА")
+        val quick = sectionCard()
+        quick.addView(labelText("Акцент").also { label -> refreshers.add { label.setTextColor(theme.textPrimary) } })
+        addPaletteRow(quick, ThemeCustomization.accents.map { Triple(it.id, it.name, it.accent) }) { id ->
             val a = ThemeCustomization.accents.firstOrNull { it.id == id } ?: return@addPaletteRow
             updateTheme(ThemeCustomization.withAccent(theme, a))
         }
-        addPaletteRow(colorCard, ThemeCustomization.backgrounds.map { Triple(it.id, it.name, it.background) }) { id ->
+        quick.addView(labelText("Фон").also { label -> refreshers.add { label.setTextColor(theme.textPrimary) } })
+        addPaletteRow(quick, ThemeCustomization.backgrounds.map { Triple(it.id, it.name, it.background) }) { id ->
             val b = ThemeCustomization.backgrounds.firstOrNull { it.id == id } ?: return@addPaletteRow
             updateTheme(ThemeCustomization.withBackground(theme, b))
         }
-        divider(colorCard)
+        addChoiceRow(quick, "Макет плеера", ThemeChoices.playerLayouts, { it.playerLayout }) { t, v -> t.copy(playerLayout = v) }
+        addSliderRow(quick, "Амплитуда движения", 150, { it.motionIntensity },
+            { t, v -> t.copy(motionIntensity = v) }, { "$it%" })
+
+        val toggle = Button(this).apply {
+            isAllCaps = false
+            minHeight = dp(48)
+        }
+        content.addView(toggle, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        val firstDetail = content.childCount
+        sectionTitle("ТОЧНЫЕ ЦВЕТА")
+        val colorCard = sectionCard()
         data class ColorDef(
             val key: String,
             val title: String,
@@ -448,7 +466,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             setText(theme.imageUri)
             setPadding(dp(10), 0, dp(10), 0)
         }
-        uriCol.addView(imageUriInput, LinearLayout.LayoutParams(MATCH, dp(40)).apply { topMargin = dp(6) })
+        uriCol.addView(imageUriInput, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         val uriButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
@@ -479,9 +497,9 @@ class ThemeEditorActivity : AppCompatActivity() {
                 updateTheme(theme.copy(imageUri = "", imageBlur = 0f))
             }
         }
-        uriButtons.addView(pickBtn, LinearLayout.LayoutParams(0, dp(38), 1f))
-        uriButtons.addView(applyUriBtn, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(6) })
-        uriButtons.addView(clearBtn, LinearLayout.LayoutParams(dp(78), dp(38)).apply { marginStart = dp(6) })
+        uriButtons.addView(pickBtn, LinearLayout.LayoutParams(0, dp(48), 1f))
+        uriButtons.addView(applyUriBtn, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+        uriButtons.addView(clearBtn, LinearLayout.LayoutParams(dp(78), dp(48)).apply { marginStart = dp(6) })
         uriCol.addView(uriButtons)
         bgCard.addView(uriCol)
         refreshers.add {
@@ -498,7 +516,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         // Player & components
         sectionTitle("ПЛЕЕР И КОМПОНЕНТЫ")
         val playerCard = sectionCard()
-        addChoiceRow(playerCard, "Макет плеера", ThemeChoices.playerLayouts, { it.playerLayout }) { t, v -> t.copy(playerLayout = v) }
+
         addChoiceRow(playerCard, "Размер обложки", ThemeChoices.coverSizes, { it.coverSize }) { t, v -> t.copy(coverSize = v) }
         addSliderRow(playerCard, "Масштаб обложки", 70, { it.coverScale - 65 },
             { t, v -> t.copy(coverScale = v + 65) }, { "${it + 65}%" })
@@ -528,9 +546,20 @@ class ThemeEditorActivity : AppCompatActivity() {
         addToggleRow(playerCard, "Анимации включены", { it.animate }) { t, v -> t.copy(animate = v) }
         addSliderRow(playerCard, "Скорость переходов", 150, { it.motionSpeed - 50 },
             { t, v -> t.copy(motionSpeed = v + 50) }, { (it + 50).toString() + "%" })
-        addSliderRow(playerCard, "Амплитуда движения", 150, { it.motionIntensity },
-            { t, v -> t.copy(motionIntensity = v) }, { "$it%" })
         addToggleRow(playerCard, "Динамические цвета из обложки", { it.dynamicCover }) { t, v -> t.copy(dynamicCover = v) }
+
+        val endDetail = content.childCount
+        fun expand(show: Boolean) {
+            advanced = show
+            toggle.text = if (show) "Свернуть подробные настройки" else "Подробнее · цвета, эффекты и медиатека"
+            toggle.isSelected = show
+            for (i in firstDetail until endDetail) {
+                content.getChildAt(i).visibility = if (show) View.VISIBLE else View.GONE
+            }
+        }
+        toggle.setOnClickListener { expand(!advanced) }
+        refreshers.add { ThemeUi.styleTextButton(toggle, theme, false) }
+        expand(advanced)
 
         // Actions
         sectionTitle("ДЕЙСТВИЯ")
@@ -538,6 +567,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         fun actionButton(text: String, primary: Boolean, click: () -> Unit): Button {
             val b = Button(this).apply {
                 this.text = text
+                minHeight = dp(48)
                 isAllCaps = false
                 textSize = 12f
                 setOnClickListener { click() }
@@ -551,7 +581,7 @@ class ThemeEditorActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
             }
             for ((i, v) in views.withIndex()) {
-                row.addView(v, LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (i > 0) marginStart = dp(6) })
+                row.addView(v, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(6) })
             }
             actionsCard.addView(row)
         }
@@ -584,7 +614,7 @@ class ThemeEditorActivity : AppCompatActivity() {
         for ((id, name, color) in swatches) {
             val sw = View(this).apply {
                 background = ThemeUi.circle(color, ThemeUi.withAlpha(0xFFFFFFFF.toInt(), 120), 1.2f)
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) }
                 contentDescription = name
                 setOnClickListener { onPick(id) }
             }
@@ -596,13 +626,14 @@ class ThemeEditorActivity : AppCompatActivity() {
         refreshers.add {
             for ((v, color) in swatchViews) {
                 val selected = color == theme.accent || color == theme.background
+                v.isSelected = selected
                 v.background = ThemeUi.circle(
                     color,
                     ThemeUi.withAlpha(
                         if (selected) theme.textPrimary else 0xFFFFFFFF.toInt(),
                         if (selected) 235 else 120
                     ),
-                    if (selected) 2.2f else 1.2f
+                    if (selected) 3f else 1.2f
                 )
             }
         }
@@ -633,7 +664,7 @@ class ThemeEditorActivity : AppCompatActivity() {
     private fun applyChrome(t: AppTheme) {
         ThemeUi.applyWindow(this, t)
         backgroundView.setTheme(t.copy(darken = 0f, imageUri = "", backgroundStyle = "gradient", texture = "none", decoration = "none"))
-        backgroundView.setAnimateAllowed(Motion.enabled(this, t) && !AppearanceSettings.effectsOff(this))
+        backgroundView.setAnimateAllowed(false)
         headerTitle.setTextColor(t.textPrimary)
         headerTitle.typeface = ThemeUi.typeface(t, true, this@ThemeEditorActivity)
         headerSubtitle.setTextColor(t.textSecondary)
@@ -671,7 +702,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             setPadding(dp(10), 0, dp(10), 0)
             ThemeUi.styleInput(this, t)
         }
-        box.addView(input, LinearLayout.LayoutParams(MATCH, dp(42)))
+        box.addView(input, LinearLayout.LayoutParams(MATCH, dp(48)))
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
@@ -687,7 +718,7 @@ class ThemeEditorActivity : AppCompatActivity() {
                 val c = palette[rowIdx * 6 + colIdx]
                 val sw = View(this).apply {
                     background = ThemeUi.circle(c, ThemeUi.withAlpha(0xFFFFFFFF.toInt(), 140), 1f)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                         marginEnd = dp(6); bottomMargin = dp(6)
                     }
                     setOnClickListener { input.setText(toHex(c)) }
