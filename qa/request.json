@@ -1,16 +1,10 @@
 {
-  "build_run_id": 52247347725,
-  "target_sha": "4ed44b6053c8545b3b8e0c4cef4de4d16bd0033c",
-  "target_branch": "design/dot-polish-818543e",
-  "scope": "focused",
-  "interaction_mode": "none",
-  "compact_probe": false,
+  "build_run_id": 52313541752,
+  "target_sha": "5ce8354a71a969a4d19f75ae4113b474781f2604",
+  "target_branch": "design/native-polish-4ed44b6",
+  "scope": "all",
+  "interaction_mode": "extended",
+  "compact_probe": true,
   "api_level": 30,
-  "theme_ids": [
-    "p40",
-    "p49",
-    "lofi"
-  ],
-  "benchmark": true,
-  "theme_press": false
+  "theme_press": true
 }

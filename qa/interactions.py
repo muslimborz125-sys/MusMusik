@@ -702,7 +702,13 @@ class Suite:
         self.capture("imported-theme")
         self.back()
         self.expect(rid="trackName")
-        return {"saved_theme":custom_id,"imported_copy":imported["id"],"exported_fields_verified":6,
+        self.a.shell("am","force-stop",self.a.PKG)
+        self.restart_library()
+        require(self.a.active_theme()==imported["id"],"imported ID lost on restart")
+        restored = self.custom_themes()
+        require(saved in restored and imported in restored, "custom JSON changed after restart")
+        self.capture("import-after-restart")
+        return {"saved_theme":custom_id,"imported_copy":imported["id"],"exported_fields_verified":6,"restart_verified":True,
                 "note":"QA-created custom themes retained only on isolated emulator; no user data deleted"}
 
     def execute(self, check):

@@ -20,8 +20,13 @@ jobs:
   runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [A, B, signal, controls, lab]
     env:
       QA_OUT: qa-results
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +41,11 @@ jobs:
           run_id=$(jq -er '.build_run_id | numbers' qa/request.json)
           sha=$(jq -er '.target_sha | select(test("^[a-f0-9]{40}$"))' qa/request.json)
           branch=$(jq -er '.target_branch | strings' qa/request.json)
+          for try in {1..25}; do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .status)
+            if [[ "$status" == completed ]]; then break; fi
+            sleep 15
+          done
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" | jq '{id,name,conclusion,head_sha,head_branch,html_url}' > qa-results/build-run.json
           jq -e --arg sha "$sha" --arg branch "$branch" '.name=="Build APK" and .conclusion=="success" and .head_sha==$sha and .head_branch==$branch' qa-results/build-run.json
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
@@ -62,6 +72,7 @@ jobs:
           sparse-checkout: |
             app/src/main/java/com/musmusik/app/ThemePresets.kt
             app/src/main/java/com/musmusik/app/StudioCollection.kt
+            app/src/main/res/drawable-nodpi/scene_*.webp
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         if: steps.request.outputs.baseline_run != ''
@@ -72,6 +83,13 @@ jobs:
           github-token: ${{ github.token }}
           path: baseline
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: matrix.part == 'lab'
+        with:
+          name: MusMusik-APK
+          run-id: 52247347725
+          github-token: ${{ github.token }}
+          path: base-apk
       - name: Check KVM device
         run: |
           test -e /dev/kvm
@@ -112,6 +130,7 @@ jobs:
           ffmpeg -hide_banner -loglevel error -y -stream_loop 1 -i fixture/source-alt.wav -metadata title=QA-Tempo-Test -metadata artist=MusMusik-QA -metadata album=QA-Fixture -c:a libmp3lame -b:a 128k fixture/QA-Tempo-Test.mp3
           sha256sum fixture/QA-*.mp3 > qa-results/fixture.sha256
           sha256sum apk/*.apk > qa-results/apk.sha256
+          python qa/partition.py "$PART"
           python qa/plan.py target-source qa/request.json | tee qa-results/test-plan.json
       - uses: actions/cache/restore@v4
         id: avd
@@ -142,14 +161,68 @@ jobs:
       - name: Boot real Android and run UI tests
         run: |
           bash qa/emulator.sh run
+          if [[ "$PART" == lab ]]; then
+            # This job owns an ephemeral AVD. Verify the trusted baseline before installing.
+            sha256sum -c qa/benchmark-base.sha256
+            mv apk next-apk
+            mv base-apk apk
+            mv qa/request.json qa/candidate.json
+            cp qa/benchmark-base.json qa/request.json
+            QA_OUT=qa-results/before python qa/runtime.py
+            adb uninstall com.musmusik.app
+            mv apk base-apk
+            mv next-apk apk
+            mv qa/candidate.json qa/request.json
+          fi
           python qa/runtime.py
+      - name: Signal, timer and sound effects
+        if: matrix.part == 'signal'
+        run: |
+          QA_OUT=qa-results/supplement python qa/signal_checks.py
+      - name: Local covers, long titles, real MediaStore and compact screens
+        if: matrix.part == 'lab'
+        run: |
+          QA_OUT=qa-results/library python qa/library_matrix.py
       - name: Stop emulator
         if: always()
         run: adb emu kill || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusMusik-runtime-QA-${{ steps.request.outputs.sha }}-${{ github.run_attempt }}
+          name: MusMusik-runtime-QA-${{ matrix.part }}-${{ steps.request.outputs.sha }}-${{ github.run_attempt }}
           path: qa-results/
           retention-days: 14
           if-no-files-found: warn
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin Studio tests to the APK commit
+        id: source
+        run: echo "sha=$(jq -er '.target_sha | select(test("^[a-f0-9]{40}$"))' qa/request.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+      - name: Unit tests and native graphics
+        working-directory: candidate
+        run: gradle --init-script studio-tests.gradle testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MusMusik-studio-${{ steps.source.outputs.sha }}-${{ github.run_attempt }}
+          path: |
+            candidate/app/build/studio/
+            candidate/app/build/test-results/testDebugUnitTest/*.xml
+          retention-days: 14
