@@ -24,11 +24,19 @@ internal fun AlertDialog.applyStudioColors(t: AppTheme) {
             view.setTextColor(if (view is Button) action else ink)
             if (view is Button || view is CheckedTextView) {
                 view.minimumHeight = ThemeUi.dp(view.context, 48)
+                if (view is Button) view.isAllCaps = false
             }
             if (view is Button || view.id == androidx.appcompat.R.id.alertTitle) {
                 view.typeface = ThemeUi.typeface(t, true, view.context)
             }
-            if (view is CheckedTextView) view.checkMarkTintList = ColorStateList.valueOf(action)
+            if (view is CheckedTextView) {
+                view.checkMarkTintList = ColorStateList.valueOf(action)
+                view.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(action,ink)))
+            }
+            if (view.id == androidx.appcompat.R.id.alertTitle) {
+                view.textSize = 20f
+                view.maxLines = 3
+            }
         }
     }
     fun chrome(view: View) {

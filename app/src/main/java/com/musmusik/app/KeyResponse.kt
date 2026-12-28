@@ -66,7 +66,8 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
             view.addOnAttachStateChangeListener(effect)
             view.setTag(R.id.keyResponse,effect)
             effect.animator.apply {
-                duration = Motion.duration(view.context,t,durationMillis(t.controlFinish))
+                val length = durationMillis(t.controlFinish)
+                duration = Motion.duration(view.context,t,if (auxiliary) length*2/3 else length)
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     if (view.windowVisibility != View.VISIBLE || !view.isShown) it.cancel()

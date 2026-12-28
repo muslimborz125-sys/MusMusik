@@ -20,6 +20,9 @@ class ThemePreviewView @JvmOverloads constructor(
     private val cover by lazy { ArtworkView(context).also { it.setAnimateAllowed(false) } }
     private val slider by lazy { WaveSeekBar(context).also { it.setAnimateAllowed(false) } }
     private val analyzer by lazy { VisualizerView(context).also { it.setReducedMotion(true) } }
+    private val atmosphere by lazy { Atmosphere() }
+    private val visibleArea = Rect()
+    private val mask = Path()
     private var playDemo = false
     private var started = 0L
     private var reusableFace: android.graphics.drawable.Drawable? = null
@@ -68,10 +71,10 @@ class ThemePreviewView @JvmOverloads constructor(
         if (width <= 0 || height <= 0) return
         val t = spec
         val whole = component.isEmpty()
-        val running = playDemo && isShown && windowVisibility == VISIBLE
+        val running = playDemo && isShown && windowVisibility == VISIBLE && getLocalVisibleRect(visibleArea)
         val phase = if (running) ((android.os.SystemClock.uptimeMillis() - started) % 60000) * .001f else .3f
-        if (running) postInvalidateDelayed(50)
-        val fraction = if (running) (.42f + .38f * kotlin.math.sin(phase * 1.4f)) else .42f
+        if (running) postInvalidateDelayed(83)
+        val fraction = if (running) (.42f + phase / 225f) else .42f
         val w = 360f
         // Preserve the portrait composition in landscape editor slots. The space
         // beside it shows the selected components enlarged for easier inspection.
@@ -81,7 +84,7 @@ class ThemePreviewView @JvmOverloads constructor(
         val layout = t.playerLayout
         val outer = min(width, height) * .067f
         c.save()
-        c.clipPath(Path().apply { addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), outer, outer, Path.Direction.CW) })
+        c.clipPath(mask.apply { rewind(); addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), outer, outer, Path.Direction.CW) })
         if (wide) c.drawColor(t.background)
         c.save()
         c.clipRect(0,0,sceneWidth,height)
@@ -90,6 +93,10 @@ class ThemePreviewView @JvmOverloads constructor(
             album.draw(c, t, PlayerEngine.cover, identity.hashCode(), sceneWidth, height, 430)
         } else if (component !in listOf("coverStyle", "visualizer", "progressStyle", "typography", "buttonShape", "controlFinish")) {
             scene.draw(c, t, sceneWidth, height, if (width > height) 640 else 430)
+            if (running && t.showParticles && t.motionIntensity > 0) {
+                val kind = Atmosphere.kind(t)
+                if (kind.isNotEmpty()) atmosphere.draw(c,t,kind,(phase*1000).toLong(),sceneWidth,height)
+            }
         } else c.drawColor(t.background)
         c.restore()
         c.save()
@@ -124,16 +131,16 @@ class ThemePreviewView @JvmOverloads constructor(
                 val pad = (side - diameter) * .5f
                 widget(c, cover, x + pad, y + pad, diameter, diameter)
                 slider.setTheme(t)
-                slider.setMaxDuration(100)
-                slider.setProgressMs((fraction * 100).toInt())
+                slider.setMaxDuration(225000)
+                slider.setProgressMs((fraction * 225000).toInt())
                 widget(c, slider, x, y, side, side)
             } else widget(c, cover, x, y, side, side)
         }
         fun seek(x: Float, y: Float, width: Float, height: Float) {
             slider.setTheme(t)
             slider.showSample(phase)
-            slider.setMaxDuration(100)
-            slider.setProgressMs((fraction * 100).toInt())
+            slider.setMaxDuration(225000)
+            slider.setProgressMs((fraction * 225000).toInt())
             widget(c, slider, x, y, width, height)
         }
         fun vis(x: Float, y: Float, width: Float, height: Float) {
@@ -172,7 +179,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 material(if (primary) main else other, x-size/2f, cy-size/2f, size, size, 1f)
                 icon(res, x, cy, symbol, if (primary) ThemeUi.readable(t.buttonIcon, t.buttonBg) else t.textPrimary)
             }
-            key(R.drawable.ic_play, cx, r*2, r)
+            key(if (running && KeyArt.supports(t)) R.drawable.ic_pause else R.drawable.ic_play, cx, r*2, r)
             key(R.drawable.ic_prev, cx - 62*scale, 46*scale, 24*scale)
             key(R.drawable.ic_next, cx + 62*scale, 46*scale, 24*scale)
             key(R.drawable.ic_shuffle, cx - 113*scale, 42*scale, 19*scale)
@@ -381,7 +388,8 @@ class ThemePreviewView @JvmOverloads constructor(
                 if (!t.hasDial) seek(12f,seekY,336f,46f)
                 val clockY = if(t.hasDial) y+stage+14f else seekY+52
                 val clockX = if(t.hasDial) (w-maxOf(stage,199f))/2 else 22f
-                text("1:33",clockX,clockY,47f,12f,false,t.textPrimary)
+                val seconds = (225*fraction).toInt()
+                text("${seconds/60}:${(seconds%60).toString().padStart(2,'0')}",clockX,clockY,47f,12f,false,t.textPrimary)
                 text("3:45",w-clockX-31f,clockY,47f,12f,false,t.textPrimary)
                 controls(cx,cy,when(t.density){ "compact" -> .9f; "spacious" -> 1.05f; else -> 1f })
             }

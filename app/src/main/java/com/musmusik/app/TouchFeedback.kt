@@ -8,7 +8,7 @@ import android.media.AudioTrack
 import android.view.HapticFeedbackConstants
 import android.view.View
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Semaphore
 import kotlin.math.*
 
 /** Short local UI transients only. No audio focus, music processing or microphone. */
@@ -21,8 +21,9 @@ internal object TouchFeedback {
     const val FIRM = "studio_firm_haptics"
     val packs = listOf("По материалу", "Механика", "Фарфор", "Бумага", "Электроника")
     private const val RATE = 24000
-    private val worker = Executors.newSingleThreadExecutor()
-    private val busy = AtomicBoolean()
+    private val worker = Executors.newFixedThreadPool(2)
+    private val slots = Semaphore(2)
+    private val cache by lazy { android.util.LruCache<String, ShortArray>(16) }
 
     internal fun pack(finish: String): Int = when(finish) {
         "glaze", "crystal", "malachite", "sakura", "prism", "seafoam", "bubble", "pearl", "lead" -> 2
@@ -66,12 +67,16 @@ internal object TouchFeedback {
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         if (manager.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         val volume = prefs.getInt(VOLUME,30).coerceIn(0,100) / 200f
-        val choice = prefs.getInt(PACK,0).takeIf { it in 1..4 } ?: pack(t.controlFinish)
-        if (volume==0f || !busy.compareAndSet(false,true)) return
+        val choice = prefs.getInt(PACK,0).takeIf { it in 1..4 }
+        val finish = t.controlFinish
+        val profile = if (choice == null) Atelier.profile(finish) else null
+        if (volume == 0f || !slots.tryAcquire()) return
         worker.execute {
             var output: AudioTrack? = null
             try {
-                val data = transient(choice,strong)
+                val key = "${choice ?: finish}/$strong"
+                val data = cache.get(key) ?: (profile?.voice?.pcm(profile.hz,strong)
+                    ?: transient(choice ?: pack(finish),strong)).also { cache.put(key,it) }
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -87,8 +92,7 @@ internal object TouchFeedback {
             } catch (_: RuntimeException) {
                 // A missing audio output must never prevent a player action.
             } finally {
-                output?.release()
-                busy.set(false)
+                try { output?.release() } finally { slots.release() }
             }
         }
     }

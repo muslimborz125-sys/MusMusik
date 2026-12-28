@@ -50,6 +50,22 @@ class MiniPlayerBar @JvmOverloads constructor(
             canvas.drawRoundRect(left, y, right, y + unit * 2, unit, unit, paint)
             paint.color = accent
             when(finish) {
+                "sakura","petals","leaf","wood" -> {
+                    paint.strokeWidth = unit*1.6f
+                    canvas.drawLine(left,y,end,y,paint)
+                    var x = left+unit*6
+                    while (x+unit*6 < end) {
+                        canvas.drawOval(x,y-unit*3,x+unit*6,y,paint)
+                        x += unit*14
+                    }
+                    canvas.drawCircle(end,y,unit*3.3f,paint)
+                }
+                "obsidian","tunnel","dash","sign" -> {
+                    paint.color = second
+                    canvas.drawRect(left,y,end,y+2*unit,paint)
+                    paint.color = accent
+                    canvas.drawRect(end-unit,y-unit*4,end+unit,y+unit*3,paint)
+                }
                 "pixel","cement","glitch","cashmere","lead" -> {
                     val count = if(finish=="cashmere") 44 else 29
                     val step = (right-left)/count

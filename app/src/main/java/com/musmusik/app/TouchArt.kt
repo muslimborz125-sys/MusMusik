@@ -7,7 +7,7 @@ import kotlin.math.*
 internal class TouchArt {
     companion object {
         fun lit(finish: String) = when(finish) {
-            "deco","velvet","lathe","malachite","ivory","mercury","crystal","uv","fiber","marble","wash","toffee" -> true
+            "deco","velvet","lathe","malachite","ivory","mercury","crystal","uv","fiber","marble","wash","toffee","sakura","petals","obsidian","seafoam","bubble","glaze" -> true
             else -> false
         }
         private val spectrum = intArrayOf(0xff7954,0xffd64b,0xa6ff58,0x52ffbf,0x48ceff,0x756fff,0xf985ff)
@@ -33,6 +33,17 @@ internal class TouchArt {
         if(direction<0) c.scale(-1f,1f)
         val x=134*u-67
         when(t.controlFinish) {
+            "sakura","petals","glaze" -> {
+                c.rotate(24f)
+                c.drawArc(-63f,x-20,63f,x+20,5f,158f,false,pen(0xffefcf,5f,.66f))
+            }
+            "seafoam","bubble" -> {
+                c.drawCircle(-7f,6f,u*61f,pen(0xe4ffff,4f,.81f))
+                c.drawCircle(-7f,6f,u*42f,pen(0x78edff,2f,.68f))
+            }
+            "obsidian" -> for (i in -2..2) {
+                c.drawLine(i*16f-9f,x+7,i*16f+6,x-6,pen(0xffad27,6f,.68f))
+            }
             "deco" -> {
                 c.rotate(-30f)
                 c.drawRect(x-14,-78f,x+14,78f,pen(0xffcc66,0f,.26f))

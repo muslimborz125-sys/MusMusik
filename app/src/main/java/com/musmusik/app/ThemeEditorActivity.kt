@@ -131,7 +131,7 @@ class ThemeEditorActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        backButton = ImageButton(this).apply {
+        backButton = PlayerButton(this).apply {
             setImageResource(R.drawable.ic_arrow_back)
             contentDescription = "Назад"
             setOnClickListener { confirmExit() }
@@ -261,12 +261,21 @@ class ThemeEditorActivity : AppCompatActivity() {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
+        val key = StudioPicker.key(options)
+        if (key in listOf("controlFinish","visualizer","progressStyle","coverStyle")) {
+            val sample = ThemePreviewView(this).apply {
+                component = key
+                contentDescription = "Демо · $title"
+            }
+            row.addView(sample,LinearLayout.LayoutParams(dp(72),dp(48)).apply { marginEnd=dp(8) })
+            refreshers.add { sample.setTheme(theme) }
+        }
         row.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
         row.addView(valueView, LinearLayout.LayoutParams(0, WRAP, 1f))
         parent.addView(row)
         refreshers.add {
             titleView.setTextColor(theme.textPrimary)
-            valueView.setTextColor(theme.accent)
+            valueView.setTextColor(ThemeUi.readable(theme.accent,theme.surface))
             val changed = getter(theme) != getter(original)
             valueView.text = (if (changed) "● " else "") + ThemeChoices.label(options, getter(theme)) + "  ›"
         }
@@ -388,6 +397,10 @@ class ThemeEditorActivity : AppCompatActivity() {
         addSliderRow(quick, "Амплитуда движения", 150, { it.motionIntensity },
             { t, v -> t.copy(motionIntensity = v) }, { "$it%" })
 
+        addChoiceRow(quick, "Стиль обложки", ThemeChoices.coverStyles, { it.coverStyle }) { t, v -> t.copy(coverStyle = v) }
+        addChoiceRow(quick, "Визуализатор", ThemeChoices.visualizers, { it.visualizer }) { t, v -> t.copy(visualizer = v) }
+        addChoiceRow(quick, "Стиль прогресс-бара", ThemeChoices.progressStyles, { it.progressStyle }) { t, v -> t.copy(progressStyle = v) }
+        addChoiceRow(quick, "Материал кнопок", ThemeChoices.finishes, { it.controlFinish }) { t, v -> t.copy(controlFinish = v, buttonShape = Atelier.defaultShape(v) ?: t.buttonShape) }
         val toggle = Button(this).apply {
             isAllCaps = false
             minHeight = dp(48)
@@ -520,19 +533,15 @@ class ThemeEditorActivity : AppCompatActivity() {
         addChoiceRow(playerCard, "Размер обложки", ThemeChoices.coverSizes, { it.coverSize }) { t, v -> t.copy(coverSize = v) }
         addSliderRow(playerCard, "Масштаб обложки", 70, { it.coverScale - 65 },
             { t, v -> t.copy(coverScale = v + 65) }, { "${it + 65}%" })
-        addChoiceRow(playerCard, "Стиль прогресс-бара", ThemeChoices.progressStyles, { it.progressStyle }) { t, v -> t.copy(progressStyle = v) }
-        addChoiceRow(playerCard, "Визуализатор", ThemeChoices.visualizers, { it.visualizer }) { t, v -> t.copy(visualizer = v) }
         addSliderRow(playerCard, "Чувствительность", 165, { it.signalGain - 35 },
             { t, v -> t.copy(signalGain = v + 35) }, { "${it + 35}%" })
         addSliderRow(playerCard, "Масштаб визуализации", 55, { it.visualizerScale - 60 },
             { t, v -> t.copy(visualizerScale = v + 60) }, { "${it + 60}%" })
         addSliderRow(playerCard, "Непрозрачность визуализации", 90, { it.visualizerOpacity - 10 },
             { t, v -> t.copy(visualizerOpacity = v + 10) }, { "${it + 10}%" })
-        addChoiceRow(playerCard, "Стиль обложки", ThemeChoices.coverStyles, { it.coverStyle }) { t, v -> t.copy(coverStyle = v) }
         addChoiceRow(playerCard, "Анимация", ThemeChoices.animations, { it.animationStyle }) { t, v -> t.copy(animationStyle = v) }
         addChoiceRow(playerCard, "Стиль карточек", ThemeChoices.cards, { it.cardStyle }) { t, v -> t.copy(cardStyle = v) }
         addChoiceRow(playerCard, "Типографика", ThemeChoices.typography, { it.typography }) { t, v -> t.copy(typography = v) }
-        addChoiceRow(playerCard, "Материал кнопок", ThemeChoices.finishes, { it.controlFinish }) { t, v -> t.copy(controlFinish = v) }
         addChoiceRow(playerCard, "Форма кнопок", ThemeChoices.buttonShapes, { it.buttonShape }) { t, v -> t.copy(buttonShape = v) }
         addChoiceRow(playerCard, "Выравнивание управления", ThemeChoices.aligns, { it.controlsAlign }) { t, v -> t.copy(controlsAlign = v) }
         addChoiceRow(playerCard, "Плотность", ThemeChoices.densities, { it.density }) { t, v -> t.copy(density = v) }
@@ -549,12 +558,28 @@ class ThemeEditorActivity : AppCompatActivity() {
         addToggleRow(playerCard, "Динамические цвета из обложки", { it.dynamicCover }) { t, v -> t.copy(dynamicCover = v) }
 
         val endDetail = content.childCount
+        val groups = (firstDetail until endDetail step 2).map { index ->
+            val heading = content.getChildAt(index) as TextView
+            val panel = content.getChildAt(index+1)
+            val label = heading.text.toString()
+            heading.minHeight = dp(48)
+            heading.gravity = Gravity.CENTER_VERTICAL
+            fun reveal(open: Boolean) {
+                heading.isSelected = open
+                heading.text = (if (open) "−   " else "＋   ") + label
+                panel.visibility = if (advanced && open) View.VISIBLE else View.GONE
+            }
+            reveal(false)
+            heading.setOnClickListener { reveal(!heading.isSelected) }
+            heading to panel
+        }
         fun expand(show: Boolean) {
             advanced = show
             toggle.text = if (show) "Свернуть подробные настройки" else "Подробнее · цвета, эффекты и медиатека"
             toggle.isSelected = show
-            for (i in firstDetail until endDetail) {
-                content.getChildAt(i).visibility = if (show) View.VISIBLE else View.GONE
+            for ((heading,panel) in groups) {
+                heading.visibility = if (show) View.VISIBLE else View.GONE
+                panel.visibility = if (show && heading.isSelected) View.VISIBLE else View.GONE
             }
         }
         toggle.setOnClickListener { expand(!advanced) }
@@ -651,6 +676,7 @@ class ThemeEditorActivity : AppCompatActivity() {
     private fun refreshControls() {
         suppress = true
         previewView.setTheme(theme)
+        previewView.demo(true)
         previewMeta.text = "${theme.name} · ${ThemeCatalog.CUSTOM_CATEGORY} · ${theme.label()} · ${ThemeChoices.label(ThemeChoices.progressStyles, theme.progressStyle)}"
         for (r in refreshers) r()
         suppress = false

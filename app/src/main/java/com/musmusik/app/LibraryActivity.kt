@@ -179,7 +179,6 @@ class LibraryActivity : AppCompatActivity() {
             findViewById<View>(destination.navId).setOnClickListener { navigate(destination) }
         }
         findViewById<View>(R.id.clearSearch).setOnClickListener { searchField.text.clear() }
-        findViewById<View>(R.id.sortSummary).setOnClickListener { onSortClick() }
         searchField.setOnEditorActionListener { _, action, _ ->
             if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
                 closeKeyboard()
@@ -222,9 +221,12 @@ class LibraryActivity : AppCompatActivity() {
         show(R.id.tabScroll, browsing && page == Page.LIBRARY && audioPermissionGranted)
         show(R.id.searchField, controls && searching)
         show(R.id.clearSearch, controls && searching && query.isNotEmpty())
-        show(R.id.sortSummary, controls && !searching)
         show(R.id.btnSort, controls)
-        btnSort.importantForAccessibility = if (searching) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        btnSort.layoutParams = (btnSort.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+            weight = if (searching) 0f else 1f
+            width = if (searching) dp(48) else 0
+        }
+        updateSortButton(sortCount)
         val surface = ThemeUi.blend(theme.background, theme.textPrimary, .065f)
         findViewById<View>(R.id.sortRow).background = if (controls && !searching) ThemeUi.rounded(surface, 12f) else null
         show(R.id.librarySubtitle, addToPlaylist != null)
@@ -333,7 +335,8 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var folderList: ListView
     private lateinit var emptyText: TextView
     private lateinit var searchField: EditText
-    private lateinit var btnSort: ImageButton
+    private lateinit var btnSort: Button
+    private var sortCount = 0
     private lateinit var selBar: View
     private lateinit var selCount: TextView
     private lateinit var nowPlayingBar: MiniPlayerBar
@@ -773,14 +776,13 @@ class LibraryActivity : AppCompatActivity() {
             )
         }
         applyDynamicBackground(theme)
-        findViewById<ImageView>(R.id.brandBadge)?.let { badge ->
-            badge.background = if(KeyArt.supports(theme)) null else ThemeUi.iconButtonBackground(theme, this, !theme.isStandard)
-            badge.setOnClickListener {
-                startActivity(Intent(this, ThemeSettingsActivity::class.java))
+        findViewById<PlayerButton>(R.id.brandBadge).apply {
+            ThemeUi.styleIconButton(this,theme)
+            isSoundEffectsEnabled = false
+            setOnClickListener {
+                TouchFeedback.trigger(it,theme)
+                startActivity(Intent(this@LibraryActivity, ThemeSettingsActivity::class.java))
             }
-            badge.imageTintList = ColorStateList.valueOf(if (theme.isStandard || KeyArt.supports(theme)) theme.textPrimary
-                else if (Atelier.custom(theme.controlFinish)) MaterialFace.symbol(theme,true) else ThemeCustomization.contrastText(theme.accent))
-            badge.elevation = if (theme.glow) dp(4).toFloat() else 0f
         }
         findViewById<TextView>(R.id.libraryTitle)?.let {
             it.setTextColor(theme.textPrimary)
@@ -818,7 +820,7 @@ class LibraryActivity : AppCompatActivity() {
         ThemeUi.styleTextButton(findViewById<Button>(R.id.grantMusicAccess), theme, true)
         if (::emptyText.isInitialized) emptyText.setTextColor(theme.textSecondary)
         if (::metadataProgress.isInitialized) metadataProgress.setTextColor(theme.playing)
-        ThemeUi.styleIconButton(btnSort, theme)
+        btnSort.compoundDrawableTintList = ColorStateList.valueOf(ThemeUi.readable(theme.accent,theme.background,3.0))
         ThemeUi.styleIconButton(findViewById(R.id.clearSearch), theme)
         findViewById<ImageButton>(R.id.btnSettings)?.let {
             ThemeUi.styleIconButton(it, theme, false)
@@ -1109,10 +1111,11 @@ class LibraryActivity : AppCompatActivity() {
         val label = if (currentTab == 0) sortNames[sortMode] else cardSortNames[cardSort]
         val desc = if (currentTab == 0) sortReverse else (cardSort == 1) != cardSortReverse
         val summary = label + if (desc) " ↓" else " ↑"
-        btnSort.contentDescription = "Сортировка, $summary"
-        findViewById<TextView>(R.id.sortSummary).apply {
-            text = if (currentTab == 0) trackCount(count) + "   ·   " + summary else summary
-            contentDescription = "Сортировка, $text"
+        sortCount = count
+        btnSort.apply {
+            val labelWithCount = if (currentTab == 0) trackCount(count) + "  ·  " + summary else summary
+            text = if (page == Page.SEARCH || addToPlaylist != null) "" else labelWithCount
+            contentDescription = "Сортировка, $labelWithCount"
             setPadding(dp(12), 0, dp(12), 0)
             val surface = ThemeUi.blend(libraryTheme.background, libraryTheme.textPrimary, .065f)
             setTextColor(ThemeUi.readable(libraryTheme.textSecondary, surface, 5.0))

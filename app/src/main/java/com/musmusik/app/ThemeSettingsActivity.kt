@@ -111,7 +111,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        backButton = ImageButton(this).apply {
+        backButton = PlayerButton(this).apply {
             setImageResource(R.drawable.ic_arrow_back)
             contentDescription = "Назад"
             setOnClickListener { finish() }
@@ -267,6 +267,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         mixHeader = TextView(this).apply { textSize = 13f }
         mixReset = TextView(this).apply {
+            minHeight = dp(48)
+            gravity = Gravity.CENTER
             text = "Сбросить микс"
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
@@ -371,6 +373,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
 
     private fun renderPreview(theme: AppTheme) {
         previewView.setTheme(theme)
+        previewView.demo(true)
         previewActive.text = "Активна: ${theme.name}"
         previewCategory.text = "Демо · ${theme.category} · ${theme.label()} · ${ThemeChoices.label(ThemeChoices.progressStyles, theme.progressStyle)}"
         val isCustom = ThemeManager.customThemes(this).any { it.id == theme.id }
@@ -514,10 +517,19 @@ class ThemeSettingsActivity : AppCompatActivity() {
         val preview = ThemePreviewView(this).apply {
             setTheme(theme)
             setSeedText(theme.name)
+            demo(query.isNotBlank() && theme.name.equals(query, ignoreCase = true))
             contentDescription = "Демо · ${theme.name}"
         }
         previewWrap.addView(preview, FrameLayout.LayoutParams(MATCH, previewH))
         card.addView(previewWrap, LinearLayout.LayoutParams(MATCH, previewH))
+        val pigments = LinearLayout(this)
+        for (color in intArrayOf(theme.background,theme.surface,theme.accent,theme.accentSecondary,theme.playing)) {
+            pigments.addView(View(this).apply { background=ThemeUi.rounded(color,3f) },
+                LinearLayout.LayoutParams(0,dp(5),1f).apply { marginEnd=dp(3) })
+        }
+        card.addView(pigments,LinearLayout.LayoutParams(MATCH,WRAP).apply {
+            topMargin=dp(9); marginStart=dp(6); marginEnd=dp(3)
+        })
 
         val nameRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -535,8 +547,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
         }
         card.addView(name, LinearLayout.LayoutParams(MATCH, WRAP))
         val sub = TextView(this).apply {
-            text = if (active) "✓ АКТИВНА" else theme.category.uppercase()
-            textSize = 9.5f
+            text = if (active) "✓ АКТИВНА" else "Демо · ${theme.category}"
+            textSize = 11f
             setPadding(dp(6), 0, 0, 0)
             letterSpacing = 0.07f
             maxLines = 1
@@ -736,39 +748,68 @@ class ThemeSettingsActivity : AppCompatActivity() {
         else "Изменено компонентов: ${overrides.size}"
         mixReset.alpha = if (overrides.isEmpty()) 0.45f else 1f
         val library = ThemeManager.library(this)
-        for ((idx, comp) in mixComponents().withIndex()) {
-            if (idx > 0) {
-                val divider = View(this).apply {
-                    setBackgroundColor(ThemeUi.withAlpha(theme.textSecondary, 35))
+        val parts = mixComponents().associateBy { it.key }
+        val sections = listOf(
+            "Композиция" to listOf("playerLayout","coverStyle","progressStyle","visualizer"),
+            "Управление" to listOf("controlFinish","buttonShape","controlsAlign","controlsPosition","animationStyle"),
+            "Сцена и текст" to listOf("backgroundStyle","decoration","texture","typography","density"),
+            "Медиатека" to listOf("libraryLayout","miniStyle","cardStyle")
+        )
+        for ((group,keys) in sections) {
+            mixContainer.addView(groupTitle(group,theme))
+            for ((idx, key) in keys.withIndex()) {
+                val comp = parts.getValue(key)
+                if (idx > 0) {
+                    val divider = View(this).apply {
+                        setBackgroundColor(ThemeUi.withAlpha(theme.textSecondary, 35))
+                    }
+                    mixContainer.addView(divider, LinearLayout.LayoutParams(MATCH, dp(1)))
                 }
-                mixContainer.addView(divider, LinearLayout.LayoutParams(MATCH, dp(1)))
+                val overridden = overrides.containsKey(comp.key)
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(52)
+                    setPadding(dp(2), dp(8), dp(2), dp(8))
+                    setOnClickListener { showMixDialog(comp) }
+                }
+                val title = TextView(this).apply {
+                    text = if (overridden) "● ${comp.title}" else comp.title
+                    textSize = 13f
+                    setTextColor(if (overridden) ThemeUi.readable(theme.accent, theme.surface) else theme.textPrimary)
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val value = TextView(this).apply {
+                    text = ThemeChoices.label(comp.options, comp.current(if (ThemeManager.libraryComponent(comp.key)) library else theme)) + "  ›"
+                    textSize = 12f
+                    gravity = Gravity.END
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(theme.textSecondary)
+                }
+                if (key in listOf("controlFinish","progressStyle","visualizer","coverStyle","miniStyle")) {
+                    row.addView(ThemePreviewView(this).apply {
+                        component = key
+                        contentDescription = "Демо · ${comp.title}"
+                        setTheme(if (ThemeManager.libraryComponent(key)) library else theme)
+                    },LinearLayout.LayoutParams(dp(74),dp(48)).apply { marginEnd=dp(8) })
+                }
+                row.addView(title, LinearLayout.LayoutParams(0, WRAP, 1f))
+                row.addView(value, LinearLayout.LayoutParams(0, WRAP, 1f))
+                mixContainer.addView(row)
             }
-            val overridden = overrides.containsKey(comp.key)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(14), dp(2), dp(14))
-                setOnClickListener { showMixDialog(comp) }
-            }
-            val title = TextView(this).apply {
-                text = if (overridden) "● ${comp.title}" else comp.title
-                textSize = 13f
-                setTextColor(if (overridden) ThemeUi.readable(theme.accent, theme.surface) else theme.textPrimary)
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }
-            val value = TextView(this).apply {
-                text = ThemeChoices.label(comp.options, comp.current(if (ThemeManager.libraryComponent(comp.key)) library else theme)) + "  ›"
-                textSize = 12f
-                gravity = Gravity.END
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(theme.textSecondary)
-            }
-            row.addView(title, LinearLayout.LayoutParams(0, WRAP, 1f))
-            row.addView(value, LinearLayout.LayoutParams(0, WRAP, 1f))
-            mixContainer.addView(row)
         }
+    }
+
+    private fun groupTitle(label: String,t: AppTheme) = TextView(this).apply {
+        text = label
+        textSize = 15f
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(dp(10),dp(10),dp(8),dp(10))
+        val fill = ThemeUi.blend(t.surface,t.accent,.11f)
+        background = ThemeUi.rounded(fill,10f)
+        setTextColor(ThemeUi.readable(t.accent,fill))
     }
 
     private fun showMixDialog(comp: MixComponent) {
@@ -837,7 +878,9 @@ class ThemeSettingsActivity : AppCompatActivity() {
             }
         )
         for ((idx, rowDef) in rows.withIndex()) {
-            if (idx > 0) {
+            if (idx == 0 || idx == 4) appearanceContainer.addView(groupTitle(
+                if (idx==0) "Звук и вибрация" else "Движение и сигнал",theme))
+            else {
                 appearanceContainer.addView(View(this).apply {
                     setBackgroundColor(ThemeUi.withAlpha(theme.textSecondary, 35))
                 }, LinearLayout.LayoutParams(MATCH, dp(1)))
@@ -855,7 +898,7 @@ class ThemeSettingsActivity : AppCompatActivity() {
             }
             val sub = TextView(this).apply {
                 text = rowDef.subtitle
-                textSize = 10.5f
+                textSize = 12f
                 setTextColor(theme.textSecondary)
             }
             col.addView(title)
@@ -872,6 +915,8 @@ class ThemeSettingsActivity : AppCompatActivity() {
             row.minimumHeight = dp(48)
             appearanceContainer.addView(row)
         }
+        appearanceContainer.addView(groupTitle("Звук кнопок · " +
+            ThemeChoices.label(ThemeChoices.finishes,theme.controlFinish),theme))
         val packs = TouchFeedback.packs
         fun packLabel() = "Звук · " + packs[settings.getInt(TouchFeedback.PACK,0).coerceIn(packs.indices)]
         val packButton = Button(this).apply {

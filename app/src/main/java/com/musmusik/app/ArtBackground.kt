@@ -1842,7 +1842,6 @@ class BackgroundView @JvmOverloads constructor(
     internal val sceneFrame = SceneFrame(this)
     private var resolution = 1440
     private var backdrop: Bitmap? = null
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val generated = AlbumBackdrop()
     private var albumKey: Int? = null
     fun setAlbumBackground(bitmap: Bitmap?, identity: String? = null) {
@@ -1850,6 +1849,7 @@ class BackgroundView @JvmOverloads constructor(
         if (backdrop === bitmap && albumKey == key) return
         backdrop = bitmap
         albumKey = key
+        updateTicker()
         generated.clear()
         invalidate()
     }
@@ -1867,19 +1867,12 @@ class BackgroundView @JvmOverloads constructor(
             if (!attached || !windowVisible || !animateAllowed || !needsTicker()) return
             timeMs = android.os.SystemClock.uptimeMillis()
             invalidate()
-            handler.nextPlayerFrame(this, 50L)
+            handler.nextPlayerFrame(this, if(kind=="embers" || kind=="rain" || soundField(theme)) 50L else 83L)
         }
     }
 
-    private fun ambientKind(t: AppTheme): String = when (t.decoration) {
-        AppTheme.DECO_STARS, AppTheme.DECO_PETALS, AppTheme.DECO_RAIN -> t.decoration
-        else -> when (t.backgroundStyle) {
-            AppTheme.BG_NEBULA, AppTheme.BG_STARS, AppTheme.BG_COSMOS -> AppTheme.DECO_STARS
-            AppTheme.BG_SAKURA -> AppTheme.DECO_PETALS
-            AppTheme.BG_RAIN, AppTheme.BG_NEON_CITY -> AppTheme.DECO_RAIN
-            else -> ""
-        }
-    }
+    private val atmosphere = Atmosphere()
+    private var kind = ""
 
     private var signalAvailable = false
 
@@ -1895,7 +1888,7 @@ class BackgroundView @JvmOverloads constructor(
         t.imageUri.isEmpty() && t.motionIntensity>0 && t.visualizerOpacity>0
 
     private fun needsTicker(): Boolean = animateAllowed && playing && isShown &&
-        (theme.showParticles && ambientKind(theme).isNotEmpty() || soundField(theme))
+        (theme.motionIntensity > 0 && theme.showParticles && kind.isNotEmpty() && albumKey == null || soundField(theme))
 
     private fun updateTicker() {
         handler.removeCallbacks(ticker)
@@ -1907,6 +1900,7 @@ class BackgroundView @JvmOverloads constructor(
 
     fun setTheme(t: AppTheme) {
         theme = t
+        kind = Atmosphere.kind(t)
         resolution = if (AppearanceSettings.performanceMode(context)) 960 else 1440
         updateTicker()
         invalidate()
@@ -1988,58 +1982,12 @@ class BackgroundView @JvmOverloads constructor(
                 canvas.restore()
             }
         }
-        // Decorative ambient motion (not audio-driven).
-        val time = (timeMs % 3600000L) / 1000f
-        val kind = ambientKind(t)
-        if (kind.isEmpty() || !t.showParticles) return
-        val rnd = Random((t.id.hashCode() * 17L + 3).toLong())
-        val p = paint
-        when (kind) {
-            AppTheme.DECO_STARS -> {
-                for (i in 0 until 34) {
-                    val bx = rnd.nextFloat() * w
-                    val by = rnd.nextFloat() * h
-                    val phase = rnd.nextFloat() * 6.28f
-                    val r = 1f + rnd.nextFloat() * 2.2f
-                    val tw = 0.35f + 0.65f * (0.5f + 0.5f * sin(time * (0.8f + rnd.nextFloat()) + phase))
-                    p.color = withAlphaSafe(0xFFFFFFFF.toInt(), (tw * 150).toInt())
-                    canvas.drawCircle(bx, by, r, p)
-                }
-            }
-            AppTheme.DECO_PETALS -> {
-                for (i in 0 until 18) {
-                    val speed = 0.25f + rnd.nextFloat() * 0.5f
-                    val bx = (rnd.nextFloat() * w + sin(time * speed + i) * 40f)
-                    val by = (rnd.nextFloat() * h + time * speed * 35f) % h
-                    val r = 3f + rnd.nextFloat() * 5f
-                    p.color = withAlphaSafe(if (i % 2 == 0) t.accent else t.accentSecondary, 90)
-                    canvas.save()
-                    canvas.translate(bx, by)
-                    canvas.rotate(time * 30f + i * 40f)
-                    canvas.drawOval(RectF(-r, -r * 0.5f, r, r * 0.5f), p)
-                    canvas.restore()
-                }
-            }
-            AppTheme.DECO_RAIN -> {
-                p.strokeWidth = 1.2f
-                p.strokeCap = Paint.Cap.ROUND
-                for (i in 0 until 48) {
-                    val speed = 300f + rnd.nextFloat() * 320f
-                    val bx = rnd.nextFloat() * w
-                    val by = (rnd.nextFloat() * h + time * speed) % (h + 40f) - 20f
-                    val len = 14f + rnd.nextFloat() * 22f
-                    p.color = withAlphaSafe(if (i % 5 == 0) t.accent else 0xFFFFFFFF.toInt(), 55)
-                    canvas.drawLine(bx, by, bx - len * 0.18f, by + len, p)
-                }
-            }
+        if (identity == null && kind.isNotEmpty() && t.showParticles && t.motionIntensity > 0) {
+            atmosphere.draw(canvas,t,kind,timeMs,w,h)
         }
     }
-
-    private fun withAlphaSafe(color: Int, alpha: Int): Int =
-        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 }
 
-/** Generated cover art placeholder, unique per track/album name and themed. */
 class PlaceholderArtDrawable(
     private val theme: AppTheme,
     private val seedText: String

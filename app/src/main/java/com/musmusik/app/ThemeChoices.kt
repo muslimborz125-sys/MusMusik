@@ -41,6 +41,9 @@ object ThemeChoices {
 
     val visualizers: List<Pair<String, String>> = listOf(
         "meter" to "Стрелочные индикаторы",
+        "loom" to "Частотные нити", "portico" to "Колоннада", "syrup" to "Капли",
+        "headlights" to "Световые следы", "reflection" to "Отражение",
+        "chrome_arc" to "Стальные дуги", "facets" to "Световые призмы", "jets" to "Струи",
         "silver_thread" to "Серебряная нить", "sand_garden" to "Борозды на песке",
         "forest_air" to "Туман у водопада", "deep_current" to "Подводные лучи",
         "sakura_drift" to "Цветение", "dune_light" to "Марево над дюнами",

@@ -542,7 +542,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun styleTimer(t: AppTheme, active: Boolean) {
         if (KeyArt.supports(t)) {
-            timerButton.background = KeyArt.timer(t,active,resources.displayMetrics.density)
+            timerButton.background = android.graphics.drawable.InsetDrawable(
+                KeyArt.timer(t,active,resources.displayMetrics.density),0,dp(6),0,dp(6))
             timerButton.setTextColor(if(active) ThemeCustomization.contrastText(t.accent) else ThemeUi.readable(t.textPrimary,t.background))
             timerButton.elevation = 0f
             return
@@ -650,6 +651,7 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTracking() {
                 if (PlayerEngine.isPrepared) {
                     TouchFeedback.trigger(seekBar, theme)
+                    AudioVisualizerEngine.clearSignal()
                     PlayerEngine.seekTo(seekBar.progress())
                 }
             }

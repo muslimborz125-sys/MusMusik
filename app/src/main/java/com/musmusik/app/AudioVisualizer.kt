@@ -23,6 +23,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -222,6 +223,10 @@ object AudioVisualizerEngine {
         enabled = false
         isActive = false
         attachedSession = 0
+        clearSignal()
+    }
+
+    internal fun clearSignal() {
         synchronized(lock) {
             for (i in 0 until BAND_COUNT) bands[i] = 0f
             for (i in 0 until waveform.size) waveform[i] = 0f
@@ -408,6 +413,7 @@ class VisualizerView @JvmOverloads constructor(
         // An open Android session can deliver silence. Hold the spectrum's
         // decorative phase still and leave ambient rain to BackgroundView.
         val audible = sampleFrame || bands.any { it > .001f } || wave.any { abs(it) > .001f }
+        if (!audible && mode != "meter") return
         val t = if (!active || !audible || reducedMotion) 0f else (timeMs % 3600000L) / 1000f * theme.motionSpeed / 100f
         val cx = if (stageCx >= 0f) stageCx else w / 2f
         val cy = if (stageCy >= 0f) stageCy else h / 2f
@@ -442,6 +448,8 @@ class VisualizerView @JvmOverloads constructor(
             AppTheme.VIS_LIQUID -> drawLiquid(canvas, cx, cy, min(baseR, bounded * .64f), bands, bass, level, t, active)
             AppTheme.VIS_PARTICLES -> drawParticles(canvas, cx, cy, min(baseR, bounded * .65f), bands, bass, level, treble, t, active)
             AppTheme.VIS_SHAPES -> drawShapes(canvas,cx,cy,baseR,bounded,bands,bass,mid,treble,t)
+            "facets","chrome_arc","jets" ->
+                collection.crown(canvas,mode,cx,cy,baseR,bounded,bands,bass,mid,treble,t,accent(),secondary())
             "flames" -> drawFire(canvas,cx,cy,baseR,bounded,bands,bass,t)
             "silver_thread" -> collection.silver(canvas,w,h,wave,level,t,accent())
             "forest_air" -> collection.mist(canvas,w,h,bands,t,accent(),secondary())
@@ -908,6 +916,11 @@ class VisualizerView @JvmOverloads constructor(
             trace.cubicTo(x+drift+half,start-len*.73f,x+half-drift*.6f,start-len*.3f,x+half,start)
             p.color = ThemeUi.blend(0xffbb3112.toInt(),0xffffda55.toInt(),amp)
             c.drawPath(trace,p)
+            c.save()
+            c.scale(.57f,.68f,x,start)
+            p.color = ThemeUi.blend(0xffff6712.toInt(),0xfffff5a1.toInt(),amp)
+            c.drawPath(trace,p)
+            c.restore()
             if (amp>.39f && i%4==0) c.drawCircle(x+drift,start-len*.55f-span*.31f,span*.033f,p)
         }
         c.restore()
@@ -920,9 +933,19 @@ class VisualizerView @JvmOverloads constructor(
         p.strokeCap=Paint.Cap.ROUND
         val a=accent()
         val b=secondary()
+        if (mode=="loom" || mode=="reflection") {
+            collection.threads(c,w,h,bands,wave,a,b,mode=="reflection")
+            return
+        }
         var lastX=0f
         var lastY=h*.6f
-        val n=if(mode=="vaults") 15 else if(mode=="star_map") 19 else 48
+        val n=when(mode) {
+            "vaults" -> 15
+            "star_map" -> 19
+            "portico" -> 16
+            "syrup","headlights" -> 28
+            else -> 48
+        }
         val dx=w/n
         for(i in 0 until n) {
             val index=if(mode=="vaults") abs(i-7)*8 else i*64/n
@@ -933,6 +956,32 @@ class VisualizerView @JvmOverloads constructor(
             p.color=color
             p.strokeWidth=max(1f,h*.029f)
             when(mode) {
+                "portico" -> {
+                    p.strokeWidth=dx*.34f
+                    p.strokeCap=Paint.Cap.BUTT
+                    c.drawLine(x,h*.94f,x,y,p)
+                    p.strokeWidth=max(1f,h*.036f)
+                    c.drawLine(x-dx*.35f,y,x+dx*.35f,y,p)
+                    c.drawLine(x-dx*.31f,h*.94f,x+dx*.31f,h*.94f,p)
+                }
+                "syrup" -> {
+                    val r=dx*(.18f+.27f*sqrt(amp))
+                    p.style=Paint.Style.FILL
+                    c.drawCircle(x,y,r,p)
+                    c.drawRoundRect(x-r*.35f,y,x+r*.35f,h*.91f,r,r,p)
+                    p.color=0xbbffffff.toInt()
+                    c.drawCircle(x-r*.25f,y-r*.36f,r*.31f,p)
+                }
+                "headlights" -> {
+                    val depth=h*.4f*sqrt(amp)
+                    val shift=(x-w*.5f)*.1f*amp
+                    p.strokeWidth=max(1f,dx*.31f)
+                    c.drawLine(x,h*.5f,x+shift,h*.5f-depth,p)
+                    p.color=alpha(b,185)
+                    c.drawLine(x,h*.55f,x+shift,h*.55f+depth,p)
+                    p.color=Color.WHITE
+                    c.drawPoint(x+shift,h*.5f-depth,p)
+                }
                 "vaults" -> {
                     trace.rewind()
                     trace.moveTo(x-dx*.45f,h*.95f)

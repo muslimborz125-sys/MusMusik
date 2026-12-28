@@ -49,6 +49,12 @@ class PlayerButton @JvmOverloads constructor(
         if (isPressed && Motion.enabled(context, theme)) {
             val (sx, sy) = Atelier.pressScale(theme.controlFinish)
             val intensity = theme.motionIntensity.coerceIn(0, 100) / 100f
+            when (Atelier.profile(theme.controlFinish)?.cap) {
+                Cap.SWITCH,Cap.DECK,Cap.TYPE,Cap.PIXEL -> canvas.translate(0f, side*.05f*intensity)
+                Cap.LEAF,Cap.LACQUER,Cap.FOLD -> canvas.rotate(if (symbol==R.drawable.ic_prev) -5f*intensity else 5f*intensity,x,y)
+                Cap.VELVET,Cap.PATCH,Cap.DROP -> canvas.scale(1f+.045f*intensity,1f,x,y)
+                else -> Unit
+            }
             canvas.scale(1f - (1f - sx) * intensity, 1f - (1f - sy) * intensity, x, y)
         }
         if (isFocused && !isInTouchMode) {
@@ -77,14 +83,12 @@ internal object KeyArt {
     fun supports(t: AppTheme) = Atelier.custom(t.controlFinish)
 
     fun timer(t: AppTheme, active: Boolean, d: Float) = android.graphics.drawable.GradientDrawable().apply {
-        val squared = t.controlFinish in listOf("deco","lathe","swiss","bauhaus","letterpress")
-        if (!active && t.controlFinish !in listOf("deco","lathe","velvet","malachite","ivory","lamplight","washi","wood","leaf","patina","leather","glaze","cashmere")) {
-            setColor(Color.TRANSPARENT)
-            return@apply
-        }
-        cornerRadius = d * if(squared) 4f else 24f
-        setColor(if(active) t.accent else ThemeUi.withAlpha(t.background,87))
-        setStroke((d+.5f).toInt().coerceAtLeast(1),ThemeUi.withAlpha(t.accent,if(active) 255 else 114))
+        val profile = Atelier.profile(t.controlFinish)
+        val edge = profile?.rim?.or(Color.BLACK) ?: t.accent
+        val base = profile?.base?.or(Color.BLACK) ?: t.surface
+        cornerRadius = d * if (t.buttonShape == "square") 4f else 17f
+        setColor(if(active) t.accent else ThemeUi.blend(t.background,base,.12f))
+        setStroke((d+.5f).toInt().coerceAtLeast(1),ThemeUi.withAlpha(ThemeUi.readable(edge,t.background,2.4),165))
     }
 
     private data class Tile(val theme: AppTheme, val res: Int, val selected: Boolean, val side: Int)
@@ -152,18 +156,9 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
     }
 
     fun render(context: Context, selected: Boolean) {
-        // Only the transport gets an object. Leave navigation and utility glyphs unboxed.
-        val inset = if (skip) when (material) {
-            "malachite","bubble" -> .84f
-            "leaf" -> .96f
-            "lathe" -> .88f
-            "deco" -> .81f
-            "bakelite","glaze","sign","leather","cement" -> .9f
-            else -> 0f
-        } else 0f
-        if (main || inset > 0) {
+        val pigment = if (main) null else family(selected,skip)
+        if (main) {
             c.save()
-            if (!main) c.scale(inset,inset,50f,50f)
             val preset = Atelier.defaultShape(material)
             if (t.buttonShape != preset) {
                 // A manual silhouette choice in the editor takes precedence.
@@ -187,7 +182,7 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             }
             c.restore()
         }
-        glyph(context, selected, main || inset > 0)
+        glyph(context, selected, main || pigment != null, pigment)
     }
 
     private fun light() {
@@ -378,10 +373,10 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
         c.drawPath(tile,ink(0xa98251,1.1f))
         c.drawLine(21f,15f,49f,15f,ink(0xffffff,2f))
     }
-    private fun glyph(context: Context, selected: Boolean, mounted: Boolean) {
+    private fun glyph(context: Context, selected: Boolean, mounted: Boolean, keyInk: IntArray?) {
         val light = ThemeCustomization.luminance(t.background) > .43
         val darkInk = if (mounted) material in listOf("lamplight","seafoam","lathe","ivory") else light
-        val rawPalette = studioPalette(mounted,light) ?: worldPalette(mounted,light) ?: when {
+        val rawPalette = keyInk ?: studioPalette(mounted,light) ?: worldPalette(mounted,light) ?: when {
             darkInk && material=="seafoam" -> intArrayOf(0x073363,0x075485,0x00264a)
             darkInk && material=="lathe" -> intArrayOf(0x020407,0x2a3344,0x10141b)
             darkInk && material=="ivory" -> intArrayOf(0x4c3019,0x855322,0x4a2d0b)
@@ -436,10 +431,11 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
                         mark.quadTo(x,73f,x,66f)
                         mark.quadTo(if(ocean) x-2 else x,50f,x,34f)
                         mark.close()
-                    } else mark.set(polygon(x,29f,end+4f,50f,x,71f))
+                    } else mark.addPath(polygon(x,29f,end+4f,50f,x,71f))
                 }
             }
             heart -> {
+                c.scale(.81f,.81f,50f,50f)
                 mark.moveTo(50f,77f)
                 if (material=="malachite" || material=="deco" || material=="bauhaus") {
                     mark.set(polygon(50f,77f,22f,49f,22f,35f,32f,24f,42f,24f,50f,32f,
@@ -461,7 +457,7 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             c.translate(0f,1.9f)
             c.drawPath(mark,if (outline) ink(0x100811,pen+2,126) else solid(0x100811,135))
             c.restore()
-            worldEdge(mark,outline)
+            if (!skip) worldEdge(mark,outline)
             val pigment = ramp(*palette,from=24f,to=76f,tilt=9f)
             if (outline || (!heart && material in listOf("cad","starlight","tunnel","uv","horizon"))) {
                 pigment.style = Paint.Style.STROKE
@@ -469,7 +465,7 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
                 if(material=="pixel") pigment.strokeJoin=Paint.Join.MITER
             }
             c.drawPath(mark,pigment)
-            if (!outline) { detailStudioMark(mark); worldDetail(mark) }
+            if (!outline && !skip) { detailStudioMark(mark); worldDetail(mark) }
             if (!outline && (ocean || (heart && material in listOf("velvet","deco","ivory","malachite","lathe","washi","petals","sandstone","wood","amber","glaze","toffee","pearl","mercury","crystal")))) {
                 c.save()
                 c.clipPath(mark)
@@ -493,9 +489,10 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             // Use the canonical queue, shuffle, repeat-one, palette and stop silhouettes as a mask.
             val icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(context,res)?.mutate() ?: return
             val radius = when {
-                res==R.drawable.ic_stop -> 34
+                mounted -> 25
+                res==R.drawable.ic_stop -> 28
                 material in setOf("swiss","matte","letterpress","noir") -> 29
-                else -> 32
+                else -> 28
             }
             icon.setBounds(50-radius,50-radius,50+radius,50+radius)
             c.save()
@@ -514,6 +511,7 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             c.restoreToCount(layer)
         }
         if (selected) {
+            c.drawRoundRect(35f,82f,65f,94f,6f,6f,solid(t.background,230))
             val color = ThemeUi.readable(t.accent, t.background, 3.0)
             when (material) {
                 "deco","malachite","filigree","marble","prism" -> c.drawPath(polygon(50f,81f,56f,87f,50f,93f,44f,87f),solid(color))

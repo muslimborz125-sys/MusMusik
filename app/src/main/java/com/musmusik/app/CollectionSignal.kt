@@ -59,6 +59,69 @@ internal class CollectionSignal {
         strokeWidth = width
     }
 
+    fun threads(c: Canvas, w: Float, h: Float, bands: FloatArray, samples: FloatArray,
+                a: Int, b: Int, reflection: Boolean) {
+        for (j in 0..4) {
+            path.rewind()
+            val color = ThemeUi.blend(a,b,j*.25f)
+            for (i in 0..63) {
+                val x = i*w/63
+                val energy = sqrt(bands[(i+j*7)%64])
+                val y = if (reflection) {
+                    h*(.47f+(j-2)*(.05f+.13f*energy)+samples[i]*.12f)
+                } else {
+                    val y0=.16f+j*.17f
+                    h*(y0+.115f*samples[i]+energy*.16f*sin(i*.36f+j*.94f))
+                }
+                if (i==0) path.moveTo(x,y) else path.lineTo(x,y)
+                if (i%7==j && energy>.1f) c.drawCircle(x,y,h*.022f,pen(color,215))
+            }
+            c.drawPath(path,pen(color,if (j==2) 245 else 164,max(1.25f,h*.026f)))
+        }
+    }
+
+    fun crown(c: Canvas, mode: String, x: Float, y: Float, inner: Float, outer: Float,
+              bands: FloatArray, bass: Float, mid: Float, high: Float, t: Float, a: Int, b: Int) {
+        val span=(outer-inner).coerceAtLeast(0f)
+        if (span==0f) return
+        c.save()
+        c.translate(x,y)
+        for (i in 0..31) {
+            val region = when(i%3) { 0 -> bass; 1 -> mid; else -> high }
+            val level = sqrt(.36f*region+.64f*max(bands[2*i],bands[2*i+1]))
+            c.rotate(11.25f)
+            if (level<.004f) continue
+            val radius=inner+span*level*.92f
+            val color=ThemeUi.blend(a,b,abs(sin(i*.23f+t*.42f)))
+            val dx = inner*.093f
+            when(mode) {
+                "facets" -> {
+                    path.rewind()
+                    path.moveTo(-dx,-inner)
+                    path.lineTo(dx*.52f,-radius)
+                    path.lineTo(dx,-inner)
+                    path.close()
+                    c.drawPath(path,pen(color,170))
+                    c.drawLine(-dx,-inner,dx*.52f,-radius,pen(0xffffffff.toInt(),204,1.8f))
+                }
+                "jets" -> {
+                    val offset=dx*sin(i*1.6f+t*2)
+                    path.rewind()
+                    path.moveTo(0f,-inner)
+                    path.quadTo(offset,-inner-(radius-inner)*.6f,offset,-radius)
+                    c.drawPath(path,pen(color,185,dx*.27f))
+                    c.drawCircle(offset,-radius,dx*(.19f+level*.4f),pen(color,240))
+                }
+                else -> {
+                    arc.set(-radius,-radius,radius,radius)
+                    c.drawArc(arc,-96f,9f+level*5f,false,pen(color,188,dx*.46f))
+                    c.drawArc(arc,-95f,6f,false,pen(0xffffffff.toInt(),225,dx*.12f))
+                }
+            }
+        }
+        c.restore()
+    }
+
     fun tide(c: Canvas, w: Float, h: Float, bands: FloatArray, wave: FloatArray, t: Float, color: Int) {
         for (row in 0..1) {
             path.rewind()
@@ -238,14 +301,15 @@ internal class CollectionSignal {
     fun blossom(c: Canvas,w: Float,h: Float,bands: FloatArray,t: Float,color: Int) {
         for(i in 0..12) {
             val v=bands[i*5]
-            val fall=(.41f*i+t*(.15f+.03f*(i%3)))%1f
+            if (v < .002f) continue
+            val fall=.88f-.72f*sqrt(v)
             c.save()
             c.translate(w*((i+.5f)/13f+.021f*cos(i+t)),h*(.1f+.79f*fall))
             c.rotate(i*131f+46f*t+28f*v)
             val r=h*(.062f+.069f*v)
             c.scale(r*(.4f+.55f*abs(cos(t+i))),r)
             c.drawPath(petal,pen(if(i%2==0) color else 0xffb23262.toInt(),
-                ((105+v*124)*sin(PI*fall)).toInt()))
+                (75+v*180).toInt()))
             c.restore()
         }
     }

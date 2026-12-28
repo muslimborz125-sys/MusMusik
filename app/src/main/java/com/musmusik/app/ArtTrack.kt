@@ -38,7 +38,7 @@ internal class ArtTrack {
         val white = Color.WHITE
         val fg = theme.textPrimary
         val bg = theme.background
-        val muted = withAlpha(fg, if (key == "level" || key == "signal") 60 else 90)
+        val muted = withAlpha(fg, if (key == "level" || key == "signal") 42 else 63)
         val t = if (motion) seconds * theme.motionSpeed / 100f else 0f
         if (prevWidth != width || prevTheme != theme || key != prevKey) {
             prevWidth = width
@@ -54,6 +54,9 @@ internal class ArtTrack {
                     "sail" -> intArrayOf(0xff1166b1.toInt(),0xff27bcda.toInt(),0xff6ff8ef.toInt())
                     "emerald" -> intArrayOf(0xff00a572.toInt(),0xff67e8b6.toInt(),0xff0a9f7b.toInt())
                     "spectrum_light" -> intArrayOf(0xff71deff.toInt(),0xffac7cff.toInt(),0xffff99c9.toInt(),0xffffcf73.toInt(),0xff93ffcb.toInt())
+                    "inlay","foil" -> intArrayOf(0xffae6c23.toInt(),0xffffde79.toInt(),0xffb67931.toInt(),0xffffef9e.toInt())
+                    "cobalt" -> intArrayOf(0xff163493.toInt(),0xff639ee0.toInt(),0xff163493.toInt())
+                    "sunset" -> intArrayOf(0xffc0541e.toInt(),0xffffcd66.toInt(),0xffff7531.toInt())
                     "sumi" -> intArrayOf(fg,blend(fg,bg,.32f),fg)
                     else -> intArrayOf(a,blend(a,b,.65f),a)
                 }
@@ -114,7 +117,52 @@ internal class ArtTrack {
                 }
                 c.restore()
             }
-            "vine","bloom","fern" -> {
+            "sunset","fluid","jet","silver","candy","tube","lanes" -> {
+                val glass = key=="fluid" || key=="silver"
+                val neon = key=="tube" || key=="lanes"
+                c.drawRoundRect(0f,-4f,width,4f,4f,4f,fill(withAlpha(fg,32)))
+                c.save()
+                c.clipRect(0f,-16f,x,16f)
+                when {
+                    glass -> {
+                        path.rewind()
+                        path.moveTo(0f,4f)
+                        for (i in 0..72) {
+                            val u=width*i/72
+                            path.lineTo(u,-3.6f+1.55f*sin(u*.072f+t*2))
+                        }
+                        path.lineTo(width,4f)
+                        path.close()
+                        fill(white).shader=gradient
+                        c.drawPath(path,p)
+                        c.drawPath(path,line(0xbcffffff.toInt(),1.1f))
+                        for (i in 0..9) c.drawOval((t*26+i*59)%width-12f,0f,(t*26+i*59)%width,1.3f,fill(0xc7ffffff.toInt()))
+                    }
+                    neon -> for (i in 0..(width/13).toInt()) {
+                        val u=i*13f
+                        val color=if (i%4==0) b else a
+                        c.drawLine(u,0f,u+8f,0f,line(withAlpha(color,70),9f))
+                        c.drawLine(u,-2f,u+8f,-2f,line(color,2.4f))
+                        c.drawLine(u,2f,u+if(key=="lanes") 4f else 8f,2f,line(b,1.5f))
+                    }
+                    key=="candy" -> {
+                        c.drawRoundRect(0f,-4f,width,4f,4f,4f,fill(a))
+                        for (i in 1..(width/10).toInt()) c.drawLine(i*10f,-3f,i*10f-4f,3f,line(0xffffb3ca.toInt(),4f))
+                        c.drawLine(0f,-2f,width,-2f,line(0xaaffffff.toInt(),1.3f))
+                    }
+                    else -> {
+                        line(a,2.4f).shader=gradient
+                        c.drawLine(0f,0f,width,0f,p)
+                        for(i in 0..39) {
+                            val u=x-(i*37f+t*9)%width
+                            val y=sin(i*1.72f+t)*if(key=="jet") 4f else 8f
+                            c.drawLine(u-12f,y,u,y,line(withAlpha(if(i%2==0) a else b,154),1f))
+                        }
+                    }
+                }
+                c.restore()
+            }
+            "vine","bloom","fern","sunflower" -> {
                 path.rewind()
                 path.moveTo(0f,0f)
                 for (i in 1..96) {
@@ -125,6 +173,14 @@ internal class ArtTrack {
                 c.save()
                 c.clipRect(0f,-16f,x,16f)
                 c.drawPath(path,line(a,2.4f))
+                if (key=="bloom") {
+                    for (i in 0 until (x / 39f).toInt()) {
+                        val u = i * 39f + 7f
+                        val y = if (i%2==0) -10f else 10f
+                        c.drawLine(u,1.8f*sin(u*.06f),u+16f,y,line(0xff733148.toInt(),1.5f))
+                        flower(c,u+16f,y,5.7f,5,0xffe96994.toInt(),white)
+                    }
+                }
                 val step = if (key=="fern") 6 else 15
                 for (i in 1..(width/step).toInt()) {
                     val u = i*step.toFloat()
@@ -138,8 +194,8 @@ internal class ArtTrack {
                 }
                 c.restore()
             }
-            "level","bau","panes","signal","stitch" -> {
-                val n = (width / if (key=="bau") 22f else 9f).toInt().coerceAtLeast(4)
+            "slab","field","cobalt","level","bau","panes","signal","stitch" -> {
+                val n = (width / when(key) { "bau","slab" -> 22f; "field" -> 57f; else -> 9f }).toInt().coerceAtLeast(4)
                 val step = width/n
                 for (i in 0 until n) {
                     val l = i*step
@@ -147,6 +203,7 @@ internal class ArtTrack {
                     val dy = if (key=="signal" && l + step < x) sin(i*1.92f+t*3f)*3f else 0f
                     val color = when {
                         key=="bau" && i%3==0 -> 0xffe6a51a.toInt()
+                        key=="cobalt" -> 0xff244796.toInt()
                         key=="panes" -> blend(a,b,(i*7%11)/10f)
                         i%2==0 -> b
                         else -> a
@@ -167,14 +224,14 @@ internal class ArtTrack {
             }
             else -> {
                 val thickness = when (key) {
-                    "fluid","candy","silver","tape","film" -> 9f
+                    "column","tape","film" -> 9f
                     "highway","spectrum_light","emerald","fader" -> 5f
                     else -> 2.3f
                 }
                 if (key=="inlay" || key=="cord" || key=="groove") {
                     for (dy in floatArrayOf(-3.9f,3.9f)) c.drawLine(0f,dy,width,dy,line(withAlpha(a,145),.8f))
                 }
-                if (key=="fader" || key=="ruler" || key=="photo") {
+                if (key=="fader" || key=="ruler" || key=="photo" || key=="summit") {
                     for (i in 0..50) {
                         val u=width*i/50f
                         c.drawLine(u,-4f,u,if (i%5==0) -12f else -7f,line(if(u<=x) a else muted,1f))
@@ -194,9 +251,9 @@ internal class ArtTrack {
                 fill(white).shader = gradient
                 c.drawRoundRect(0f,-thickness/2,width,thickness/2,2f,2f,p)
                 when (key) {
-                    "fluid","silver","candy" -> {
-                        c.drawLine(0f,-2.5f,width,-2.5f,line(0x98ffffff.toInt(),1.4f))
-                        for (i in 0..8) c.drawCircle((t*15+i*44)%width,sin(t+i),1.2f,fill(0xbaffffff.toInt()))
+                    "inlay","column","foil" -> for (i in 0..(width/19).toInt()) {
+                        val u=i*19f
+                        c.drawLine(u,-3f,u+3f,3f,line(withAlpha(fg,132),.9f))
                     }
                     "highway","film","tape" -> for (i in 0..35) {
                         val u=i*width/35
@@ -212,6 +269,78 @@ internal class ArtTrack {
         val scale = if (dragging && motion) 1.16f else 1f
         c.scale(scale,scale)
         when(key) {
+            "fluid","silver","candy","current" -> {
+                val metal = key=="silver"
+                val color = when(key) {
+                    "silver" -> 0xffcbdcea.toInt()
+                    "candy" -> 0xffda145d.toInt()
+                    "current" -> 0xff0099be.toInt()
+                    else -> blend(a,b,.5f)
+                }
+                path.rewind()
+                path.moveTo(0f,if(key=="current") -14f else -9f)
+                path.cubicTo(5f,-7f,9f,-3f,8f,3f)
+                path.cubicTo(6f,12f,-6f,12f,-8f,3f)
+                path.cubicTo(-9f,-3f,-5f,-7f,0f,if(key=="current") -14f else -9f)
+                c.drawPath(path,line(0xff182940.toInt(),3f))
+                if (metal) fill(white).shader=gradient else fill(color)
+                c.drawPath(path,p)
+                c.drawPath(path,line(white,1.3f))
+                c.drawOval(-5f,-5f,-1f,-1f,fill(white))
+                c.drawArc(-6f,-6f,6f,7f,26f,78f,false,line(white,1.5f))
+            }
+            "tube","lanes","jet","highway","curtain" -> {
+                for (i in 4 downTo 1) c.drawLine(0f,-9f,0f,9f,line(withAlpha(a,50),4f*i))
+                c.drawLine(-3f,8f,1f,-8f,line(b,5f))
+                c.drawLine(0f,-11f,0f,11f,line(white,2.4f))
+            }
+            "splice","nib","foil","summit","slab","field","column","cobalt","stitch" -> {
+                val needle = key=="stitch" || key=="nib" || key=="summit"
+                if (needle) {
+                    path.rewind()
+                    path.moveTo(0f,-11f)
+                    path.lineTo(5f,-3f)
+                    path.lineTo(0f,11f)
+                    path.lineTo(-5f,-3f)
+                    path.close()
+                    c.drawPath(path,line(bg,3f))
+                    c.drawPath(path,fill(fg))
+                    c.drawOval(-1.6f,-6f,1.6f,-1f,fill(bg))
+                    c.drawLine(0f,1f,0f,8f,line(a,1f))
+                } else {
+                    val tile=key=="cobalt"
+                    val size=if(tile) 8f else if(key=="splice") 3f else 6f
+                    c.drawRect(-size,-10f,size,10f,fill(if(tile) white else fg))
+                    c.drawRect(-size,-10f,size,10f,line(if(tile) 0xff204b9b.toInt() else bg,1.4f))
+                    if (tile) flower(c,0f,0f,6f,6,0xff204b9b.toInt(),white)
+                    else {
+                        c.drawRect(-size,-9f,size,-6f,fill(a))
+                        c.drawRect(-size,6f,size,9f,fill(a))
+                        c.drawLine(0f,-6f,0f,6f,line(bg,1.5f))
+                    }
+                }
+            }
+            "sunset","dunes" -> {
+                for(i in 0..11) {
+                    c.rotate(30f)
+                    c.drawLine(0f,8f,0f,10f,line(0xffffcc61.toInt(),1.1f))
+                }
+                c.drawCircle(0f,0f,6.6f,fill(0xffffa620.toInt()))
+                c.drawCircle(0f,0f,5.1f,fill(0xfffff2b1.toInt()))
+                c.drawLine(-6f,2f,6f,2f,line(0xffcb6608.toInt(),1.2f))
+            }
+            "groove" -> {
+                c.drawCircle(0f,0f,8.5f,fill(0xff191715.toInt()))
+                c.drawCircle(0f,0f,8.5f,line(a,1.3f))
+                c.drawCircle(0f,0f,4f,fill(b))
+                c.drawCircle(0f,0f,1.6f,fill(white))
+            }
+            "vine","fern","oil","wash" -> {
+                c.rotate(-36f)
+                c.drawOval(-9f,-5f,9f,5f,fill(a))
+                c.drawOval(-9f,-5f,9f,5f,line(fg,1.4f))
+                c.drawLine(-8f,0f,6f,0f,line(ThemeCustomization.contrastText(a),1.6f))
+            }
             "level" -> {
                 c.drawRect(-5f,-9f,5f,9f,fill(bg))
                 c.drawRect(-4f,-8f,4f,8f,fill(fg))
@@ -231,10 +360,16 @@ internal class ArtTrack {
             }
             "sail" -> boat(c,t,dragging)
             "lava" -> {
-                c.drawCircle(0f,0f,9f,fill(0xff341306.toInt()))
-                c.drawCircle(0f,0f,7.8f,fill(0xffffefb8.toInt()))
-                c.drawCircle(0f,0f,6.6f,fill(0xffff7023.toInt()))
-                c.drawCircle(-.7f,-.5f,4f,fill(0xffffec93.toInt()))
+                path.rewind()
+                path.moveTo(0f,-13f)
+                path.lineTo(6f,-2f)
+                path.lineTo(0f,12f)
+                path.lineTo(-7f,3f)
+                path.close()
+                c.drawPath(path,line(0xff3d1205.toInt(),4f))
+                c.drawPath(path,fill(0xffff5a0a.toInt()))
+                c.drawPath(path,line(0xffffbc45.toInt(),1.7f))
+                c.drawLine(0f,-11f,0f,11f,line(0xfffff8ba.toInt(),2.6f))
                 if (dragging && motion) for(i in 1..6)
                     c.drawCircle(-i*2.7f,-10f-7f*sin(i*1.4f+t),1.3f,fill(0xffffbf52.toInt()))
             }
@@ -244,14 +379,21 @@ internal class ArtTrack {
                 c.drawRect(-4f,-11f,4f,-8f,fill(fg))
                 c.drawLine(0f,8f,0f,13f,line(a,2f))
             }
-            "bloom","sunflower" -> flower(c,0f,0f,8.5f,if(key=="bloom") 5 else 11,
+            "bloom","sunflower" -> flower(c,0f,0f,10f,if(key=="bloom") 5 else 11,
                 if(key=="bloom") 0xffff9bb6.toInt() else 0xffffc522.toInt(), if(key=="bloom") white else 0xff744623.toInt())
-            "fader","tape","film","photo","ruler","sumi","signal" -> {
+            "fader" -> {
+                c.drawRoundRect(-8f,-12f,8f,12f,2f,2f,fill(0xff0f1721.toInt()))
+                c.drawRoundRect(-7f,-11f,7f,11f,2f,2f,fill(0xffb3c2d3.toInt()))
+                for (i in -2..2) c.drawLine(-6f,i*4f,6f,i*4f,line(if(i<0) white else 0xff6a798a.toInt(),1.3f))
+                c.drawRect(-2f,-11f,2f,11f,fill(0xff25303e.toInt()))
+                c.drawRect(-.8f,-11f,.8f,11f,fill(0xffffa45a.toInt()))
+            }
+            "tape","film","photo","ruler","sumi","signal" -> {
                 c.drawRoundRect(-6.5f,-11f,6.5f,11f,1.8f,1.8f,fill(bg))
                 c.drawRoundRect(-5f,-10f,5f,10f,1.2f,1.2f,fill(if (key=="sumi") 0xffc3261c.toInt() else a))
                 c.drawLine(0f,-7f,0f,7f,line(ThemeCustomization.contrastText(p.color),if (key=="film") 2.4f else 1.6f))
             }
-            "emerald","inlay","cord","panes","stitch","spectrum_light","bau" -> {
+            "emerald","inlay","cord","panes","spectrum_light","bau" -> {
                 c.rotate(45f)
                 c.drawRect(-6.8f,-6.8f,6.8f,6.8f,fill(bg))
                 c.drawRect(-6f,-6f,6f,6f,fill(fg))
@@ -281,6 +423,7 @@ internal class ArtTrack {
         c.translate(x,y)
         for(i in 1..count) {
             c.rotate(360f/count)
+            if (size>8f) c.drawOval(-size*.36f,-size,size*.36f,0f,line(if(count==5) 0xff951842.toInt() else 0xff673a10.toInt(),1.1f))
             c.drawOval(-size*.32f,-size,size*.32f,0f,fill(color))
         }
         if (size > 8f) {

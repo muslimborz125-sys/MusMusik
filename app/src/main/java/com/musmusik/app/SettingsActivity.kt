@@ -148,8 +148,22 @@ class SettingsActivity : AppCompatActivity() {
             exportScanReport(exportButton)
         }
 
+        val advanced = findViewById<TextView>(R.id.advancedSettings)
+        val card = advanced.parent as android.view.ViewGroup
+        fun expand(open: Boolean) {
+            advanced.isSelected = open
+            advanced.text = if (open) "−   ИИ-РАСПОЗНАВАНИЕ" else "＋   ИИ-РАСПОЗНАВАНИЕ"
+            for (i in 1 until card.childCount) card.getChildAt(i).visibility = if (open) View.VISIBLE else View.GONE
+        }
+        advanced.setOnClickListener { expand(!advanced.isSelected) }
+        expand(savedInstanceState?.getBoolean("advanced") == true)
         backButton.setOnClickListener { finish() }
         findViewById<View>(R.id.settingsUp).setOnClickListener { finish() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("advanced",findViewById<View>(R.id.advancedSettings).isSelected)
+        super.onSaveInstanceState(outState)
     }
 
     private fun applyTheme() {
@@ -170,6 +184,10 @@ class SettingsActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnThemes)?.let {
             ThemeUi.styleTextButton(it, theme, true)
+            it.text = "Выбрать тему  ·  ${theme.name}"
+            it.isAllCaps = false
+            it.maxLines = 2
+            it.ellipsize = android.text.TextUtils.TruncateAt.END
             it.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
                 ThemeCustomization.contrastText(theme.accent)
             ))

@@ -24,7 +24,7 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
-            <ImageButton
+            <com.musmusik.app.PlayerButton
                 android:id="@+id/queueBack"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -39,6 +39,13 @@
                 android:text="Очередь"
                 android:textSize="26sp"
                 android:textStyle="bold" />
+            <com.musmusik.app.PlayerButton
+                android:id="@+id/queueShuffle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:src="@drawable/ic_shuffle"
+                android:contentDescription="Перемешать"
+                android:soundEffectsEnabled="false" />
         </LinearLayout>
 
         <TextView

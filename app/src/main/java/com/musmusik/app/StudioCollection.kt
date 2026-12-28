@@ -41,7 +41,7 @@ object StudioCollection {
                                particles: String = "none"): AppTheme = copy(
         backgroundStyle = "scene_" + key, playerLayout = layout, coverStyle = art,
         visualizer = vis, progressStyle = bar, libraryLayout = library, typography = type,
-        decoration = particles, texture = "none", darken = 0f, showParticles = particles != "none",
+        decoration = particles, texture = "none", darken = 0f, showParticles = true,
         glow = layout == REACTOR || layout == ORBIT || layout == "glass",
         controlsPosition = AppTheme.POSITION_BOTTOM,
         buttonShape = when (layout) {
@@ -79,7 +79,7 @@ object StudioCollection {
                 "p21" -> t.scene("d1", "magazine", "brush", "wave_animated", "art_watercolor", "gallery", "serif")
                 "p22" -> t.scene("d2", SCENE, "brush", "thin", "enso", "minimal", "serif")
                 "p23" -> t.scene("d3", "circle", "diamond_pattern", "glow", "art_stained", "grid", "serif")
-                "p24" -> t.scene("f2", TYPE, "lines", "thin", "plain", "list", "display")
+                "p24" -> t.scene("f2", TYPE, "portico", "thin", "plain", "list", "display")
                 "p25" -> t.scene("f3", "poster", "frequency_band", "blocks", "plain", "compact", "russo").copy(buttonShape = "square")
                 "p26" -> t.copy(playerLayout = DECK, visualizer = "spatial_3d", progressStyle = "blocks_dynamic")
                 "p27" -> t.copy(name = "Gothic Cathedral", playerLayout = ORBIT, backgroundStyle = "vaults",
@@ -95,25 +95,25 @@ object StudioCollection {
                         surface = 0xff27183e.toInt(), textPrimary = 0xfffff4ff.toInt(), textSecondary = 0xffcbb9f3.toInt(),
                         accent = 0xff61f4e3.toInt(), accentSecondary = 0xffff75af.toInt(), playing = 0xff61f4e3.toInt(),
                         buttonShape = "square", buttonBg = 0xff61f4e3.toInt(), texture = "scanlines", textureStrength = 55)
-                "p32" -> t.scene("a2", REACTOR, "mirror", "neon", "mask", "cards", "condensed")
+                "p32" -> t.scene("a2", REACTOR, "headlights", "neon", "mask", "cards", "condensed")
                     .copy(accent = 0xff5fe6ff.toInt(), accentSecondary = 0xffff4797.toInt(), buttonBg = 0xff5fe6ff.toInt())
                 "p33" -> t.scene("g2", "circle", "filaments", "pulse", "hex", "minimal", "mono")
-                "p34" -> t.scene("g3", ORBIT, "liquid", "glow", "art_organic", "gallery", "sans", "rain")
+                "p34" -> t.scene("g3", ORBIT, "jets", "glow", "art_organic", "gallery", "sans", "rain")
                 "p35" -> t.scene("e2", SCENE, "caustics", "neon", "cinema", "list", "condensed", "rain")
                     .copy(accent = 0xff69c8ff.toInt(),accentSecondary = 0xfff45a59.toInt(),buttonBg = 0xffc93733.toInt())
                 "p36" -> t.scene("e4", SCENE, "off", "thin", "print", "minimal", "display")
-                "p37" -> t.scene("e5", SCENE, "caustics", "gradient", "art_grad_overlay", "gallery", "serif")
+                "p37" -> t.scene("e5", SCENE, "reflection", "gradient", "art_grad_overlay", "gallery", "serif")
                 "p38" -> t.scene("e6", SCENE, "liquid", "wave", "floating", "art", "rounded")
                 "p39" -> t.scene("e7", SCENE, "ridge", "moving", "cinema", "grid", "sans")
                 "p40" -> t.scene("d7", "glass", "liquid", "glass", "glass", "cards", "rounded")
-                "p41" -> t.copy(playerLayout = ORBIT, visualizer = "diamond_pattern", coverStyle = "gem", decoration = "none")
-                "p42" -> t.scene("g5", SCENE, "bars", "pulse", "circle", "grid", "rounded")
+                "p41" -> t.copy(playerLayout = ORBIT, visualizer = "facets", coverStyle = "gem", decoration = "none")
+                "p42" -> t.scene("g5", SCENE, "syrup", "pulse", "circle", "grid", "rounded")
                 "p43" -> t.copy(playerLayout = IMMERSIVE, buttonShape = "rounded", dynamicCover = true, visualizer = "ambient")
                 "p44" -> t.scene("d6", SCENE, "wave", "minimal_line", "frame", "list", "display").copy(buttonShape = "rounded")
                 "p45" -> t.copy(name = "Sepia Memories", playerLayout = "hero", coverStyle = "print", backgroundStyle = "paper", decoration = "none", typography = "display", texture = "grain", progressStyle = "blocks")
                 "p46" -> t.scene("f5", "minimal", "rings", "gradient", "circle", "gallery", "serif")
-                "p47" -> t.scene("f6", "split", "wave", "thin", "stitched", "art", "serif").copy(imageOpacity = 72)
-                "p48" -> t.scene("f4", ORBIT, "liquid", "moving", "art_organic", "compact", "mono")
+                "p47" -> t.scene("f6", "split", "loom", "thin", "stitched", "art", "serif").copy(imageOpacity = 72)
+                "p48" -> t.scene("f4", ORBIT, "chrome_arc", "moving", "art_organic", "compact", "mono")
                 "p49" -> t.scene("f7", ORBIT, "flames", "glow", "gem", "cards", "condensed")
                 else -> t.copy(playerLayout = "minimal", progressStyle = "spectrum_radar", visualizer = "lines", decoration = "none", texture = "scanlines", coverSize = "large")
             }
@@ -147,7 +147,8 @@ object StudioCollection {
                 else -> "float"
                 }
             }
-            Atelier.style(theme.copy(miniStyle = mini))
+            Atelier.style(theme.copy(miniStyle = mini, controlsAlign = AppTheme.ALIGN_CENTER,
+                showParticles = theme.showParticles || theme.backgroundStyle == "vaults"))
         }.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) 100 else i } }
     }
 }

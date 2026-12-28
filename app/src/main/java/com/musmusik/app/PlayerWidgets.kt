@@ -114,8 +114,10 @@ object Motion {
 
     fun press(view: View, theme: AppTheme) {
         val ctx = view.context
-        if (!enabled(ctx, theme)) return
         view.animate().cancel()
+        view.scaleX = 1f
+        view.scaleY = 1f
+        if (!enabled(ctx, theme)) return
         // The highlight follows the local key, the outer motion lives on the window.
         val squash = when(theme.controlFinish) {
             "lathe","deco" -> .00042f
@@ -126,15 +128,19 @@ object Motion {
             "letterpress", "swiss", "matte", "cad", "cement" -> .00035f
             else -> .0008f
         }
+        val spring = squash > .001f
+        val stroke = if (squash < .0006f) 48L else 78L
         view.animate()
+            .setInterpolator(DecelerateInterpolator())
             .scaleX(1f - (if (squash > .001f) -.0004f else squash) * theme.motionIntensity)
             .scaleY(1f - squash * theme.motionIntensity)
-            .setDuration(duration(ctx, theme, 90L))
+            .setDuration(duration(ctx, theme, stroke))
             .withEndAction {
                 view.animate()
+                    .setInterpolator(if (spring) android.view.animation.OvershootInterpolator(1.7f) else DecelerateInterpolator())
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(duration(ctx, theme, 160L))
+                    .setDuration(duration(ctx, theme, if(spring) 205L else 105L))
                     .start()
             }
             .start()

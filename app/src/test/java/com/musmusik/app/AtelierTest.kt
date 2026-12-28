@@ -72,4 +72,22 @@ class AtelierTest {
             assertTrue(it.all { value -> value.toInt() in -24000..24000 })
         }
     }
+
+    @Test fun familiesMatchTheirIndependentComponents() {
+        val samples = mutableSetOf<Int>()
+        for (t in ThemeCatalog.presets) {
+            assertEquals(t.name, AppTheme.ALIGN_CENTER, t.controlsAlign)
+            assertTrue(t.name, ThemeChoices.progressStyles.any { it.first == t.progressStyle })
+            val f = requireNotNull(Atelier.profile(t.controlFinish))
+            for (strong in listOf(false, true)) {
+                val pcm = f.voice.pcm(f.hz, strong)
+                assertTrue(t.name, samples.add(pcm.contentHashCode()))
+                assertTrue(t.name, pcm.size <= 2400 && pcm.maxOf { kotlin.math.abs(it.toInt()) } in 100..21000)
+                assertEquals(0, pcm.first().toInt())
+                assertEquals(0, pcm.last().toInt())
+            }
+            assertEquals(AppTheme.ALIGN_END, ThemeManager.applyOverrides(t,
+                mapOf("controlsAlign" to AppTheme.ALIGN_END)).controlsAlign)
+        }
+    }
 }
