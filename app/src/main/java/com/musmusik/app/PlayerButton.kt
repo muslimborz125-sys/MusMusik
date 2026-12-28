@@ -28,10 +28,18 @@ class PlayerButton @JvmOverloads constructor(
         super.setImageResource(resId)
     }
 
+    private val selectedInk = Paint(Paint.ANTI_ALIAS_FLAG)
+
     override fun onDraw(canvas: Canvas) {
         val theme = finish
         if (theme == null || symbol == 0) {
             super.onDraw(canvas)
+            if (isSelected && (id == R.id.btnRepeat || id == R.id.btnShuffle)) {
+                val d = resources.displayMetrics.density
+                canvas.drawCircle(width * .5f, height - 5f*d, 2f*d, selectedInk.apply {
+                    color = imageTintList?.defaultColor ?: Color.GRAY
+                })
+            }
             return
         }
         val side = min(width, height).toFloat()
@@ -391,7 +399,7 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
         // Preserve the finish's hue, lift only unmounted glyphs which are too
         // close to the theme's reference background. Mounted glyphs use their material palette.
         val palette = if (mounted) rawPalette else rawPalette.map {
-            ThemeUi.readable(rgb(it), t.background, 3.0)
+            ThemeUi.readable(rgb(it), t.background, if (main) 3.0 else 4.5)
         }.toIntArray()
         val mark = Path()
         val soft = material in listOf("lamplight","seafoam","petals","washi","velvet","bubble","leaf","sakura","pebble","wood","frost","mercury","pearl","crystal","uv","toffee","wash","fiber","plasma")
@@ -508,14 +516,14 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
         if (selected) {
             val color = ThemeUi.readable(t.accent, t.background, 3.0)
             when (material) {
-                "deco","malachite","filigree","marble","prism" -> c.drawPath(polygon(50f,82f,55f,87f,50f,92f,45f,87f),solid(color))
-                "swiss","letterpress","matte","bauhaus","cad","pixel","cement" -> c.drawLine(41f,88f,59f,88f,ink(color,3f))
+                "deco","malachite","filigree","marble","prism" -> c.drawPath(polygon(50f,81f,56f,87f,50f,93f,44f,87f),solid(color))
+                "swiss","letterpress","matte","bauhaus","cad","pixel","cement" -> c.drawLine(39f,88f,61f,88f,ink(color,4f))
                 "leaf","wood","sakura","petals","cashmere" -> c.drawArc(40f,83f,60f,92f,194f,146f,false,ink(color,2.7f))
                 "glitch" -> {
                     c.drawLine(40f,86f,51f,86f,ink(color,2.5f))
                     c.drawLine(49f,91f,60f,91f,ink(color,2.5f))
                 }
-                else -> c.drawCircle(50f,87f,3.8f,solid(color))
+                else -> c.drawCircle(50f,87f,5f,solid(color))
             }
         }
     }

@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun screenWidthDp(): Float = resources.configuration.screenWidthDp.toFloat()
-    private fun isNarrow(): Boolean = screenWidthDp() < 360f
+    private fun isNarrow(): Boolean = screenWidthDp() <= 360f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,8 +193,8 @@ class MainActivity : AppCompatActivity() {
         if (PlayerEngine.isPrepared) savePosition(PlayerEngine.position())
         PlayerEngine.removeListener(engineListener)
         handler.removeCallbacks(updater)
-        handler.removeCallbacks(restoreLabel)
-        if (::headerText.isInitialized) headerText.text = headerLabel(theme)
+        handler.removeCallbacks(clearFeedback)
+        clearFeedback.run()
         if (::artwork.isInitialized) applyPlaybackVisualState(false)
         AudioVisualizerEngine.release()
     }
@@ -278,17 +278,46 @@ class MainActivity : AppCompatActivity() {
         refreshTrackInfo()
     }
 
-    private val restoreLabel = Runnable { headerText.text = headerLabel(theme) }
+    private var notice: TextView? = null
+    private val clearFeedback = Runnable {
+        notice?.let { rootFrame.overlay.remove(it) }
+        notice = null
+    }
 
-    private fun feedback(message: String) {
-        handler.removeCallbacks(restoreLabel)
-        headerText.text = message
-        headerText.announceForAccessibility(message)
-        handler.postDelayed(restoreLabel, 1600L)
+    private fun feedback(anchor: View, message: String) {
+        handler.removeCallbacks(clearFeedback)
+        clearFeedback.run()
+        anchor.announceForAccessibility(message)
+        if (rootFrame.width == 0) return
+        // Overlay has no input target or layout weight. Keep the time and actions visible.
+        val area = android.graphics.Rect(0, 0, anchor.width, anchor.height)
+        rootFrame.offsetDescendantRectToMyCoords(anchor, area)
+        val label = TextView(this).apply {
+            text = message
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = ThemeUi.rounded(ThemeUi.withAlpha(theme.surface, 247), 16f)
+            setTextColor(ThemeUi.readable(theme.textPrimary, theme.surface))
+            measure(View.MeasureSpec.makeMeasureSpec(rootFrame.width - dp(24), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.UNSPECIFIED)
+        }
+        val left = (area.centerX() - label.measuredWidth / 2)
+            .coerceIn(dp(12),rootFrame.width - dp(12) - label.measuredWidth)
+        val nearest = listOf(controlsRow, secondaryRow, seekBar, anchor).filter { it.isShown }.minOf {
+            val rect = android.graphics.Rect(0, 0, it.width, it.height)
+            rootFrame.offsetDescendantRectToMyCoords(it, rect)
+            rect.top
+        }
+        val bottom = (nearest - dp(4)).coerceAtLeast(dp(60) + label.measuredHeight)
+        label.layout(left,bottom - label.measuredHeight,left + label.measuredWidth,bottom)
+        rootFrame.overlay.add(label)
+        notice = label
+        handler.postDelayed(clearFeedback, 1600L)
     }
 
     private fun onRepeatClicked() {
-        feedback(when (PlayerEngine.cycleRepeat()) {
+        feedback(btnRepeat, when (PlayerEngine.cycleRepeat()) {
             PlayerEngine.REPEAT_QUEUE -> "Повтор очереди"
             PlayerEngine.REPEAT_ONE -> "Повтор трека"
             else -> "Без повтора"
@@ -298,7 +327,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun onShuffleClicked() {
         PlayerEngine.toggleShuffle()
-        feedback(if (PlayerEngine.isShuffled()) "Вразброс" else "По порядку")
+        feedback(btnShuffle, if (PlayerEngine.isShuffled()) "Вразброс" else "По порядку")
         refreshControlStates()
     }
 
@@ -306,7 +335,7 @@ class MainActivity : AppCompatActivity() {
         val uri = PlayerEngine.currentUri() ?: return
         PlayerEngine.toggleFavorite()
         updateHeart()
-        feedback(if (isFav(uri)) "В избранном" else "Из избранного убрано")
+        feedback(btnHeart, if (isFav(uri)) "В избранном" else "Из избранного убрано")
     }
 
     private fun savePosition(pos: Int) {
@@ -355,11 +384,11 @@ class MainActivity : AppCompatActivity() {
                     if (button.isSelected) theme.accent else theme.textPrimary)
             }
         }
-        btnShuffle.alpha = if (btnShuffle.isSelected) 1f else 0.65f
+        btnShuffle.alpha = if (btnShuffle.isSelected) 1f else 0.82f
         when (PlayerEngine.repeatMode()) {
             PlayerEngine.REPEAT_OFF -> {
                 btnRepeat.setImageResource(R.drawable.ic_repeat)
-                btnRepeat.alpha = 0.65f
+                btnRepeat.alpha = 0.82f
             }
             PlayerEngine.REPEAT_QUEUE -> {
                 btnRepeat.setImageResource(R.drawable.ic_repeat)
@@ -415,7 +444,7 @@ class MainActivity : AppCompatActivity() {
                 Motion.animateIn(titleBlock, theme, distanceDp = 5f)
             }
             if (uri != lastPresentedUri) {
-                collapseTrackTitle(theme)
+                collapseTrackTitle()
             }
             lastPresentedUri = uri
             val identity = uri ?: PlayerEngine.title.ifBlank { "MusMusik" }
@@ -596,7 +625,7 @@ class MainActivity : AppCompatActivity() {
                 artistText.maxLines = Int.MAX_VALUE
                 trackName.ellipsize = null
                 artistText.ellipsize = null
-            } else collapseTrackTitle(theme)
+            } else collapseTrackTitle()
         }
 
         seekBar = WaveSeekBar(this).apply { id = R.id.seekBar }
@@ -645,7 +674,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        btnStop = makeIcon(R.drawable.ic_stop, "Остановить воспроизведение") { onStopClicked() }.apply { id = R.id.btnStop }
+        btnStop = makeIcon(R.drawable.ic_stop, "Остановить воспроизведение") { onStopClicked() }.apply {
+            id = R.id.btnStop
+            androidx.appcompat.widget.TooltipCompat.setTooltipText(this, contentDescription)
+        }
         timerButton = TextView(this).apply {
             text = "Таймер"
             textSize = 12f
@@ -769,13 +801,13 @@ class MainActivity : AppCompatActivity() {
         detachView(controlsRow)
         controlsRow.removeAllViews()
         val narrow = isNarrow()
-        val playMargin = if (narrow) 2 else 7
+        val playMargin = if (screenWidthDp() < 340) 0 else if (narrow) 2 else 7
         controlsRow.addView(btnShuffle, LinearLayout.LayoutParams(dp(48), dp(48)))
-        controlsRow.addView(btnPrev, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(4) })
+        controlsRow.addView(btnPrev, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
         controlsRow.addView(btnPlay, LinearLayout.LayoutParams(dp(72), dp(72)).apply {
             marginStart = dp(playMargin); marginEnd = dp(playMargin)
         })
-        controlsRow.addView(btnNext, LinearLayout.LayoutParams(dp(46), dp(46)))
+        controlsRow.addView(btnNext, LinearLayout.LayoutParams(dp(48), dp(48)))
         controlsRow.addView(btnRepeat, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
         controlsRow.gravity = Gravity.CENTER_VERTICAL or when (t.controlsAlign) {
             AppTheme.ALIGN_START -> Gravity.START
@@ -792,7 +824,7 @@ class MainActivity : AppCompatActivity() {
         styledCards.clear()
         content.removeAllViews()
         val narrow = isNarrow()
-        val hPad = if (narrow) 12 else 16
+        val hPad = if (screenWidthDp() < 340) 8 else if (narrow) 12 else 16
         val topPad = when (t.density) {
             AppTheme.DENSITY_COMPACT -> 8
             AppTheme.DENSITY_SPACIOUS -> 16
@@ -842,7 +874,13 @@ class MainActivity : AppCompatActivity() {
             AppTheme.LAYOUT_MAGAZINE -> dp(height - if(linearVis(t.visualizer)) 521 else if(height<700) 472 else 459)
             else -> maxStage
         }.coerceAtLeast(dp(76))
-        val stageW = minOf(maxStage, budget, when {
+        // Keep a real text column beside the malachite, leaf and fabric sleeves.
+        val split = t.playerLayout == AppTheme.LAYOUT_SPLIT
+        val artLimit = if (split) {
+            val textDp = if (resources.configuration.fontScale >= 1.3f) 212 else 180
+            (available - dp(textDp + 10)).coerceAtLeast(dp(86))
+        } else maxStage
+        val stageW = minOf(artLimit, maxStage, budget, when {
             dial -> (coverSizePx * (if (radial) 1.52f else 1.23f)).toInt()
             radial -> (coverSizePx * 1.32f).toInt()
             else -> coverSizePx + dp(6)
@@ -1415,9 +1453,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun collapseTrackTitle(t: AppTheme) {
-        // A narrow split view cannot fit a readable long title in two word fragments.
-        trackName.maxLines = if (isNarrow() && (t.stoneSplit || t.botanicalSplit || t.playerLayout == AppTheme.LAYOUT_SPLIT)) 1 else 2
+    private fun collapseTrackTitle() {
+        trackName.maxLines = 2
         artistText.maxLines = 2
         trackName.ellipsize = android.text.TextUtils.TruncateAt.END
         artistText.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1440,7 +1477,7 @@ class MainActivity : AppCompatActivity() {
         backgroundView.setPlaying(PlayerEngine.isPlaying())
         rootFrame.setBackgroundColor(Color.TRANSPARENT)
         val narrow = isNarrow()
-        val hPad = if (narrow) 12 else 16
+        val hPad = if (screenWidthDp() < 340) 8 else if (narrow) 12 else 16
         val topPad = when (t.density) {
             AppTheme.DENSITY_COMPACT -> 8
             AppTheme.DENSITY_SPACIOUS -> 16
@@ -1485,7 +1522,7 @@ class MainActivity : AppCompatActivity() {
         artistText.setTextColor(legible)
         trackName.typeface = ThemeUi.typeface(t, true, this@MainActivity)
         artistText.typeface = ThemeUi.typeface(t, false, this@MainActivity)
-        collapseTrackTitle(t)
+        collapseTrackTitle()
         trackName.textSize = when (t.playerLayout) {
             AppTheme.LAYOUT_HERO -> if (t.isStandard) (if (narrow) 22f else 25f) else 21f
             StudioCollection.TYPE -> if (narrow && KeyArt.supports(t)) 24f else if (narrow) 29f else 36f
@@ -1499,7 +1536,7 @@ class MainActivity : AppCompatActivity() {
             AppTheme.LAYOUT_COMPACT -> 17f
             AppTheme.LAYOUT_CINEMATIC -> 26f
             AppTheme.LAYOUT_CASSETTE -> 18f
-            AppTheme.LAYOUT_SPLIT -> if (narrow) 16f else 18f
+            AppTheme.LAYOUT_SPLIT -> if (narrow) 18f else 20f
             else -> if (narrow) 19f else 21f
         }
         trackName.letterSpacing = when (t.typography) {
@@ -1511,6 +1548,7 @@ class MainActivity : AppCompatActivity() {
         artistText.maxLines = 2
         artistText.textSize = when (t.playerLayout) {
             AppTheme.LAYOUT_HERO -> if (t.isStandard) 16f else 13.5f
+            AppTheme.LAYOUT_SPLIT -> 14f
             AppTheme.LAYOUT_COMPACT -> 13f
             AppTheme.LAYOUT_POSTER, AppTheme.LAYOUT_MAGAZINE -> 12f
             else -> 13.5f
@@ -1518,7 +1556,7 @@ class MainActivity : AppCompatActivity() {
         val uppercase = t.playerLayout == AppTheme.LAYOUT_POSTER || t.playerLayout == AppTheme.LAYOUT_MAGAZINE
         artistText.setAllCaps(uppercase)
         artistText.letterSpacing = if (uppercase) 0.10f else 0.02f
-        val protectedLabels = t.controlFinish in setOf("pebble","sakura","leaf","marble","toffee","sign")
+        val wash = t.labelOpacity()
         val photo = t.backgroundStyle.startsWith("scene_") || t.imageUri.isNotEmpty() ||
             t.playerLayout == StudioCollection.IMMERSIVE || t.backgroundStyle == AppTheme.BG_GEOMETRIC
         if (photo) {
@@ -1538,8 +1576,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Preserve the artwork: protect only the text, not the whole background.
-        if (protectedLabels) {
-            titleBlock.background = ThemeUi.rounded(ThemeUi.withAlpha(t.background, 184), 11f)
+        if (wash > 0) {
+            titleBlock.background = SceneLabels(t.background, wash, trackName, artistText)
+            trackName.setShadowLayer(0f, 0f, 0f, 0)
+            artistText.setShadowLayer(0f, 0f, 0f, 0)
+            artistText.setTextColor(ThemeUi.readable(t.textSecondary, t.background, 8.0))
         }
         titleBlock.setPadding(dp(6), dp(4), dp(6), dp(4))
         ThemeUi.styleIconButton(btnHeart, t)
@@ -1562,7 +1603,9 @@ class MainActivity : AppCompatActivity() {
             clock.setPadding(0, dp(2), 0, dp(3))
         }
         timesRow.background = if (photo && t.controlFinish !in listOf("pearl","toffee","horizon","mercury","noir","amber","glaze","crystal","sumi","album","marble","wash") && !t.cherryGrove && t.backgroundStyle!=AppTheme.BG_GEOMETRIC && !t.botanicalSplit) ThemeUi.rounded(ThemeUi.withAlpha(t.background,99),10f) else null
-        if (protectedLabels) timesRow.background = ThemeUi.rounded(ThemeUi.withAlpha(t.background, 158), 8f)
+        if (wash > 0) {
+            timesRow.background = SceneLabels(t.background, wash * 2 / 3, timeText, durationText)
+        }
         timesRow.setPadding(dp(6),0,dp(6),0)
         counterText.ellipsize = android.text.TextUtils.TruncateAt.END
         val timeSize = if (narrow) 12f else 13f
@@ -1651,9 +1694,10 @@ class MainActivity : AppCompatActivity() {
             else -> 1f
         }
         val room = (screenWidthDp().toInt() - if (narrow) 64 else 82).coerceAtLeast(140)
-        val play = dp(((if (narrow) 60f else 72f) * dScale).toInt().coerceIn(52, 82).coerceAtMost(room / 3))
-        val side = minOf(dp(52), (dp(room) - play) / 4)
-        val small = minOf(dp(48), side)
+        val play = dp(((if (narrow) 60f else 72f) * dScale).toInt()
+            .coerceIn(52, 82).coerceAtMost((room - 192).coerceAtLeast(52)))
+        val side = ((dp(room) - play) / 4).coerceIn(dp(48), dp(52))
+        val small = dp(48)
         setViewSize(btnPlay, play)
         setViewSize(btnPrev, side)
         setViewSize(btnNext, side)

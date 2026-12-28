@@ -38,7 +38,7 @@ internal class ArtTrack {
         val white = Color.WHITE
         val fg = theme.textPrimary
         val bg = theme.background
-        val muted = withAlpha(fg, 90)
+        val muted = withAlpha(fg, if (key == "level" || key == "signal") 60 else 90)
         val t = if (motion) seconds * theme.motionSpeed / 100f else 0f
         if (prevWidth != width || prevTheme != theme || key != prevKey) {
             prevWidth = width
@@ -170,7 +170,7 @@ internal class ArtTrack {
                     "highway","spectrum_light","emerald","fader" -> 5f
                     else -> 2.3f
                 }
-                if (key=="inlay" || key=="emerald" || key=="cord" || key=="groove") {
+                if (key=="inlay" || key=="cord" || key=="groove") {
                     for (dy in floatArrayOf(-3.9f,3.9f)) c.drawLine(0f,dy,width,dy,line(withAlpha(a,145),.8f))
                 }
                 if (key=="fader" || key=="ruler" || key=="photo") {
@@ -224,7 +224,8 @@ internal class ArtTrack {
             }
             "sail" -> boat(c,t,dragging)
             "lava" -> {
-                c.drawCircle(0f,0f,8f,fill(0xcd8c260b.toInt()))
+                c.drawCircle(0f,0f,9f,fill(0xff341306.toInt()))
+                c.drawCircle(0f,0f,7.8f,fill(0xffffefb8.toInt()))
                 c.drawCircle(0f,0f,6.6f,fill(0xffff7023.toInt()))
                 c.drawCircle(-.7f,-.5f,4f,fill(0xffffec93.toInt()))
                 if (dragging && motion) for(i in 1..6)
@@ -239,12 +240,14 @@ internal class ArtTrack {
             "bloom","sunflower" -> flower(c,0f,0f,8.5f,if(key=="bloom") 5 else 11,
                 if(key=="bloom") 0xffff9bb6.toInt() else 0xffffc522.toInt(), if(key=="bloom") white else 0xff744623.toInt())
             "fader","tape","film","photo","ruler","sumi","level","signal" -> {
+                c.drawRoundRect(-6.5f,-11f,6.5f,11f,1.8f,1.8f,fill(bg))
                 c.drawRoundRect(-5f,-10f,5f,10f,1.2f,1.2f,fill(if (key=="sumi") 0xffc3261c.toInt() else a))
-                c.drawLine(0f,-7f,0f,7f,line(ThemeCustomization.contrastText(p.color),1.4f))
+                c.drawLine(0f,-7f,0f,7f,line(ThemeCustomization.contrastText(p.color),if (key=="film") 2.4f else 1.6f))
             }
             "emerald","inlay","cord","panes","stitch","spectrum_light","bau" -> {
                 c.rotate(45f)
-                c.drawRect(-6f,-6f,6f,6f,fill(a))
+                c.drawRect(-6.8f,-6.8f,6.8f,6.8f,fill(bg))
+                c.drawRect(-6f,-6f,6f,6f,fill(fg))
                 c.drawRect(-4.3f,-4.3f,4.3f,4.3f,fill(if (key=="emerald") 0xff007854.toInt() else b))
                 c.drawLine(-4f,-4f,4f,-4f,line(white,1.4f))
                 c.drawLine(-4f,-4f,3f,3f,line(withAlpha(white,140),1f))
@@ -271,6 +274,9 @@ internal class ArtTrack {
         for(i in 1..count) {
             c.rotate(360f/count)
             c.drawOval(-size*.32f,-size,size*.32f,0f,fill(color))
+        }
+        if (size > 8f) {
+            c.drawCircle(0f,0f,size*.6f,fill(if (count == 5) 0xff88224b.toInt() else Color.WHITE))
         }
         c.drawCircle(0f,0f,size*.4f,fill(center))
         c.restore()

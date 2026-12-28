@@ -554,7 +554,7 @@ class WaveSeekBar @JvmOverloads constructor(
                 glowPaint.alpha = if (neon) 70 else 46
                 canvas.drawRoundRect(RectF(left, cy - trackH / 2f - dp(1f), fillRight, cy + trackH / 2f + dp(1f)), trackH / 2f, trackH / 2f, glowPaint)
             }
-            val fillRect = RectF(left, cy - trackH / 2f, fillRight.coerceAtLeast(left + trackH), cy + trackH / 2f)
+            val fillRect = RectF(left, cy - trackH / 2f, fillRight, cy + trackH / 2f)
             canvas.drawRoundRect(fillRect, trackH / 2f, trackH / 2f, fillPaint)
 
             if (style == AppTheme.PROGRESS_NEON) {
@@ -563,7 +563,7 @@ class WaveSeekBar @JvmOverloads constructor(
                     strokeWidth = dp(1.6f)
                     strokeCap = Paint.Cap.ROUND
                 }
-                canvas.drawLine(left + trackH / 2f, cy, fillRight.coerceAtLeast(left + trackH), cy, core)
+                canvas.drawLine(left, cy, fillRight, cy, core)
             }
             if (style == AppTheme.PROGRESS_MOVING && (animateAllowed || previewPhase != null)) {
                 // Moving light streak inside the filled area.
@@ -582,7 +582,7 @@ class WaveSeekBar @JvmOverloads constructor(
                 }
             }
         }
-        drawThumb(canvas, fillRight, cy, r, t, when (style) { AppTheme.PROGRESS_MINIMAL_LINE -> .43f; AppTheme.PROGRESS_THIN -> .67f; else -> 1f })
+        drawThumb(canvas, fillRight, cy, r, t, when (style) { AppTheme.PROGRESS_MINIMAL_LINE -> .65f; AppTheme.PROGRESS_THIN -> .8f; else -> 1f })
     }
 
     private fun drawThumb(canvas: Canvas, x: Float, cy: Float, r: Float, t: Float, scale: Float) {
@@ -1363,7 +1363,14 @@ class ArtworkView @JvmOverloads constructor(
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             paint.isFilterBitmap = mode != AppTheme.COVER_STYLE_ART_PIXEL
-            if (mode == "print") {
+            // Keep wide and portrait jackets intact. The neutral mount fills unused
+            // space within the selected silhouette without stretching the image.
+            if (mode == "print" || srcAspect / targetAspect !in .82f..1.22f) {
+                if (mode != "print") {
+                    paint.color = ThemeUi.blend(theme.surface, theme.background, .4f)
+                    canvas.drawRect(rect, paint)
+                    paint.color = Color.WHITE
+                }
                 val fit = min(rect.width()/bw,rect.height()/bh)
                 val dx = bw*fit/2
                 val dy = bh*fit/2
