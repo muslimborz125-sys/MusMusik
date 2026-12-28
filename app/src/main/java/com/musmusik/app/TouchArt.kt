@@ -101,20 +101,20 @@ internal class TouchArt {
                 for(sign in -1..1 step 2) {
                     c.save()
                     c.scale(sign.toFloat(),1f)
-                    for(i in 0..3) {
+                    for(i in 0..2) {
                         val span=(v-i*.11f).coerceAtLeast(0f)
                         val x=37f+6f*i
                         val y=-27f+10*i
                         path.rewind()
                         path.moveTo(x,y)
                         path.lineTo(x+span*13f,y)
-                        path.lineTo(x+span*23,y-span*10)
-                        path.lineTo(x+span*23,y-span*(40f-i*4))
+                        path.lineTo(x+span*17,y-span*8)
+                        path.lineTo(x+span*17,y-span*(26f-i*3))
                         c.drawPath(path,pen(if(i==0) 0xfff5c2 else 0xfed27d,2.5f-i*.36f))
                     }
                     c.restore()
                 }
-                gem(c,0f,-43f-20*v,6f*power,0xffe994)
+                gem(c,0f,-43f-10*v,3.8f*power,0xffe994)
             }
             "lathe" -> {
                 // Each detent lights once, then the index settles on the dial.
@@ -131,9 +131,9 @@ internal class TouchArt {
             }
             "velvet" -> {
                 // Displaced threads fold and spring back from opposite sides, staying below the icon.
-                for(i in 0..7) {
-                    val r=41f+23f*v+i*.94f
-                    val lift=power*(7+i*2.7f)
+                for(i in 0..4) {
+                    val r=41f+13f*v+i*.94f
+                    val lift=power*(4+i*2.2f)
                     path.rewind()
                     path.moveTo(-r,17f+i*2-lift)
                     path.cubicTo(-r*.37f,54f+lift, r*.62f,44f-lift,r,6f+lift*.48f+i*2)
@@ -142,30 +142,28 @@ internal class TouchArt {
                 }
             }
             "malachite" -> {
-                // Split a gilded seam along two different edges of the stone.
-                for(side in -1..1 step 2) {
-                    c.save()
-                    c.rotate(if(side<0) 158f else -9f)
-                    var x=29f
-                    var y=-28f
-                    for(i in 0..5) {
-                        val k=(v*6-i).coerceIn(0f,1f)
-                        val nx=x+(if(i%2==0) 10 else 4)*k
-                        val ny=y+(if(i%2==0) -3 else -9)*k
-                        c.drawLine(x,y,nx,ny,pen(if(i%2==0) 0xffdb76 else 0xaaffd4,2.3f))
-                        if(i%2==1) c.drawLine(nx,ny,nx-5*k,ny-10*k,pen(0x7bffc3,1.2f))
-                        x=nx
-                        y=ny
-                    }
-                    gem(c,x,y,5.2f*power,0xfff4b2)
-                    c.restore()
+                // A single short golden seam follows the stone rather than bursting outward.
+                c.save()
+                c.rotate(-9f)
+                var x=29f
+                var y=-28f
+                for(i in 0..5) {
+                    val k=(v*6-i).coerceIn(0f,1f)
+                    val nx=x+(if(i%2==0) 7 else 3)*k
+                    val ny=y+(if(i%2==0) -3 else -7)*k
+                    c.drawLine(x,y,nx,ny,pen(if(i%2==0) 0xffdb76 else 0xaaffd4,2.1f))
+                    if(i%2==1) c.drawLine(nx,ny,nx-4*k,ny-7*k,pen(0x7bffc3,1.1f))
+                    x=nx
+                    y=ny
                 }
+                gem(c,x,y,3.8f*power,0xfff4b2)
+                c.restore()
             }
             "ivory" -> {
-                for(i in 0..6) {
-                    val q=(u-i*.049f).coerceAtLeast(0f)
-                    val x=24f-i*10+12f*sin(i*1.1f+q*3)
-                    val y=-30f-88*q+26*q*q+4*(i%2)
+                for(i in 0..2) {
+                    val q=(u-i*.075f).coerceAtLeast(0f)
+                    val x=15f-i*15+7f*sin(i*1.1f+q*3)
+                    val y=-30f-57*q+17*q*q+4*(i%2)
                     val r=(3f+i%3*1.7f)*sin(PI*q).toFloat()
                     if (r<.4f) continue
                     c.drawCircle(x,y,r,pen(0xfffbeb,0f,.96f))

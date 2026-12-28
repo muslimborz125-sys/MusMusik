@@ -38,7 +38,11 @@ class PlayerButton @JvmOverloads constructor(
         canvas.save()
         val x = width * .5f
         val y = height * .5f
-        if (isPressed) canvas.scale(.94f, if (theme.controlFinish == "velvet") .86f else .94f, x, y)
+        if (isPressed && Motion.enabled(context, theme)) {
+            val (sx, sy) = Atelier.pressScale(theme.controlFinish)
+            val intensity = theme.motionIntensity.coerceIn(0, 100) / 100f
+            canvas.scale(1f - (1f - sx) * intensity, 1f - (1f - sy) * intensity, x, y)
+        }
         if (isFocused && !isInTouchMode) {
             canvas.drawCircle(x,y,side * .49f, KeyArt.focusRing(theme.textPrimary, side))
         }
@@ -52,6 +56,10 @@ class PlayerButton @JvmOverloads constructor(
             effect.surface(canvas)
             canvas.restoreToCount(layer)
         } else KeyArt.draw(canvas, context, theme, symbol, x, y, side, isSelected)
+        if (isPressed && !Motion.enabled(context, theme)) {
+            // A static visual response, not a scale animation, for reduced motion.
+            canvas.drawCircle(x,y,side * .46f, KeyArt.focusRing(ThemeUi.readable(theme.accent, theme.background, 3.0), side))
+        }
         canvas.restore()
     }
 }
@@ -365,7 +373,7 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
     private fun glyph(context: Context, selected: Boolean, mounted: Boolean) {
         val light = ThemeCustomization.luminance(t.background) > .43
         val darkInk = if (mounted) material in listOf("lamplight","seafoam","lathe","ivory") else light
-        val palette = studioPalette(mounted,light) ?: worldPalette(mounted,light) ?: when {
+        val rawPalette = studioPalette(mounted,light) ?: worldPalette(mounted,light) ?: when {
             darkInk && material=="seafoam" -> intArrayOf(0x073363,0x075485,0x00264a)
             darkInk && material=="lathe" -> intArrayOf(0x020407,0x2a3344,0x10141b)
             darkInk && material=="ivory" -> intArrayOf(0x4c3019,0x855322,0x4a2d0b)
@@ -380,6 +388,11 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             material=="velvet" -> intArrayOf(0xffd786,0xfff1d4,0xffd397,0xf1ad63)
             else -> gold
         }
+        // Preserve the finish's hue, lift only unmounted glyphs which are too
+        // close to the theme's reference background. Mounted glyphs use their material palette.
+        val palette = if (mounted) rawPalette else rawPalette.map {
+            ThemeUi.readable(rgb(it), t.background, 3.0)
+        }.toIntArray()
         val mark = Path()
         val soft = material in listOf("lamplight","seafoam","petals","washi","velvet","bubble","leaf","sakura","pebble","wood","frost","mercury","pearl","crystal","uv","toffee","wash","fiber","plasma")
         val ocean = material=="seafoam"
@@ -471,7 +484,11 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
         } else {
             // Use the canonical queue, shuffle, repeat-one, palette and stop silhouettes as a mask.
             val icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(context,res)?.mutate() ?: return
-            val radius = if(res==R.drawable.ic_stop) 34 else 29
+            val radius = when {
+                res==R.drawable.ic_stop -> 34
+                material in setOf("swiss","matte","letterpress","noir") -> 29
+                else -> 32
+            }
             icon.setBounds(50-radius,50-radius,50+radius,50+radius)
             c.save()
             c.translate(0f,2f)
@@ -485,8 +502,57 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             pigment.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
             c.drawRect(0f,0f,100f,100f,pigment)
             pigment.xfermode = null
+            utilityFinish(light)
             c.restoreToCount(layer)
         }
-        if (selected) c.drawCircle(50f,87f,4f,solid(ThemeUi.readable(t.accent,t.background)))
+        if (selected) {
+            val color = ThemeUi.readable(t.accent, t.background, 3.0)
+            when (material) {
+                "deco","malachite","filigree","marble","prism" -> c.drawPath(polygon(50f,82f,55f,87f,50f,92f,45f,87f),solid(color))
+                "swiss","letterpress","matte","bauhaus","cad","pixel","cement" -> c.drawLine(41f,88f,59f,88f,ink(color,3f))
+                "leaf","wood","sakura","petals","cashmere" -> c.drawArc(40f,83f,60f,92f,194f,146f,false,ink(color,2.7f))
+                "glitch" -> {
+                    c.drawLine(40f,86f,51f,86f,ink(color,2.5f))
+                    c.drawLine(49f,91f,60f,91f,ink(color,2.5f))
+                }
+                else -> c.drawCircle(50f,87f,3.8f,solid(color))
+            }
+        }
     }
+
+    /** Finish detail on queue, shuffle, repeat and utility glyphs. The layer
+     * contains only the icon silhouette; the detail never changes its shape. */
+    private fun utilityFinish(light: Boolean) {
+        val mode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        fun texture(rgb: Int, width: Float, opacity: Int) = ink(rgb, width, opacity).apply { xfermode = mode }
+        val hi = if (light) 0xfff8eb else 0xffffff
+        val lo = if (light) 0x39211a else 0x101421
+        when (material) {
+            "deco" -> {
+                c.drawLine(13f,83f,73f,17f,texture(0xfff2bd,2.6f,158))
+                c.drawLine(18f,83f,78f,17f,texture(0x9b6227,1.3f,150))
+            }
+            "lathe", "patina", "mercury", "satellite" ->
+                for (y in 26..76 step 9) c.drawLine(15f,y.toFloat(),85f,y.toFloat(),texture(if(y%2==0) hi else lo,1.15f,79))
+            "velvet", "cashmere" ->
+                for (x in 18..82 step 6) c.drawLine(x.toFloat(),25f,x+12f,78f,texture(lo,1.4f,76))
+            "malachite" -> {
+                val vein = Path().apply { moveTo(10f,59f); cubicTo(36f,82f,40f,20f,88f,42f) }
+                c.drawPath(vein,texture(0x227e5c,4f,155))
+                c.drawPath(vein,texture(0xffe6a8,1.2f,200))
+            }
+            "ivory", "glaze", "pearl", "bubble", "crystal", "seafoam", "toffee" ->
+                c.drawOval(19f,22f,78f,48f,texture(hi,2.5f,125))
+            "wood", "leaf", "sakura", "petals", "washi" ->
+                for (y in 32..74 step 14) c.drawArc(17f,y.toFloat()-11f,83f,y.toFloat()+12f,15f,148f,false,texture(hi,1.4f,130))
+            "lead", "prism", "plasma", "frost", "uv", "fiber", "tunnel", "starlight" ->
+                c.drawLine(18f,72f,82f,28f,texture(t.accentSecondary,3.4f,130))
+            "impasto", "wash", "sumi", "pigment", "marble", "sandstone", "leather", "album" ->
+                for (x in 17..80 step 10) c.drawLine(x.toFloat(),26f,x+14f,76f,texture(if(x%2==0) hi else lo,1.4f,70))
+            "glitch" -> c.drawLine(13f,54f,87f,54f,texture(0x6cf8ff,2f,190))
+            // Minimalist motifs intentionally remain clean, with no imitation grain.
+        }
+        paint.xfermode = null
+    }
+
 }

@@ -67,6 +67,21 @@ internal object Atelier {
     fun defaultShape(finish: String) = recipes.values.firstOrNull { it.face == finish }?.shape
     fun custom(key: String) = key in materials
 
+    /** Material-specific compression while a key is held. Motion settings are
+     * applied by PlayerButton; the numbers never change the interactive hitbox. */
+    fun pressScale(finish: String): Pair<Float, Float> = when (finish) {
+        "deco", "cad", "swiss", "bauhaus", "pixel", "cement" -> .97f to .97f
+        "lathe", "patina", "mercury", "satellite" -> .95f to .95f
+        "velvet", "cashmere" -> .97f to .87f
+        "malachite", "marble", "pebble", "sandstone" -> .98f to .94f
+        "ivory", "letterpress", "album", "washi", "sumi" -> .98f to .96f
+        "bubble", "seafoam", "crystal", "toffee" -> .95f to .88f
+        "leaf", "wood", "sakura", "petals" -> .90f to .97f
+        "plasma", "uv", "fiber", "frost", "tunnel" -> .91f to .91f
+        "bakelite", "leather", "glaze", "noir" -> .96f to .90f
+        else -> .94f to .94f
+    }
+
     fun style(t: AppTheme): AppTheme {
         val recipe = recipes[t.id] ?: return t
         return t.copy(controlFinish = recipe.face, progressStyle = recipe.track, buttonShape = recipe.shape)

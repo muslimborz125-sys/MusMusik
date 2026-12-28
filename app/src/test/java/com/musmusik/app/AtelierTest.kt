@@ -50,6 +50,17 @@ class AtelierTest {
         assertTrue(ThemeChoices.playerLayouts.any { it.first == StudioCollection.IMMERSIVE })
     }
 
+    @Test fun pressPhysicsPreservesHitboxAndVariesByMaterial() {
+        val profiles = ThemeCatalog.presets.map { Atelier.pressScale(it.controlFinish) }
+        assertTrue(profiles.distinct().size >= 8)
+        profiles.forEach { (x, y) ->
+            assertTrue(x in .85f..1f)
+            assertTrue(y in .85f..1f)
+        }
+        assertNotEquals(Atelier.pressScale("velvet"), Atelier.pressScale("lathe"))
+        assertNotEquals(Atelier.pressScale("malachite"), Atelier.pressScale("deco"))
+    }
+
     @Test fun materialFeedbackIsShortAndBounded() {
         val samples=(1..4).map { TouchFeedback.transient(it,false) }
         assertEquals(4,samples.map { it.contentHashCode() }.distinct().size)

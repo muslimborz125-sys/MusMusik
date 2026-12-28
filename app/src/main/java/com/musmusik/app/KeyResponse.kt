@@ -53,8 +53,10 @@ internal class KeyResponse(private val theme: AppTheme, private val direction: I
             val x = position[0]-root[0]+view.width/2
             val y = position[1]-root[1]+view.height/2
             val r = min(view.height,view.width)*.5f
-            val effect = KeyResponse(t,side,r)
-            val edge = ceil(r*3.3f).toInt()
+            val primary = view.id == R.id.btnPlay || view.id == R.id.barPlay
+            val auxiliary = !primary && side == 0
+            val effect = KeyResponse(t,side,if (auxiliary) r*.72f else r)
+            val edge = ceil(r * if (auxiliary) 2.4f else 3.3f).toInt()
             effect.setBounds(x-edge,y-edge,x+edge,y+edge)
             host.overlay.add(effect)
             view.addOnAttachStateChangeListener(effect)
