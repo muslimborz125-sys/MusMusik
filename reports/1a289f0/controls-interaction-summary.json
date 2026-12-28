@@ -1,0 +1,276 @@
+{
+  "checks": [
+    {
+      "id": "pause-resume",
+      "status": "pass",
+      "detail": {
+        "paused_before": 10,
+        "paused_after": 10,
+        "resumed_before": 11,
+        "resumed_after": 13,
+        "video": "interaction-pause-resume-video.mp4",
+        "decoded_frames": 161,
+        "distinct_frames": 161,
+        "captured_audio_non_silent": true,
+        "mean_audio_dBFS": -39.6,
+        "fixture_tone_scores": {
+          "85": 0.105,
+          "4500": 0.0
+        },
+        "qemu_pcm_bytes": 2498560,
+        "action_elapsed_seconds": 7.59,
+        "action_error": null
+      },
+      "elapsed_seconds": 15.78
+    },
+    {
+      "id": "rapid-taps",
+      "status": "pass",
+      "detail": {
+        "taps": 4,
+        "final_playing": true
+      },
+      "elapsed_seconds": 2.65
+    },
+    {
+      "id": "repeat-shuffle",
+      "status": "pass",
+      "detail": {
+        "repeat_sequence": [
+          0,
+          1,
+          2
+        ],
+        "shuffle_toggled_twice": true
+      },
+      "elapsed_seconds": 6.32
+    },
+    {
+      "id": "next-previous",
+      "status": "pass",
+      "detail": {
+        "before": "QA-Original-Test",
+        "next": "QA-Tempo-Test",
+        "previous": "QA-Original-Test",
+        "video": "interaction-next-previous-video.mp4",
+        "decoded_frames": 186,
+        "distinct_frames": 186,
+        "captured_audio_non_silent": true,
+        "mean_audio_dBFS": -29.9,
+        "fixture_tone_scores": {
+          "85": 1.0,
+          "4500": 1.0
+        },
+        "qemu_pcm_bytes": 2183168,
+        "action_elapsed_seconds": 4.84,
+        "action_error": null
+      },
+      "elapsed_seconds": 16.34
+    },
+    {
+      "id": "seek",
+      "status": "pass",
+      "detail": {
+        "duration_seconds": 60,
+        "seek_seconds": 43,
+        "video": "interaction-seek-resume-video.mp4",
+        "decoded_frames": 39,
+        "distinct_frames": 39,
+        "captured_audio_non_silent": true,
+        "mean_audio_dBFS": -30.1,
+        "fixture_tone_scores": {
+          "85": 1.0,
+          "4500": 1.0
+        },
+        "qemu_pcm_bytes": 1765376,
+        "action_elapsed_seconds": 2.37,
+        "action_error": null
+      },
+      "elapsed_seconds": 15.17
+    },
+    {
+      "id": "favorite",
+      "status": "pass",
+      "detail": {
+        "favorite_toggled_twice": true,
+        "restored": false
+      },
+      "elapsed_seconds": 1.95
+    },
+    {
+      "id": "queue",
+      "status": "pass",
+      "detail": {
+        "visible_queue_titles": [
+          "QA-Original-Test",
+          "QA-Tempo-Test"
+        ],
+        "long_press_cancel_preserved": true
+      },
+      "elapsed_seconds": 4.98
+    },
+    {
+      "id": "timer",
+      "status": "pass",
+      "detail": {
+        "set_countdown": "Таймер 5:00",
+        "cancelled": true,
+        "expiry": "not tested; no 5-minute wait"
+      },
+      "elapsed_seconds": 3.91
+    },
+    {
+      "id": "mini-player",
+      "status": "pass",
+      "detail": {
+        "video": "interaction-mini-player-video.mp4",
+        "decoded_frames": 69,
+        "distinct_frames": 64,
+        "captured_audio_non_silent": true,
+        "mean_audio_dBFS": -30.0,
+        "fixture_tone_scores": {
+          "85": 1.0,
+          "4500": 1.0
+        },
+        "qemu_pcm_bytes": 2142208,
+        "action_elapsed_seconds": 4.2,
+        "action_error": null
+      },
+      "elapsed_seconds": 13.15
+    },
+    {
+      "id": "library-navigation",
+      "status": "pass",
+      "detail": {
+        "pages": [
+          "home",
+          "library",
+          "albums",
+          "artists",
+          "tracks",
+          "favorites"
+        ],
+        "long_press_selection_closed": true,
+        "scroll_gesture": "survived; content movement requires more tracks"
+      },
+      "elapsed_seconds": 16.41
+    },
+    {
+      "id": "search",
+      "status": "pass",
+      "detail": {
+        "no_match_empty_state": true,
+        "matching_track_found": true,
+        "cleared": true
+      },
+      "elapsed_seconds": 9.54
+    },
+    {
+      "id": "settings-navigation",
+      "status": "pass",
+      "detail": {
+        "settings_opened": true,
+        "theme_link_opened": true,
+        "online_metadata_untouched": false
+      },
+      "elapsed_seconds": 5.93
+    },
+    {
+      "id": "independent-library-theme",
+      "status": "pass",
+      "detail": {
+        "player_theme_preserved": "standard_dark",
+        "library_theme_selected": "standard_light",
+        "library_theme_restored": true
+      },
+      "elapsed_seconds": 18.24
+    },
+    {
+      "id": "component-mix",
+      "status": "pass",
+      "detail": {
+        "base": "standard_dark",
+        "coexisting_overrides": {
+          "playerLayout": "classic",
+          "progressStyle": "glow",
+          "coverStyle": "circle"
+        },
+        "preview_non_persistent": true
+      },
+      "elapsed_seconds": 21.32
+    },
+    {
+      "id": "appearance-persistence",
+      "status": "pass",
+      "detail": {
+        "toggle_values_verified_after_restart": {
+          "performance_mode": true,
+          "reduce_motion": true,
+          "visualizer_enabled": false,
+          "studio_sounds": true,
+          "studio_silence_while_playing": false,
+          "studio_haptics": true,
+          "studio_fx_volume": 82
+        },
+        "global_toggles_restored": true,
+        "mixed_components_persisted": {
+          "playerLayout": "classic",
+          "progressStyle": "glow",
+          "coverStyle": "circle"
+        },
+        "theme_persisted": "standard_dark",
+        "effect_sound": "preview invoked; playback state stayed the same; sound not isolated from playing track",
+        "sound_preview_evidence": {
+          "video": "interaction-sound-preview-video.mp4",
+          "decoded_frames": 7,
+          "distinct_frames": 7,
+          "captured_audio_non_silent": true,
+          "mean_audio_dBFS": -36.0,
+          "fixture_tone_scores": {
+            "85": 1.0,
+            "4500": 0.0
+          },
+          "qemu_pcm_bytes": 1114112,
+          "action_elapsed_seconds": 0.88,
+          "action_error": null
+        },
+        "effect_volume_restore": {
+          "target": 30,
+          "observed": 28
+        },
+        "haptics": "preference toggled only; physical sensation unverified"
+      },
+      "elapsed_seconds": 37.49
+    },
+    {
+      "id": "custom-editor-export-import",
+      "status": "pass",
+      "detail": {
+        "saved_theme": "custom_1",
+        "imported_copy": "custom_2",
+        "exported_fields_verified": 6,
+        "restart_verified": true,
+        "note": "QA-created custom themes retained only on isolated emulator; no user data deleted"
+      },
+      "elapsed_seconds": 26.37
+    },
+    {
+      "id": "restore-player",
+      "status": "pass",
+      "detail": {
+        "active_theme": "matsuri",
+        "playing": true,
+        "title": "QA-Original-Test"
+      },
+      "elapsed_seconds": 15.39
+    }
+  ],
+  "counts": {
+    "pass": 17,
+    "fail": 0,
+    "skip": 0
+  },
+  "complete": true,
+  "elapsed_seconds": 230.95,
+  "mode": "extended"
+}

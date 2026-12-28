@@ -1,0 +1,71 @@
+{
+  "checks": [
+    {
+      "id": "isolated-ui-feedback",
+      "status": "pass",
+      "detail": {
+        "disabled_peak_dbfs": null,
+        "low_peak_dbfs": -53.29,
+        "high_peak_dbfs": -40.54,
+        "media_remained_paused": true,
+        "evidence": "supplement-feedback.json"
+      },
+      "elapsed_seconds": 53.85
+    },
+    {
+      "id": "music-sound-suppression",
+      "status": "pass",
+      "detail": {
+        "allowed_peak_dbfs": -39.52,
+        "suppressed_peak_dbfs": -120.0,
+        "measured_during_silent_musical_playback": true,
+        "evidence": "supplement-music-mute.json"
+      },
+      "elapsed_seconds": 44.69
+    },
+    {
+      "id": "visualizer-pause-signal",
+      "status": "pass",
+      "detail": {
+        "active_roi_motion": 3.713078651685393,
+        "paused_roi_motion": 0.0423125,
+        "audio_non_silent": true,
+        "pause_reduces_roi_motion": true,
+        "quiet_loud_amplitude_response": true,
+        "quiet_loud_bins": [
+          16,
+          65
+        ],
+        "frequency_sync": "not established; see PCM/ROI timeseries evidence",
+        "evidence": "supplement-visualizer.json"
+      },
+      "elapsed_seconds": 57.21
+    },
+    {
+      "id": "timer-expiry",
+      "status": "fail",
+      "detail": {},
+      "reason": "RuntimeError: Timeout: {'rid': 'btnPlay', 'desc': 'Играть'}; condition not met",
+      "evidence": "supplement-timer-expiry-failure.png",
+      "elapsed_seconds": 157.13
+    },
+    {
+      "id": "restore-player",
+      "status": "pass",
+      "detail": {
+        "active_theme": "p48",
+        "playing": true,
+        "title": "QA-Original-Test"
+      },
+      "elapsed_seconds": 11.75
+    }
+  ],
+  "counts": {
+    "pass": 4,
+    "fail": 1,
+    "skip": 0
+  },
+  "complete": true,
+  "elapsed_seconds": 329.64,
+  "mode": "supplement"
+}

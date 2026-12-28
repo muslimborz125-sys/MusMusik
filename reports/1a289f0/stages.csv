@@ -1,0 +1,13 @@
+theme,capture,sha,count,p50_DrawStart_SyncQueued_ms,p95_DrawStart_SyncQueued_ms,p50_SyncQueued_SyncStart_ms,p95_SyncQueued_SyncStart_ms,p50_IssueDrawCommandsStart_SwapBuffers_ms,p95_IssueDrawCommandsStart_SwapBuffers_ms,p50_SwapBuffers_FrameCompleted_ms,p95_SwapBuffers_FrameCompleted_ms
+p40,plain,4ed44b6,120,0.55,5.5,0.94,15.78,10.35,26.4,3.67,14.29
+p40,plain,5ce8354,120,0.36,4.86,0.17,9.32,9.14,20.42,2.68,13.18
+p40,record,4ed44b6,120,0.59,5.72,3.29,27.78,13.94,30.44,5.54,24.76
+p40,record,5ce8354,120,0.44,4.77,4.48,20.96,14.36,22.15,6.33,21.13
+p49,plain,4ed44b6,120,0.43,4.11,0.16,7.67,10.0,16.95,1.2,13.05
+p49,plain,5ce8354,119,0.33,3.89,0.16,7.99,10.05,17.24,2.05,14.61
+p49,record,4ed44b6,120,0.53,6.45,2.35,23.75,13.02,22.26,3.89,22.06
+p49,record,5ce8354,120,0.36,5.56,4.66,31.87,13.79,31.35,5.73,28.25
+lofi,plain,4ed44b6,120,0.54,5.76,3.91,23.48,15.23,28.39,2.65,14.53
+lofi,plain,5ce8354,120,0.59,7.79,8.43,25.11,16.68,34.95,4.1,16.3
+lofi,record,4ed44b6,120,0.6,14.46,14.92,61.07,20.02,39.29,5.54,22.2
+lofi,record,5ce8354,120,0.59,13.23,18.22,41.82,22.96,44.49,6.87,19.1
