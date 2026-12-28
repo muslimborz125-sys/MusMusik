@@ -1588,10 +1588,14 @@ class MainActivity : AppCompatActivity() {
 
         // Preserve the artwork: protect only the text, not the whole background.
         if (wash > 0) {
-            titleBlock.background = SceneLabels(t.background, wash, trackName, artistText)
+            val followLines = when (t.backgroundStyle) {
+                "scene_f1", "scene_b1", "scene_d5", "scene_f2", "scene_f6" -> true
+                else -> false
+            }
+            titleBlock.background = SceneLabels(t.background, wash, trackName, artistText, followLines = followLines)
             trackName.setShadowLayer(0f, 0f, 0f, 0)
             artistText.setShadowLayer(0f, 0f, 0f, 0)
-            artistText.setTextColor(ThemeUi.readable(t.textSecondary, t.background, 8.0))
+            artistText.setTextColor(ThemeUi.readable(t.textSecondary, t.background, if (followLines) 10.5 else 8.0))
         }
         titleBlock.setPadding(dp(6), dp(4), dp(6), dp(4))
         ThemeUi.styleIconButton(btnHeart, t)
