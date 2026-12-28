@@ -8,7 +8,9 @@ if part == 'lab':
     r.update(scope="focused", theme_ids=["p49","lofi"], benchmark=True, pairs=True,
              interaction_mode="none", theme_press=False)
 elif part == 'catalog':
-    r.update(scope="focused",theme_ids=["summer"],catalog_stills=True,interaction_mode="none")
+    r.update(scope="focused",theme_ids=r.get("visual_theme_ids",["summer"]),catalog_stills=True,interaction_mode="none")
+elif part == 'targeted':
+    r.update(compact_probe=True, catalog_stills=False, theme_press=False, interaction_mode="targeted")
 elif part == 'materials':
     r.update(scope="focused",theme_ids=["p13","p02"],interaction_mode="none")
 elif part == 'signal':

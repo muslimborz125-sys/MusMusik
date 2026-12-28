@@ -1,15 +1,33 @@
 {
-  "build_run_id": 52398149504,
-  "target_sha": "afded5a87f5a19cd61af85a82f90bb61e748dc1b",
-  "target_branch": "design/material-worlds-1a289f0",
+  "build_run_id": 52411417987,
+  "target_sha": "9a3887bdb6c8b53e0a8903a91d0a9915d92822a6",
+  "target_branch": "design/dot-rework-afded5a",
   "scope": "focused",
   "parts": [
-    "lab",
     "catalog",
-    "materials"
+    "targeted"
   ],
   "library": false,
   "api_level": 30,
   "theme_press": true,
-  "studio": false
+  "studio": true,
+  "visual_theme_ids": [
+    "p49",
+    "lofi",
+    "p13"
+  ],
+  "interaction_checks": [
+    "pause-resume",
+    "seek",
+    "mini-player",
+    "library-navigation",
+    "search",
+    "settings-navigation",
+    "independent-library-theme",
+    "component-mix",
+    "appearance-persistence",
+    "custom-editor-export-import"
+  ],
+  "compact_probe": true,
+  "cache_avd": true
 }

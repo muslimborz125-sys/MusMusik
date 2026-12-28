@@ -2,7 +2,7 @@ name: Material worlds QA
 
 on:
   push:
-    branches: [qa/material-worlds-1a289f0]
+    branches: [qa/dot-rework-afded5a]
     paths:
       - '.github/workflows/worlds.yml'
       - 'qa/**'

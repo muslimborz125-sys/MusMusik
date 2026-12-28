@@ -586,7 +586,8 @@ class Suite:
         self.jump_to_mix()
         pairs=[("Плеер · макет","Классика","playerLayout","classic"),
                ("Прогресс-бар","Свечение","progressStyle","glow"),
-               ("Обложка","Круглая","coverStyle","circle")]
+               ("Обложка","Круглая","coverStyle","circle"),
+               ("Размер обложки","Большая","coverSize","large")]
         for idx,(title,label,key,value) in enumerate(pairs):
             self.picker(title,label,preview=(idx==1))
             self.wait(lambda:self.override_map().get(key)==value,f"override {key}")
