@@ -3,9 +3,15 @@
   "target_sha": "1a289f0d3128f252b71a0db5f059e1799c9e0529",
   "target_branch": "design/native-polish-4ed44b6",
   "scope": "focused",
-  "theme_ids": ["p04","p13","p15","p24","p47"],
-  "interaction_mode": "none",
-  "compact_covers": true,
+  "theme_ids": [],
+  "interaction_mode": "supplement",
+  "compact_covers": false,
   "api_level": 30,
-  "theme_press": true
+  "theme_press": true,
+  "supplement_checks": [
+    "timer-expiry",
+    "restore-player"
+  ],
+  "timer_expiry": true,
+  "studio": false
 }

@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       parts: ${{ steps.list.outputs.parts }}
+      studio: ${{ steps.list.outputs.studio }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +30,7 @@ jobs:
         run: |
           parts=$(jq -c 'if .scope == "all" then ["A","B","signal","controls","lab"] else ["targeted"] end' qa/request.json)
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
+          echo "studio=$(jq -r '.studio != false' qa/request.json)" >> "$GITHUB_OUTPUT"
   runtime:
     needs: plan
     runs-on: ubuntu-24.04
@@ -208,6 +210,8 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
   studio:
+    needs: plan
+    if: needs.plan.outputs.studio == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

@@ -325,6 +325,8 @@ class Additional(Suite):
         self.tap(text="5 минут")
         self.expect(pattern=r"^Таймер [45]:\d{2}$")
         self.timer_started=time.monotonic(); self.deadline=self.timer_started+300
+        self.a.capture("timer-begin")
+        (self.a.OUT/"timer-start.xml").write_bytes(ET.tostring(self.root(),encoding="utf-8"))
 
     def timer_expiry(self):
         if self.deadline is None: raise SkipCheck("timer run disabled")
@@ -342,8 +344,12 @@ class Additional(Suite):
         self.wait(lambda:not self.playing(),"sleep timer actually pauses media",timeout=30)
         elapsed=time.monotonic()-self.timer_started
         require(288<=elapsed<=330,f"unexpected expiry elapsed={elapsed:.1f}")
+        (self.a.OUT/"timer-expiry-session.txt").write_text(self.a.shell("dumpsys","media_session"))
+        self.a.capture("timer-expiry-mini")
         self.tap(rid="nowPlayingText"); self.expect(text="Таймер")
         self.expect(rid="btnPlay",desc="Играть")
+        time.sleep(3)
+        require(not self.playing(),"playback resumed within 3 s of opening player after expiry")
         shot=self.capture("expired")
         self.play(True)
         return {"elapsed_seconds":round(elapsed,2),"media_paused_at_expiry":True,
