@@ -1,28 +1,26 @@
 {
-  "build_run_id": 52637518903,
-  "target_sha": "e9553bcb02ae94aa0e50a28bf6baefb8025d4d54",
+  "build_run_id": 52638987565,
+  "target_sha": "c6705b5ce4cb8d11398b9b92aaaf1a401a1e66d7",
   "target_branch": "design/dot-individual-7c86f67",
   "scope": "focused",
   "parts": [
-    "catalog",
-    "retest"
+    "targeted"
   ],
   "studio": true,
-  "studio_tests": [],
+  "studio_tests": [
+    "com.musmusik.app.TransportHierarchyRenderTest",
+    "com.musmusik.app.NativePolishTest.narrowSceneLabelsAndTransport"
+  ],
   "api_level": 30,
-  "theme_ids": [
-    "p01",
-    "p13",
-    "p40",
-    "p49",
-    "lofi"
-  ],
-  "visual_theme_ids": [
-    "summer"
-  ],
-  "theme_press": true,
+  "theme_ids": [],
+  "theme_press": false,
   "metrics": false,
-  "interaction_mode": "extended",
+  "interaction_mode": "targeted",
+  "interaction_checks": [
+    "timer"
+  ],
+  "interaction_theme": "p01",
+  "compact_probe": true,
   "library": false,
   "cache_avd": false
 }
