@@ -706,9 +706,9 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             gravity = Gravity.CENTER
             setPadding(dp(8), 0, dp(8), 0)
+            setSingleLine(true)
             minHeight = dp(48)
             minWidth = dp(48)
-            setSingleLine(true)
             isSoundEffectsEnabled = false
             setOnClickListener {
                 TouchFeedback.trigger(this, this@MainActivity.theme)
@@ -716,7 +716,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         secondaryRow.addView(btnHeart, LinearLayout.LayoutParams(dp(48), dp(48)))
-        secondaryRow.addView(timerButton, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+        secondaryRow.addView(timerButton, LinearLayout.LayoutParams(WRAP, dp(48)).apply {
             marginStart = dp(8)
             marginEnd = dp(8)
         })
