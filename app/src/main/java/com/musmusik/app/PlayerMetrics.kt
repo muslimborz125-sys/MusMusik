@@ -24,8 +24,12 @@ internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: F
         // Compact phones keep their previous safe footprint. Taller screens
         // give genuine album artwork more presence while preserving composition.
         val compact = screenW / density < 340 || screenH / density < 700
+        // These three scenes are composed around large, unobstructed subjects.
+        // Cover is a small physical print in a deliberately clear corner.
+        val subjectFirst = t.backgroundStyle in setOf("silver_lines","scene_e4","scene_d2")
+        val smallSceneCover = compact || subjectFirst
         val layoutFactor = when (t.playerLayout) {
-            StudioCollection.SCENE -> if(compact) (if(t.wideSceneArt) .267f else .225f)
+            StudioCollection.SCENE -> if(smallSceneCover) (if(t.wideSceneArt) .267f else .225f)
                 else (if(t.wideSceneArt) .35f else .33f)
             StudioCollection.STATION -> if(compact) .26f else .34f
             StudioCollection.REACTOR -> if(compact) .22f else .30f
@@ -64,7 +68,7 @@ internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: F
             AppTheme.LAYOUT_SPLIT, AppTheme.LAYOUT_COMPACT -> screenW *
                 if (t.stoneSplit) .50f else if (t.botanicalSplit) .46f else if(compact) .34f else .41f
             StudioCollection.STATION, StudioCollection.SCENE, StudioCollection.IMMERSIVE -> screenW *
-                if(compact) (if (t.wideSceneArt && t.backgroundStyle!="scene_d2") .29f else .25f) else .41f
+                if(smallSceneCover) (if (t.wideSceneArt && t.backgroundStyle!="scene_d2") .29f else .25f) else .41f
             StudioCollection.SLEEVE -> screenW * .60f
             else -> screenW - dp(64)
         }

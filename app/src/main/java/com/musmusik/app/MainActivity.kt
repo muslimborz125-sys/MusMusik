@@ -151,6 +151,12 @@ class MainActivity : AppCompatActivity() {
     private fun compactComposition(): Boolean = screenWidthDp() < 340f ||
         resources.configuration.screenHeightDp < 700 || resources.configuration.fontScale >= 1.3f
 
+    private fun sceneSubjectFirst(t: AppTheme): Boolean = t.playerLayout == StudioCollection.SCENE &&
+        t.backgroundStyle in setOf("silver_lines","scene_e4","scene_d2")
+
+    private fun compactTransport(t: AppTheme): Boolean = compactComposition() ||
+        (isNarrow() && t.playerLayout == StudioCollection.TYPE) || sceneSubjectFirst(t)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("musmusik", MODE_PRIVATE)
@@ -799,7 +805,7 @@ class MainActivity : AppCompatActivity() {
             (measuredCover * .72f).toInt().coerceAtLeast(dp(42)) else measuredCover
         val largeText = (resources.configuration.fontScale - 1f).coerceIn(0f, .8f)
         val reserved = when {
-            t.playerLayout == StudioCollection.TYPE -> if (compactComposition()) (if(isNarrow()) 534 else 506) else if(isNarrow()) 500 else 475
+            t.playerLayout == StudioCollection.TYPE -> if (isNarrow()) 534 else if(compactComposition()) 506 else 475
             t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO -> if (height < 720) 465 else 440
             else -> return cover
         }
@@ -870,14 +876,14 @@ class MainActivity : AppCompatActivity() {
         val monitor = t.hifiDeck && resources.configuration.screenHeightDp >= 720
         val maxStage = if (monitor) minOf((available*.66f).toInt(),dp(resources.configuration.screenHeightDp-553))
         else if (t.botanicalSplit) (available * .50f).toInt()
-        else if (t.wideSceneArt) (available * (if (compactComposition()) .335f else
+        else if (t.wideSceneArt) (available * (if (compactComposition() || sceneSubjectFirst(t)) .335f else
             PlayerSceneScrim.sideCoverFraction(t, resources.configuration.fontScale))).toInt()
         else if (t.hifiDeck || t.stoneSplit) (available * .51f).toInt()
         else when (t.playerLayout) {
             StudioCollection.SLEEVE -> (available * .66f).toInt()
             StudioCollection.DECK, StudioCollection.SCENE, StudioCollection.STATION,
             StudioCollection.IMMERSIVE, AppTheme.LAYOUT_COMPACT, StudioCollection.REACTOR ->
-                (available * (if (compactComposition()) .31f else PlayerSceneScrim.sideCoverFraction(t, resources.configuration.fontScale))).toInt()
+                (available * (if (compactComposition() || sceneSubjectFirst(t)) .31f else PlayerSceneScrim.sideCoverFraction(t, resources.configuration.fontScale))).toInt()
             AppTheme.LAYOUT_SPLIT -> (available * (if(compactComposition()) .37f else PlayerSceneScrim.sideCoverFraction(t, resources.configuration.fontScale))).toInt()
             AppTheme.LAYOUT_VINYL, AppTheme.LAYOUT_GLASS, AppTheme.LAYOUT_CASSETTE -> available - dp(28)
             AppTheme.LAYOUT_MAGAZINE, AppTheme.LAYOUT_POSTER -> available - dp(18)
@@ -892,7 +898,7 @@ class MainActivity : AppCompatActivity() {
             AppTheme.LAYOUT_CASSETTE -> dp(height - 505)
             AppTheme.LAYOUT_GLASS -> dp(height - 482)
             AppTheme.LAYOUT_HERO -> dp(height - if(compactComposition()) 476 else 469)
-            StudioCollection.TYPE -> dp(height - if(t.controlFinish=="swiss" && !linearVis(t.visualizer)) 474 else if(compactComposition()) 525 else 501)
+            StudioCollection.TYPE -> dp(height - if(t.controlFinish=="swiss" && !linearVis(t.visualizer)) 474 else if(compactTransport(t)) 525 else 501)
             AppTheme.LAYOUT_MINIMAL -> dp(height - if(linearVis(t.visualizer)) (if(compactComposition()) 471 else 452) else if(compactComposition()) 444 else 425)
             AppTheme.LAYOUT_MAGAZINE -> dp(height - if(linearVis(t.visualizer)) (if(compactComposition()) 521 else 497) else if(compactComposition()) 472 else 443)
             else -> maxStage
@@ -988,7 +994,7 @@ class MainActivity : AppCompatActivity() {
             val art = stageFrame()
             val artWidth = stageW
             val labelParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply {
-                val gap = dp(if(compactComposition()) 8 else 12)
+                val gap = dp(if(compactComposition() || sceneSubjectFirst(t)) 8 else 12)
                 if (right) marginEnd = gap else marginStart = gap
             }
             if (right) row.addView(titleRow, labelParams)
@@ -1006,7 +1012,7 @@ class MainActivity : AppCompatActivity() {
         when (t.playerLayout) {
             StudioCollection.SCENE, StudioCollection.IMMERSIVE -> {
                 add(topBar, matchWrap())
-                space(1f, if (height < 700) 12 else 30)
+                space(1f, if(sceneSubjectFirst(t)) 48 else if (height < 700) 12 else 30)
                 if (t.playerLayout == StudioCollection.IMMERSIVE || t.backgroundStyle == "silver_lines") {
                     addBar(0)
                     titleWithCover(true)
@@ -1553,7 +1559,7 @@ class MainActivity : AppCompatActivity() {
             StudioCollection.GALLERY, StudioCollection.SLEEVE -> if(narrow && KeyArt.supports(t)) 24f else 29f
             StudioCollection.IMMERSIVE -> 28f
             StudioCollection.STATION, StudioCollection.DECK -> if (narrow) 19f else 22f
-            StudioCollection.REACTOR, StudioCollection.SCENE -> if (narrow) 22f else 25f
+            StudioCollection.REACTOR, StudioCollection.SCENE -> if (sceneSubjectFirst(t)) 23f else if (narrow) 22f else 25f
             AppTheme.LAYOUT_POSTER -> 27f
             AppTheme.LAYOUT_MAGAZINE -> if(narrow && t.controlFinish=="bauhaus") 23f else 28f
             AppTheme.LAYOUT_MINIMAL -> if(t.controlFinish=="letterpress" && !narrow) 27f else 22f
@@ -1636,7 +1642,7 @@ class MainActivity : AppCompatActivity() {
         }
         timesRow.setPadding(dp(6), if (wash > 0) dp(2) else 0, dp(6), if (wash > 0) dp(2) else 0)
         counterText.ellipsize = android.text.TextUtils.TruncateAt.END
-        val timeSize = if (compactComposition()) 12f else if (narrow) 13f else 14f
+        val timeSize = if (compactTransport(t)) (if(narrow) 12f else 13f) else if (narrow) 13f else 14f
         timeText.textSize = timeSize
         counterText.textSize = timeSize
         durationText.textSize = timeSize
@@ -1731,10 +1737,10 @@ class MainActivity : AppCompatActivity() {
         }
         val gaps = 8 + 2 * (if (screen < 340) 0 else if (narrow) 4 else 8)
         val room = (screen - 2 * outer - 2 * inner - gaps).coerceAtLeast(244)
-        val preferred = if (compactComposition()) (if(narrow) 60f else 72f) else if (narrow) 76f else 84f
+        val preferred = if (compactTransport(theme)) (if(narrow) 60f else 72f) else if (narrow) 76f else 84f
         val play = dp((preferred * dScale).toInt()
             .coerceIn(56, 88).coerceAtMost((room - 192).coerceAtLeast(52)))
-        val side = ((dp(room - 96) - play) / 2).coerceIn(dp(48), dp(if(compactComposition()) 52 else 54))
+        val side = ((dp(room - 96) - play) / 2).coerceIn(dp(48), dp(if(compactTransport(theme)) 52 else 54))
         val small = dp(48)
         setViewSize(btnPlay, play)
         setViewSize(btnPrev, side)

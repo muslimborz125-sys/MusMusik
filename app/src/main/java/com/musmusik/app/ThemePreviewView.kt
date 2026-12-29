@@ -295,7 +295,10 @@ class ThemePreviewView @JvmOverloads constructor(
                     (layout == StudioCollection.SCENE && t.backgroundStyle in rightAlignedScenes)
                 val galleryEnd = gallery && t.backgroundStyle in listOf("scene_b1","scene_g6","scene_c2")
                 val radial = !linear && t.visualizer != "off"
+                val subjectFirst = layout == StudioCollection.SCENE &&
+                    t.backgroundStyle in setOf("silver_lines","scene_e4","scene_d2")
                 val area = if(t.botanicalSplit || t.stoneSplit) 164f
+                    else if (subjectFirst) 114f
                     else if (sideText || reactor) 328f * PlayerSceneScrim.sideCoverFraction(t,1f)
                     else if (layout==StudioCollection.SLEEVE) 210f else 322f
                 val natural = coverPixels(t,w,h,1f).toFloat()
