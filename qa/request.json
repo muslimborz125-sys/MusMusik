@@ -1,12 +1,11 @@
 {
-  "build_run_id": 52636503107,
-  "target_sha": "d2b8fed457d64871c40aee7ef0a396df07057e72",
+  "build_run_id": 52637518903,
+  "target_sha": "e9553bcb02ae94aa0e50a28bf6baefb8025d4d54",
   "target_branch": "design/dot-individual-7c86f67",
   "scope": "focused",
   "parts": [
     "catalog",
-    "retest",
-    "materials"
+    "retest"
   ],
   "studio": true,
   "studio_tests": [],
@@ -25,5 +24,5 @@
   "metrics": false,
   "interaction_mode": "extended",
   "library": false,
-  "cache_avd": true
+  "cache_avd": false
 }
