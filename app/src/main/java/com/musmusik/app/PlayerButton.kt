@@ -369,6 +369,90 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
         c.drawPath(tile,ink(0xa98251,1.1f))
         c.drawLine(21f,15f,49f,15f,ink(0xffffff,2f))
     }
+    private enum class GlyphStyle { INLAY, ORGANIC, EDITORIAL, LUMINOUS, STITCH, CARVED }
+
+    /**
+     * The controls share semantics, not an identical drawing. Materials affect
+     * only the ink and, for skip, its recognisable triangle-and-bar silhouette.
+     * No additional key body, bitmap or allocation in the animation loop.
+     */
+    private fun glyphStyle(): GlyphStyle = when (material) {
+        "deco","lathe","malachite","marble","ivory","lead","filigree","patina","mercury" -> GlyphStyle.INLAY
+        "seafoam","bubble","sakura","leaf","petals","crystal","pearl","toffee","amber",
+        "lamplight","washi" -> GlyphStyle.ORGANIC
+        "swiss","matte","bauhaus","cement","bakelite","noir","pixel","pigment" -> GlyphStyle.EDITORIAL
+        "cad","plasma","satellite","starlight","tunnel","fiber","sign","dash","glitch","prism","horizon","uv","frost" -> GlyphStyle.LUMINOUS
+        "velvet","cashmere","leather","album","letterpress","wood" -> GlyphStyle.STITCH
+        else -> GlyphStyle.CARVED
+    }
+
+    private fun secondaryPalette(raw: IntArray, selected: Boolean): IntArray {
+        val active = selected || res == R.drawable.heart_filled
+        val primary = ThemeUi.readable(
+            if (active) t.accent else ThemeUi.blend(t.textPrimary,rgb(raw.first()),.62f),
+            t.background, 5.0
+        )
+        if (heart) return intArrayOf(primary,primary)
+        val accentInk = ThemeUi.readable(
+            if (active) ThemeUi.blend(t.accent, t.textPrimary, .30f)
+            else ThemeUi.blend(t.accent, rgb(raw.last()), .4f),
+            t.background, 5.0
+        )
+        return intArrayOf(primary,accentInk)
+    }
+
+    private fun secondaryInk(colors: IntArray, style: GlyphStyle): Paint {
+        val body = colors.first()
+        val edge = colors.last()
+        return when(style) {
+            GlyphStyle.INLAY -> ramp(edge,body,edge,from=27f,to=74f,tilt=18f)
+            GlyphStyle.ORGANIC -> ramp(body,edge,from=24f,to=76f,tilt=-18f)
+            GlyphStyle.EDITORIAL -> ramp(body,body,edge,from=30f,to=70f,tilt=20f)
+            GlyphStyle.LUMINOUS -> ramp(edge,body,edge,from=27f,to=73f,tilt=26f)
+            GlyphStyle.STITCH -> ramp(body,edge,body,from=24f,to=76f,tilt=30f)
+            GlyphStyle.CARVED -> ramp(edge,body,from=24f,to=76f,tilt=-21f)
+        }
+    }
+
+    private fun secondarySkip(mark: Path, bar: Path, style: GlyphStyle) {
+        when(style) {
+            GlyphStyle.INLAY -> {
+                mark.set(polygon(28f,29f,32f,29f,62f,48f,62f,52f,32f,71f,28f,71f))
+                bar.set(polygon(66f,29f,74f,32f,74f,68f,66f,71f))
+            }
+            GlyphStyle.ORGANIC -> {
+                mark.moveTo(28f,36f)
+                mark.cubicTo(28f,27f,31f,26f,37f,30f)
+                mark.lineTo(59f,45f)
+                mark.quadTo(67f,50f,59f,55f)
+                mark.lineTo(37f,70f)
+                mark.cubicTo(31f,74f,28f,73f,28f,64f)
+                mark.quadTo(25f,50f,28f,36f)
+                mark.close()
+                bar.addRoundRect(66f,29f,75f,71f,4.5f,4.5f,Path.Direction.CW)
+            }
+            GlyphStyle.EDITORIAL -> {
+                mark.set(polygon(28f,29f,63f,50f,28f,71f))
+                bar.addRect(67f,29f,74f,71f,Path.Direction.CW)
+            }
+            GlyphStyle.LUMINOUS -> {
+                mark.set(polygon(29f,30f,62f,50f,29f,70f))
+                bar.addRoundRect(68f,28f,74f,72f,2.4f,2.4f,Path.Direction.CW)
+            }
+            GlyphStyle.STITCH -> {
+                mark.moveTo(28f,32f); mark.quadTo(28f,28f,32f,30f)
+                mark.lineTo(62f,48f); mark.quadTo(65f,50f,62f,52f)
+                mark.lineTo(32f,70f); mark.quadTo(28f,72f,28f,68f)
+                mark.close()
+                bar.addRoundRect(66f,30f,74f,70f,1.8f,1.8f,Path.Direction.CW)
+            }
+            GlyphStyle.CARVED -> {
+                mark.set(polygon(26f,33f,31f,28f,62f,47f,63f,52f,30f,72f,27f,67f))
+                bar.set(polygon(67f,30f,74f,28f,75f,69f,68f,71f))
+            }
+        }
+    }
+
     private fun glyph(context: Context, selected: Boolean, mounted: Boolean, keyInk: IntArray?) {
         val light = ThemeCustomization.luminance(t.background) > .43
         val darkInk = if (mounted) material in listOf("lamplight","seafoam","lathe","ivory") else light
@@ -387,17 +471,12 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             material=="velvet" -> intArrayOf(0xffd786,0xfff1d4,0xffd397,0xf1ad63)
             else -> gold
         }
-        // Preserve the finish's hue, lift only unmounted glyphs which are too
-        // close to the theme's reference background. Mounted glyphs use their material palette.
-        val glyphColor = ThemeUi.readable(
-            if (selected || res == R.drawable.heart_filled) t.accent
-            else ThemeUi.blend(t.textPrimary, rgb(rawPalette.first()), if (skip) .40f else .20f),
-            t.background, 4.5
-        )
-        // At this scale engraved gradients read as visual noise. Keep a material
-        // edge on Play, but the action symbols are solid, high-contrast ink.
-        val palette = if (mounted) rawPalette else intArrayOf(glyphColor,glyphColor)
+        // Both stops of the restrained material treatment are checked against
+        // the scene skin; selected controls keep their explicit accent marker.
+        val style = glyphStyle()
+        val palette = if (mounted) rawPalette else secondaryPalette(rawPalette,selected)
         val mark = Path()
+        val skipBar = Path()
         val soft = material in listOf("lamplight","seafoam","petals","washi","velvet","bubble","leaf","sakura","pebble","wood","frost","mercury","pearl","crystal","uv","toffee","wash","fiber","plasma")
         val ocean = material=="seafoam"
         when {
@@ -416,7 +495,8 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
                 if (res==R.drawable.ic_prev) c.scale(-1f,1f,50f,50f)
                 if (material=="petals" && main) c.scale(.72f,.72f,50f,50f)
                 if (skip) c.scale(if(mounted) .98f else 1.18f,if(mounted) .98f else 1.18f,50f,50f)
-                if (res==R.drawable.ic_pause) {
+                if (skip && !mounted) secondarySkip(mark,skipBar,style)
+                else if (res==R.drawable.ic_pause) {
                     val r = if (soft) 4f else 1f
                     for(x in listOf(34f,55f)) mark.addRoundRect(x,31f,x+11f,69f,r,r,Path.Direction.CW)
                 } else {
@@ -455,18 +535,38 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
         val pen = if(outline) 5.2f else 0f
         if (path) {
             val underInk = if (light && !mounted) 0xfaf8f2 else 0x100811
+            val outlineSkip = skip && !mounted && style == GlyphStyle.LUMINOUS
             c.save()
             c.translate(0f,if(mounted) 1.9f else 1.1f)
-            c.drawPath(mark,if (outline) ink(underInk,pen+2,126) else solid(underInk,135))
+            c.drawPath(mark,if (outline || outlineSkip) ink(underInk,if(outline) pen+2 else 5.5f,126) else solid(underInk,135))
+            if (!skipBar.isEmpty) c.drawPath(skipBar,solid(underInk,135))
             c.restore()
             if (main) worldEdge(mark,outline)
-            val pigment = ramp(*palette,from=24f,to=76f,tilt=9f)
-            if (outline || (!heart && material in listOf("cad","starlight","tunnel","uv","horizon"))) {
+            val pigment = if (mounted || heart) ramp(*palette,from=24f,to=76f,tilt=9f)
+                else secondaryInk(palette,style)
+            if (outline || outlineSkip || (main && material in listOf("cad","starlight","tunnel","uv","horizon"))) {
                 pigment.style = Paint.Style.STROKE
                 pigment.strokeWidth = if(outline) pen else if (main) 3.2f else 4.7f
                 if(material=="pixel") pigment.strokeJoin=Paint.Join.MITER
             }
             c.drawPath(mark,pigment)
+            if (!skipBar.isEmpty) c.drawPath(skipBar,solid(palette.last()))
+            if (!mounted && skip && !skipBar.isEmpty) {
+                // A single bevel or seam inside the action, never around it.
+                c.save()
+                c.clipPath(mark)
+                when(style) {
+                    GlyphStyle.INLAY -> c.drawLine(30f,33f,30f,67f,ink(palette.last(),2.1f))
+                    GlyphStyle.STITCH -> {
+                        val seam = ink(palette.last(),1.5f)
+                        seam.pathEffect = DashPathEffect(floatArrayOf(3f,3f),0f)
+                        c.drawLine(32f,35f,32f,65f,seam)
+                        seam.pathEffect = null
+                    }
+                    else -> Unit
+                }
+                c.restore()
+            }
             if (main && !outline) { detailStudioMark(mark); worldDetail(mark) }
             if (main && !outline && ocean) {
                 c.save()
@@ -497,8 +597,14 @@ internal class KeyPainter(val c: Canvas, val t: AppTheme, val res: Int) {
             icon.setTint(if(light) 0x53ffffff else 0x90000000.toInt())
             icon.draw(c)
             c.restore()
-            icon.setTint(glyphColor)
+            val layer = c.saveLayer(0f,0f,100f,100f,null)
+            icon.setTint(Color.WHITE)
             icon.draw(c)
+            val pigment = secondaryInk(palette,style)
+            pigment.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            c.drawRect(0f,0f,100f,100f,pigment)
+            pigment.xfermode = null
+            c.restoreToCount(layer)
         }
         if (selected) {
             val color = ThemeUi.readable(t.accent, t.background, 4.5)

@@ -278,6 +278,68 @@ class StudioRenderTest {
         }
     }
 
+    @Test fun secondaryMaterialGlyphsStayDistinctAndUnboxed() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val side = 116
+        fun key(t: AppTheme, icon: Int, selected: Boolean = false): Bitmap =
+            Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888).also {
+                KeyArt.draw(Canvas(it),app,t,icon,58f,58f,side.toFloat(),selected)
+            }
+        fun silhouette(bitmap: Bitmap): BooleanArray {
+            val pixels = IntArray(side*side)
+            bitmap.getPixels(pixels,0,side,0,0,side,side)
+            return BooleanArray(pixels.size) { pixels[it] ushr 24 >= 128 }
+        }
+        fun assertUnboxed(id: String, bitmap: Bitmap) {
+            val pixels = IntArray(side*side)
+            bitmap.getPixels(pixels,0,side,0,0,side,side)
+            val opaque = pixels.count { it ushr 24 >= 245 }
+            assertTrue(id,opaque > 40 && opaque < side*side*.38f)
+            assertEquals(id,0,bitmap.getPixel(7,7) ushr 24)
+            assertEquals(id,0,bitmap.getPixel(side-8,side-8) ushr 24)
+        }
+        // Six finishes, deliberately identical world palette. Differences must
+        // survive without merely recolouring the same next/previous character.
+        val nextShapes = mutableListOf<BooleanArray>()
+        for (id in listOf("p01","p13","p06","p26","p47","p49")) {
+            val preset = requireNotNull(ThemeCatalog.byId(id))
+            val t = preset.copy(background=0xff12151b.toInt(),backgroundEnd=0xff12151b.toInt(),
+                surface=0xff242832.toInt(),textPrimary=0xfff1f1f1.toInt(),textSecondary=0xffc7c7c7.toInt(),
+                accent=0xff7ac4e8.toInt(),accentSecondary=0xffd5a5a9.toInt(),
+                buttonBg=0xff343b48.toInt(),buttonIcon=0xfff1f1f1.toInt())
+            val next = key(t,R.drawable.ic_next)
+            val prev = key(t,R.drawable.ic_prev)
+            assertUnboxed("$id next",next)
+            assertUnboxed("$id previous",prev)
+            val nextMask = silhouette(next)
+            assertFalse("$id previous/next",nextMask.contentEquals(silhouette(prev)))
+            assertTrue("$id material silhouette",nextShapes.none { it.contentEquals(nextMask) })
+            nextShapes.add(nextMask)
+            next.recycle(); prev.recycle()
+
+            val utility = listOf(R.drawable.ic_shuffle,R.drawable.ic_repeat,
+                R.drawable.ic_repeat_one,R.drawable.ic_queue,R.drawable.ic_stop).map { icon ->
+                key(t,icon).also { assertUnboxed("$id utility/$icon",it) }
+            }
+            val utilityMasks = utility.map { silhouette(it) }
+            for (i in utilityMasks.indices) {
+                for (j in 0 until i) {
+                    assertFalse("$id canonical action $i/$j",utilityMasks[i].contentEquals(utilityMasks[j]))
+                }
+            }
+            val selected = key(t,R.drawable.ic_repeat,true)
+            assertFalse("$id visible active repeat",utility[1].sameAs(selected))
+            utility.forEach { it.recycle() }; selected.recycle()
+            val empty = key(t,R.drawable.heart_empty)
+            val filled = key(t,R.drawable.heart_filled)
+            assertEquals(id,0,empty.getPixel(58,58) ushr 24)
+            assertTrue(id,(filled.getPixel(58,58) ushr 24)>120)
+            assertEquals(id,0,filled.getPixel(7,7) ushr 24)
+            empty.recycle(); filled.recycle()
+        }
+        assertEquals(6,nextShapes.size)
+    }
+
     @Test fun collectionMaterialsAndSignalsRemainIndependent() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val known = ThemeChoices.visualizers.map { it.first }.toSet()
