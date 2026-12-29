@@ -1,27 +1,29 @@
 {
-  "build_run_id": 52414874662,
-  "target_sha": "7c86f67ff4f2dfde57231eb379d2595e49005907",
-  "target_branch": "design/dot-rework-afded5a",
+  "build_run_id": 52636503107,
+  "target_sha": "d2b8fed457d64871c40aee7ef0a396df07057e72",
+  "target_branch": "design/dot-individual-7c86f67",
   "scope": "focused",
   "parts": [
-    "retest"
+    "catalog",
+    "retest",
+    "materials"
   ],
   "studio": true,
-  "studio_tests": [
-    "com.musmusik.app.StudioRenderTest.secondaryMaterialGlyphsStayDistinctAndUnboxed",
-    "com.musmusik.app.StudioRenderTest.luxuryLightIsConfinedToTheIconAndMovesOnSmallKeys",
-    "com.musmusik.app.StudioRenderTest.collectionMaterialsAndSignalsRemainIndependent"
-  ],
+  "studio_tests": [],
   "api_level": 30,
   "theme_ids": [
-    "p02",
+    "p01",
     "p13",
-    "p26",
-    "p47"
+    "p40",
+    "p49",
+    "lofi"
+  ],
+  "visual_theme_ids": [
+    "summer"
   ],
   "theme_press": true,
   "metrics": false,
-  "interaction_mode": "none",
+  "interaction_mode": "extended",
   "library": false,
   "cache_avd": true
 }
