@@ -248,7 +248,14 @@ jobs:
           gradle-version: '8.5'
       - name: Unit tests and native graphics
         working-directory: candidate
-        run: gradle --init-script studio-tests.gradle testDebugUnitTest
+        run: |
+          set -euo pipefail
+          filters=()
+          while IFS= read -r name; do
+            [[ "$name" =~ ^com\.musmusik\.app\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)?$ ]]
+            filters+=(--tests "$name")
+          done < <(jq -r '.studio_tests // [] | .[]' ../qa/request.json)
+          gradle --init-script studio-tests.gradle testDebugUnitTest "${filters[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

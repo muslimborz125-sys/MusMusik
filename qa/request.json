@@ -1,33 +1,30 @@
 {
-  "build_run_id": 52411417987,
-  "target_sha": "9a3887bdb6c8b53e0a8903a91d0a9915d92822a6",
+  "build_run_id": 52413660149,
+  "target_sha": "261a7bee846c4c88006bf1f7ac8b3a1f59be7152",
   "target_branch": "design/dot-rework-afded5a",
   "scope": "focused",
   "parts": [
-    "catalog",
-    "targeted"
+    "retest"
   ],
-  "library": false,
-  "api_level": 30,
-  "theme_press": true,
   "studio": true,
-  "visual_theme_ids": [
-    "p49",
-    "lofi",
-    "p13"
+  "studio_tests": [
+    "com.musmusik.app.AtelierTest.preserveTheSubjectOfTheScene",
+    "com.musmusik.app.NativePolishTest.narrowSceneLabelsAndTransport",
+    "com.musmusik.app.StudioRenderTest.monochromeAndNoirKeepRealAlbumColoursAtBottomRight"
   ],
-  "interaction_checks": [
-    "pause-resume",
-    "seek",
-    "mini-player",
-    "library-navigation",
-    "search",
-    "settings-navigation",
-    "independent-library-theme",
-    "component-mix",
-    "appearance-persistence",
-    "custom-editor-export-import"
+  "api_level": 30,
+  "theme_ids": [
+    "p07",
+    "p24"
   ],
-  "compact_probe": true,
+  "theme_press": false,
+  "metrics": false,
+  "device": {
+    "width": 540,
+    "height": 960,
+    "density": 240
+  },
+  "interaction_mode": "none",
+  "library": false,
   "cache_avd": true
 }
