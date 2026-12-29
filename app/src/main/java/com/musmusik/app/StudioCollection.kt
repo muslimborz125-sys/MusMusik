@@ -58,7 +58,7 @@ object StudioCollection {
                 "p02" -> t.copy(playerLayout = DECK, visualizer = "meter", progressStyle = "minimal_line", glow = false)
                 "p03" -> t.scene("f0", "hero", "silk_rings", "glass", "frame", "art", "display")
                 "p04" -> t.scene("f1", "split", "mineral", "moving", "gem", "cards", "display")
-                "p05" -> t.copy(playerLayout = TYPE, decoration = "none", texture = "paper", glow = false)
+                "p05" -> t.copy(playerLayout = TYPE, visualizer = "champagne_bubbles", decoration = "none", texture = "paper", glow = false)
                 "p06" -> t.copy(playerLayout = TYPE, libraryLayout = "minimal", coverSize = "large", coverScale = 110, background = 0xfffafaf8.toInt(), backgroundEnd = 0xffe6e7e5.toInt(), decoration = "none", backgroundStyle = "neutral", glow = false)
                 "p07" -> t.copy(playerLayout = SCENE, backgroundStyle = "silver_lines", visualizer = "silver_thread", decoration = "none", coverSize = "large", coverScale = 118)
                 "p08" -> t.copy(playerLayout = "minimal", coverSize = "large", coverScale = 123, libraryLayout = "list", typography = "serif", decoration = "none")
@@ -75,13 +75,13 @@ object StudioCollection {
                     .copy(accent = 0xffffc588.toInt(), accentSecondary = 0xff94beff.toInt(), buttonBg = 0xffffc588.toInt())
                 "p18" -> t.scene("g4", SCENE, "star_map", "neon", "floating", "minimal", "mono", "stars")
                 "p19" -> t.scene("c2", SCENE, "curtains", "moving", "glass", "gallery", "sans", "stars").copy(coverSize = "large")
-                "p20" -> t.scene("d0", GALLERY, "brush", "thick", "art_oil", "art", "display")
-                "p21" -> t.scene("d1", "magazine", "brush", "wave_animated", "art_watercolor", "gallery", "serif")
+                "p20" -> t.scene("d0", GALLERY, "impasto", "thick", "art_oil", "art", "display")
+                "p21" -> t.scene("d1", "magazine", "watercolour", "wave_animated", "art_watercolor", "gallery", "serif")
                 "p22" -> t.scene("d2", SCENE, "brush", "thin", "enso", "minimal", "serif")
                 "p23" -> t.scene("d3", "circle", "diamond_pattern", "glow", "art_stained", "grid", "serif")
                 "p24" -> t.scene("f2", TYPE, "portico", "thin", "plain", "list", "display")
                 "p25" -> t.scene("f3", "poster", "frequency_band", "blocks", "plain", "compact", "russo").copy(buttonShape = "square")
-                "p26" -> t.copy(playerLayout = DECK, visualizer = "spatial_3d", progressStyle = "blocks_dynamic")
+                "p26" -> t.copy(playerLayout = DECK, visualizer = "drafting", progressStyle = "blocks_dynamic")
                 "p27" -> t.copy(name = "Gothic Cathedral", playerLayout = ORBIT, backgroundStyle = "vaults",
                     background = 0xff14151b.toInt(), backgroundEnd = 0xff30313b.toInt(), surface = 0xff30313b.toInt(),
                     textSecondary = 0xffc1c3cf.toInt(), accent = 0xffd5d6de.toInt(), accentSecondary = 0xff898c9b.toInt(),
@@ -89,7 +89,7 @@ object StudioCollection {
                     typography = "display", decoration = "none", controlsAlign = "center", coverStyle = "lancet")
                 "p28" -> t.scene("g0", SLEEVE, "off", "thin", "vinyl", "gallery", "serif")
                 "p29" -> t.scene("e0", REACTOR, "spatial_3d", "neon", "art_grad_overlay", "grid", "mono")
-                "p30" -> t.scene("g1", "cassette", "meter", "blocks_dynamic", "tape_deck", "compact", "mono")
+                "p30" -> t.scene("g1", "cassette", "tape_levels", "blocks_dynamic", "tape_deck", "compact", "mono")
                 "p31" -> t.scene("e1", STATION, "quanta", "blocks", "plain", "grid", "russo")
                     .copy(background = 0xff160d2b.toInt(), backgroundEnd = 0xff100c20.toInt(),
                         surface = 0xff27183e.toInt(), textPrimary = 0xfffff4ff.toInt(), textSecondary = 0xffcbb9f3.toInt(),
@@ -103,13 +103,13 @@ object StudioCollection {
                     .copy(accent = 0xff69c8ff.toInt(),accentSecondary = 0xfff45a59.toInt(),buttonBg = 0xffc93733.toInt())
                 "p36" -> t.scene("e4", SCENE, "off", "thin", "print", "minimal", "display")
                 "p37" -> t.scene("e5", SCENE, "reflection", "gradient", "art_grad_overlay", "gallery", "serif")
-                "p38" -> t.scene("e6", SCENE, "liquid", "wave", "floating", "art", "rounded")
+                "p38" -> t.scene("e6", SCENE, "dream_veil", "wave", "floating", "art", "rounded")
                 "p39" -> t.scene("e7", SCENE, "ridge", "moving", "cinema", "grid", "sans")
                 "p40" -> t.scene("d7", "glass", "liquid", "glass", "glass", "cards", "rounded")
                 "p41" -> t.copy(playerLayout = ORBIT, visualizer = "facets", coverStyle = "gem", decoration = "none")
                 "p42" -> t.scene("g5", SCENE, "syrup", "pulse", "circle", "grid", "rounded")
                 "p43" -> t.copy(playerLayout = IMMERSIVE, buttonShape = "rounded", dynamicCover = true, visualizer = "ambient")
-                "p44" -> t.scene("d6", SCENE, "wave", "minimal_line", "frame", "list", "display").copy(buttonShape = "rounded")
+                "p44" -> t.scene("d6", SCENE, "book_pages", "minimal_line", "frame", "list", "display").copy(buttonShape = "rounded")
                 "p45" -> t.copy(name = "Sepia Memories", playerLayout = "hero", coverStyle = "print", backgroundStyle = "paper", decoration = "none", typography = "display", texture = "grain", progressStyle = "blocks")
                 "p46" -> t.scene("f5", "minimal", "rings", "gradient", "circle", "gallery", "serif")
                 "p47" -> t.scene("f6", "split", "loom", "thin", "stitched", "art", "serif").copy(imageOpacity = 72)
@@ -127,7 +127,7 @@ object StudioCollection {
                 buttonIcon = ThemeCustomization.contrastText(accent), cardStyle = "flat"
             ).scene(art, layout, vis, bar, cover, "list", font, particles)
         val additions = listOf(
-            anime("lofi", "Tokyo Lo-Fi", "a1", 0xffffba7b.toInt(), STATION, "wave", "thin", "vinyl", "serif", "rain"),
+            anime("lofi", "Tokyo Lo-Fi", "a1", 0xffffba7b.toInt(), STATION, "rain_glass", "thin", "vinyl", "serif", "rain"),
             anime("coast", "Blue Line", "e3", 0xff92e4ff.toInt(), SCENE, "tide", "gradient", "rounded", "sans"),
             anime("summer", "Sunflower", "g6", 0xffffda63.toInt(), GALLERY, "wind_petals", "thin", "art_organic", "display"),
             anime("matsuri", "Matsuri", "g7", 0xffff907f.toInt(), ORBIT, "festival", "moving", "circle", "serif", "stars")

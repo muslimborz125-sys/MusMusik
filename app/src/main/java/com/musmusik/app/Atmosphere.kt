@@ -10,6 +10,17 @@ internal class Atmosphere {
         // Follow the background when the user mixes it with a different keyboard.
         fun kind(t: AppTheme): String {
             if (t.imageUri.isNotEmpty()) return ""
+            val sceneDecoration = when (t.backgroundStyle) {
+                "scene_b1" -> "petals"
+                "scene_a1","scene_e2","scene_g3" -> "rain"
+                "scene_b0","scene_c1","scene_c2","scene_g4","scene_g7" -> "stars"
+                else -> ""
+            }
+            // An explicitly mixed decorative layer remains independent.
+            if (t.decoration in setOf("rain","stars","petals") && t.decoration != sceneDecoration)
+                return t.decoration
+            if (t.backgroundStyle == "scene_a1") return "rain" // keep cached refracting droplets
+            if (SceneAtmosphere.owns(t.backgroundStyle)) return t.backgroundStyle
             return when (t.decoration) {
                 "rain", "stars", "petals" -> t.decoration
                 else -> when (t.backgroundStyle) {
@@ -29,6 +40,7 @@ internal class Atmosphere {
         }
     }
 
+    private val scenes = SceneAtmosphere()
     private val mist = RadialGradient(0f,0f,1f,0x8bf6f6ff.toInt(),0x00ecebff,Shader.TileMode.CLAMP)
     private val beam = LinearGradient(-1f,0f,1f,0f,intArrayOf(0x00ffffff,0x53fff0c8,0x00ffffff),null,Shader.TileMode.CLAMP)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
@@ -153,6 +165,7 @@ internal class Atmosphere {
         c.save()
         c.scale(scale,scale)
         c.clipRect(0f,0f,400f,h*.63f)
+        if (scenes.draw(c,kind,h,t,theme)) { c.restore(); return }
         when(kind) {
             "rain" -> rain(c,h,t,theme)
             "water" -> water(c,h,t,theme)

@@ -74,3 +74,67 @@ internal fun coverPixels(t: AppTheme, screenW: Float, screenH: Float, density: F
         }
         return base.toInt().coerceIn(dp(42), minOf(limit.toInt(), dp(380)).coerceAtLeast(dp(42)))
     }
+
+/**
+ * Shared physical control hierarchy. A small visual symbol is still a real 48 dp
+ * target. The two skip keys form one balanced transport group with play/pause.
+ * Only their scale, not the artist's material or shape, differs.
+ */
+internal data class TransportGeometry(
+    val play: Int, val skip: Int, val utility: Int = 48, val gap: Int
+) {
+    val width: Int get() = play + 2 * skip + 2 * utility + 4 * gap
+    val skipOffset: Float get() = (play + skip) / 2f + gap
+    val utilityOffset: Float get() = play / 2f + skip + utility / 2f + 2 * gap
+}
+
+internal fun transportGeometry(t: AppTheme, screenDp: Int, compact: Boolean): TransportGeometry {
+    // Match the native nested panel in each composition, not the window width.
+    val outer = when {
+        screenDp < 340 -> 8
+        screenDp <= 360 -> 12
+        else -> 16
+    }
+    val inner = when (t.playerLayout) {
+        AppTheme.LAYOUT_GLASS, AppTheme.LAYOUT_CASSETTE, AppTheme.LAYOUT_VINYL -> 14
+        AppTheme.LAYOUT_COMPACT -> 12
+        StudioCollection.STATION -> 6
+        else -> 0
+    }
+    val available = (screenDp - 2 * (outer + inner)).coerceAtLeast(248)
+    val adjust = when (t.density) {
+        AppTheme.DENSITY_COMPACT -> -4
+        AppTheme.DENSITY_SPACIOUS -> 4
+        else -> 0
+    }
+    val desiredPlay = when {
+        compact && screenDp <= 360 -> 64
+        compact && screenDp >= 430 -> 78
+        compact -> 72
+        screenDp <= 360 -> 78
+        screenDp >= 430 -> 92
+        else -> 84
+    }
+    val desiredSkip = when {
+        compact && screenDp >= 430 -> 58
+        compact -> 54
+        screenDp <= 360 -> 58
+        screenDp >= 430 -> 64
+        else -> 60
+    }
+    var play = (desiredPlay + adjust).coerceIn(60, 96)
+    var skip = (desiredSkip + adjust / 2).coerceIn(52, 66)
+    val utility = 48
+    val preferredGap = if(screenDp < 340) 4 else if(screenDp <= 360) 6 else 8
+    val desired = play + 2 * skip + 2 * utility + 4 * preferredGap
+    // First conserve spacing, then reduce the larger targets evenly; never
+    // convert a utility to a tiny hit box to fit a compact screen.
+    val gap = (preferredGap - (desired - available).coerceAtLeast(0).let { (it + 3) / 4 }).coerceAtLeast(0)
+    val room = available - 2 * utility - 4 * gap
+    while (play + 2 * skip > room && skip > 52) skip--
+    if (play + 2 * skip > room) play = (room - 2 * skip).coerceAtLeast(58)
+    while (play + 2 * skip > room && skip > utility) skip--
+    if (play + 2 * skip > room) play = room - 2 * skip
+    play = play.coerceAtLeast(skip + 4)
+    return TransportGeometry(play, skip, utility, gap)
+}

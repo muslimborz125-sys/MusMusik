@@ -280,6 +280,7 @@ class VisualizerView @JvmOverloads constructor(
     }
 
     private val collection = CollectionSignal()
+    private val individual = IndividualSignal()
     private val bandsBuffer = FloatArray(64)
     private val waveBuffer = FloatArray(64)
     private val silentBuffer = FloatArray(64)
@@ -394,7 +395,8 @@ class VisualizerView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val active = sampleFrame || (playing && !effectsOff && AudioVisualizerEngine.isActive)
-        if (!active && mode != "meter") return
+        val idleInstrument = mode == "meter" || mode == "tape_levels"
+        if (!active && !idleInstrument) return
         val bands = if (sampleFrame) bandsBuffer else if (active) AudioVisualizerEngine.copyBands(64, bandsBuffer) else silentBuffer
         val wave = if (sampleFrame) waveBuffer else if (active) AudioVisualizerEngine.copyWaveform(64, waveBuffer) else silentBuffer
         val gain = theme.signalGain / 100f
@@ -416,7 +418,7 @@ class VisualizerView @JvmOverloads constructor(
         // An open Android session can deliver silence. Hold the spectrum's
         // decorative phase still and leave ambient rain to BackgroundView.
         val audible = sampleFrame || bands.any { it > .001f } || wave.any { abs(it) > .001f }
-        if (!audible && mode != "meter") return
+        if (!audible && !idleInstrument) return
         val t = if (!active || !audible || reducedMotion) 0f else (timeMs % 3600000L) / 1000f * theme.motionSpeed / 100f
         val cx = if (stageCx >= 0f) stageCx else w / 2f
         val cy = if (stageCy >= 0f) stageCy else h / 2f
@@ -426,7 +428,7 @@ class VisualizerView @JvmOverloads constructor(
         val bounded = min(limit, baseR + (limit - baseR) * scale)
         // Do not shrink the entire radial field beneath an opaque cover.
         if (stageRadius < 0 && scale != 1f) {
-            val fit = if (mode == "meter") min(scale, 1f) else scale
+            val fit = if (idleInstrument) min(scale, 1f) else scale
             canvas.scale(min(fit, 1f), fit, cx, cy)
         }
         when (mode) {
@@ -463,7 +465,10 @@ class VisualizerView @JvmOverloads constructor(
             "sand_garden" -> collection.sand(canvas,cx,cy,baseR,bounded,bass,mid,t,accent())
             "tide" -> collection.tide(canvas,w,h,bands,wave,t,accent())
             "wind_petals" -> collection.wind(canvas,w,h,bands,t,accent(),level)
-            "fan_rays" -> collection.fan(canvas,w,h,bands,accent())
+            "fan_rays", "champagne_bubbles", "impasto", "watercolour", "drafting",
+            "book_pages", "rain_glass", "tape_levels", "ridge" ->
+                individual.draw(canvas,mode,w,h,bands,wave,accent(),secondary())
+            "dream_veil" -> individual.dream(canvas,cx,cy,baseR,bounded,bands,accent(),secondary())
             "filaments" -> collection.filaments(canvas,cx,cy,baseR,bounded,bands,bass,t,accent(),secondary())
             "festival" -> collection.festival(canvas,cx,cy,baseR,bounded,bands,t,accent())
             "silk_rings" -> collection.velvet(canvas,cx,cy,baseR,bounded,bass,mid,accent())

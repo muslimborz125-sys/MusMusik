@@ -41,6 +41,10 @@ object ThemeChoices {
 
     val visualizers: List<Pair<String, String>> = listOf(
         "meter" to "Стрелочные индикаторы",
+        "champagne_bubbles" to "Пузырьки шампанского", "impasto" to "Масляные мазки",
+        "watercolour" to "Акварельные пятна", "drafting" to "Чертёж частот",
+        "tape_levels" to "Лампы магнитофона", "book_pages" to "Страницы",
+        "rain_glass" to "Капли на оконном стекле", "dream_veil" to "Жемчужные дуги",
         "loom" to "Частотные нити", "portico" to "Колоннада", "syrup" to "Капли",
         "headlights" to "Световые следы", "reflection" to "Отражение",
         "chrome_arc" to "Стальные дуги", "facets" to "Световые призмы", "jets" to "Струи",

@@ -70,6 +70,95 @@ internal class ArtTrack {
         c.drawLine(0f,0f,width,0f,line(withAlpha(bg,148),5.2f))
         c.drawLine(0f,0f,width,0f,line(muted,3.2f))
         when (key) {
+            "gothic_rail" -> {
+                // Three fine tracery ribs and pointed window arches; neutral ahead of the needle.
+                val n = (width/18f).toInt().coerceAtLeast(4)
+                val step=width/n
+                for(i in 0 until n) {
+                    val u=i*step
+                    path.rewind()
+                    path.moveTo(u,-1f)
+                    path.quadTo(u+step*.11f,-6f,u+step*.5f,-8f)
+                    path.quadTo(u+step*.89f,-6f,u+step,-1f)
+                    c.drawPath(path,line(muted,.9f))
+                }
+                line(a,2.1f).shader=gradient
+                c.drawLine(0f,0f,x,0f,p)
+                c.save()
+                c.clipRect(0f,-10f,x,9f)
+                for(i in 0 until n) {
+                    val u=i*step
+                    path.rewind()
+                    path.moveTo(u,0f)
+                    path.quadTo(u+step*.06f,-6f,u+step*.5f,-8f)
+                    path.quadTo(u+step*.94f,-6f,u+step,0f)
+                    c.drawPath(path,line(withAlpha(fg,205),.87f))
+                    c.drawLine(u,3f,u+step,3f,line(a,.65f))
+                }
+                c.restore()
+            }
+            "cad_measure" -> {
+                // Dimension line under the drafting scale, with a precise cursor above it.
+                for (i in 0..40) {
+                    val u=width*i/40f
+                    c.drawLine(u,-4f,u,if(i%5==0) -10f else -6.5f,
+                        line(if(u<=x) a else muted,if(i%5==0) 1.05f else .65f))
+                }
+                c.drawLine(0f,3.8f,width,3.8f,line(muted,.7f))
+                c.drawLine(0f,0f,x,0f,line(a,2f))
+            }
+            "fiber_line" -> {
+                c.drawLine(0f,-1.7f,width,-1.7f,line(muted,1.3f))
+                c.drawLine(0f,1.7f,width,1.7f,line(muted,1.3f))
+                c.save(); c.clipRect(0f,-10f,x,10f)
+                c.drawLine(0f,-1.7f,width,-1.7f,line(a,1.6f))
+                c.drawLine(0f,1.7f,width,1.7f,line(b,1.6f))
+                for(i in 0..15) {
+                    val u=(i*41f+t*28f)%width
+                    c.drawLine(u-8f,-1.7f,u,-1.7f,line(white,.95f))
+                    c.drawLine(u-8f,1.7f,u,1.7f,line(withAlpha(white,173),.95f))
+                }
+                c.restore()
+            }
+            "violet_drop" -> {
+                // Condensed droplets in a narrow illuminated glass channel.
+                c.drawRoundRect(0f,-4f,width,4f,4f,4f,line(withAlpha(a,94),.85f))
+                c.save(); c.clipRect(0f,-8f,x,8f)
+                fill(white).shader=gradient
+                c.drawRoundRect(0f,-3.3f,width,3.3f,3f,3f,p)
+                val n=(width/17f).toInt().coerceAtLeast(3)
+                for(i in 0..n) {
+                    val u=(i*17f+t*3.2f)%width
+                    c.drawOval(u-1.6f,-2.3f,u+1.6f,.7f,fill(withAlpha(fg,82)))
+                    c.drawCircle(u-.7f,-1.6f,.6f,fill(withAlpha(white,219)))
+                }
+                c.restore()
+            }
+            "dream_cloud" -> {
+                c.save(); c.clipRect(0f,-9f,x,9f)
+                val n=(width/14f).toInt().coerceAtLeast(3)
+                for(i in 0..n) {
+                    val u=i*14f
+                    val y=sin(i*1.41f+t*.6f)*1.8f
+                    val radius=5f+2.6f*sin(i*.88f+t*.42f)
+                    c.drawOval(u-10f,y-radius*.65f,u+10f,y+radius*.65f,fill(withAlpha(a,174)))
+                    c.drawOval(u-6f,y-radius*.75f,u+8f,y+radius*.15f,fill(withAlpha(white,106)))
+                }
+                c.restore()
+            }
+            "bookmark" -> {
+                // Book cloth with a gold seam and fine horizontal leather grain.
+                c.drawRoundRect(0f,-4f,width,4f,1f,1f,fill(withAlpha(bg,230)))
+                c.drawRoundRect(0f,-3.5f,width,3.5f,1f,1f,line(muted,.6f))
+                c.save(); c.clipRect(0f,-7f,x,7f)
+                c.drawRect(0f,-3.3f,width,3.3f,fill(blend(bg,a,.52f)))
+                for(i in 0..(width/7).toInt()) {
+                    val u=i*7f
+                    c.drawLine(u,-2.4f,u+3f,-2.4f,line(withAlpha(a,210),.9f))
+                    c.drawLine(u,2.4f,u+3f,2.4f,p)
+                }
+                c.restore()
+            }
             "sail", "current", "curtain", "lava", "dunes" -> {
                 val fire = key == "lava"
                 val sea = key == "sail"
@@ -269,6 +358,58 @@ internal class ArtTrack {
         val scale = if (dragging && motion) 1.16f else 1f
         c.scale(scale,scale)
         when(key) {
+            "gothic_rail" -> {
+                path.rewind()
+                path.moveTo(0f,-11f)
+                path.quadTo(-8f,-4f,-7f,8f)
+                path.lineTo(7f,8f)
+                path.quadTo(8f,-4f,0f,-11f)
+                path.close()
+                c.drawPath(path,fill(blend(bg,a,.22f)))
+                c.drawPath(path,line(fg,1.3f))
+                c.drawLine(0f,-8f,0f,8f,line(a,.9f))
+                c.drawArc(-4f,-4f,4f,4f,190f,160f,false,line(b,1.1f))
+            }
+            "cad_measure" -> {
+                c.drawLine(0f,-11f,0f,11f,line(fg,1.35f))
+                c.drawRect(-6f,-5f,6f,5f,line(a,.9f))
+                path.rewind()
+                path.moveTo(-2.8f,-10f);path.lineTo(2.8f,-10f);path.lineTo(0f,-6f);path.close()
+                c.drawPath(path,fill(a))
+                c.drawLine(-10f,0f,-4f,0f,line(fg,.8f))
+                c.drawLine(4f,0f,10f,0f,p)
+            }
+            "fiber_line" -> {
+                c.drawCircle(0f,0f,9f,fill(withAlpha(a,63)))
+                c.drawRoundRect(-3.8f,-10f,3.8f,10f,3.8f,3.8f,fill(bg))
+                c.drawRoundRect(-3.8f,-10f,3.8f,10f,3.8f,3.8f,line(a,1.3f))
+                c.drawLine(0f,-6f,0f,6f,line(white,1.5f))
+            }
+            "violet_drop" -> {
+                path.rewind()
+                path.moveTo(0f,-10f)
+                path.cubicTo(4f,-5f,8f,1f,6f,5f)
+                path.cubicTo(3f,12f,-6f,9f,-7f,3f)
+                path.cubicTo(-8f,0f,-4f,-7f,0f,-10f)
+                c.drawPath(path,fill(blend(a,b,.55f)))
+                c.drawPath(path,line(withAlpha(white,219),1.1f))
+                c.drawOval(-4.6f,-2.8f,-2.2f,1f,fill(withAlpha(white,218)))
+            }
+            "dream_cloud" -> {
+                c.drawCircle(0f,0f,8.5f,fill(blend(a,b,.55f)))
+                c.drawCircle(0f,0f,8.5f,line(withAlpha(white,230),1f))
+                c.drawOval(-4.7f,-5.7f,2.3f,-.5f,fill(withAlpha(white,205)))
+                c.drawArc(-6f,-5f,6f,7f,14f,105f,false,line(withAlpha(b,170),1.2f))
+            }
+            "bookmark" -> {
+                path.rewind()
+                path.moveTo(-5f,-10f);path.lineTo(5f,-10f);path.lineTo(5f,11f)
+                path.lineTo(0f,7f);path.lineTo(-5f,11f);path.close()
+                c.drawPath(path,fill(blend(bg,a,.55f)))
+                c.drawPath(path,line(a,1.1f))
+                c.drawLine(-2.8f,-8f,-2.8f,6.4f,line(withAlpha(fg,175),.8f))
+                c.drawLine(2.8f,-8f,2.8f,6.4f,p)
+            }
             "fluid","silver","candy","current" -> {
                 val metal = key=="silver"
                 val color = when(key) {
@@ -335,7 +476,39 @@ internal class ArtTrack {
                 c.drawCircle(0f,0f,4f,fill(b))
                 c.drawCircle(0f,0f,1.6f,fill(white))
             }
-            "vine","fern","oil","wash" -> {
+            "oil" -> {
+                c.rotate(33f)
+                c.drawRoundRect(-3.3f,-2f,3.3f,10f,1.5f,1.5f,fill(0xffc28e43.toInt()))
+                c.drawRect(-3.6f,-5f,3.6f,-1.2f,fill(0xffb3a28a.toInt()))
+                path.rewind()
+                path.moveTo(-3.6f,-4f); path.quadTo(-5.4f,-6f,-2.4f,-11f)
+                path.quadTo(5.2f,-10f,3.6f,-4f); path.close()
+                c.drawPath(path,fill(a));c.drawPath(path,line(withAlpha(fg,211),.8f))
+                c.drawLine(-1.6f,-8.8f,-.3f,-4.8f,line(b,.9f))
+            }
+            "wash" -> {
+                path.rewind()
+                for(i in 0..36) {
+                    val z=2*PI.toFloat()*i/36f
+                    val r=7.6f+1.1f*sin(3*z)+.8f*cos(5*z)
+                    if(i==0) path.moveTo(r*cos(z),r*sin(z)) else path.lineTo(r*cos(z),r*sin(z))
+                }
+                path.close()
+                c.drawPath(path,fill(withAlpha(a,212)))
+                c.drawPath(path,line(withAlpha(fg,148),.85f))
+                c.drawOval(-5f,-5.2f,1f,.1f,fill(withAlpha(white,170)))
+            }
+            "fern" -> {
+                c.rotate(-42f)
+                c.drawLine(0f,-10f,0f,10f,line(fg,1.2f))
+                for(i in 0..3) {
+                    val y=-7f+i*4f
+                    val size=3.1f+i*.65f
+                    c.drawOval(-size,y-1.5f,0f,y+1.5f,fill(a))
+                    c.drawOval(0f,y-1.5f,size,y+1.5f,fill(b))
+                }
+            }
+            "vine" -> {
                 c.rotate(-36f)
                 c.drawOval(-9f,-5f,9f,5f,fill(a))
                 c.drawOval(-9f,-5f,9f,5f,line(fg,1.4f))
@@ -393,7 +566,17 @@ internal class ArtTrack {
                 c.drawRoundRect(-5f,-10f,5f,10f,1.2f,1.2f,fill(if (key=="sumi") 0xffc3261c.toInt() else a))
                 c.drawLine(0f,-7f,0f,7f,line(ThemeCustomization.contrastText(p.color),if (key=="film") 2.4f else 1.6f))
             }
-            "emerald","inlay","cord","panes","spectrum_light","bau" -> {
+            "inlay" -> {
+                c.rotate(45f)
+                c.drawRect(-7.3f,-7.3f,7.3f,7.3f,fill(bg))
+                c.drawRect(-6.3f,-6.3f,6.3f,6.3f,fill(0xfff9d68e.toInt()))
+                path.rewind();path.moveTo(-5.6f,-5.6f);path.lineTo(5.6f,-5.6f)
+                path.lineTo(0f,0f);path.close();c.drawPath(path,fill(0xfffff6d5.toInt()))
+                path.rewind();path.moveTo(5.6f,5.6f);path.lineTo(-5.6f,5.6f)
+                path.lineTo(0f,0f);path.close();c.drawPath(path,fill(0xffae6d28.toInt()))
+                c.drawRect(-6f,-6f,6f,6f,line(0xffffecc3.toInt(),.7f))
+            }
+            "emerald","cord","panes","spectrum_light","bau" -> {
                 c.rotate(45f)
                 c.drawRect(-6.8f,-6.8f,6.8f,6.8f,fill(bg))
                 c.drawRect(-6f,-6f,6f,6f,fill(fg))

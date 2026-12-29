@@ -177,8 +177,10 @@ class ThemePreviewView @JvmOverloads constructor(
             bg.draw(c)
             c.restore()
         }
+        val transport = transportGeometry(t, 360, h < 700f ||
+            layout == StudioCollection.TYPE || (layout == StudioCollection.SCENE &&
+                t.backgroundStyle in setOf("silver_lines","scene_e4","scene_d2")))
         fun controls(cx: Float, cy: Float, scale: Float) {
-            val r = 36f * scale
             val main = reusableFace ?: Transport.face(t, true, 1f).also { reusableFace = it }
             val other = reusableSide ?: Transport.face(t, false, 1f).also { reusableSide = it }
             fun key(res: Int, x: Float, size: Float, symbol: Float) {
@@ -186,15 +188,32 @@ class ThemePreviewView @JvmOverloads constructor(
                     KeyArt.draw(c,context,t,res,x,cy,size)
                     return
                 }
-                val primary = res == R.drawable.ic_play
+                val primary = res == R.drawable.ic_play || res == R.drawable.ic_pause ||
+                    (!t.isStandard && (res == R.drawable.ic_prev || res == R.drawable.ic_next))
                 material(if (primary) main else other, x-size/2f, cy-size/2f, size, size, 1f)
                 icon(res, x, cy, symbol, if (primary) ThemeUi.readable(t.buttonIcon, t.buttonBg) else t.textPrimary)
             }
-            key(if (running && KeyArt.supports(t)) R.drawable.ic_pause else R.drawable.ic_play, cx, r*2, r)
-            key(R.drawable.ic_prev, cx - 67*scale, 52*scale, 25*scale)
-            key(R.drawable.ic_next, cx + 67*scale, 52*scale, 25*scale)
-            key(R.drawable.ic_shuffle, cx - 118*scale, 46*scale, 23*scale)
-            key(R.drawable.ic_repeat, cx + 118*scale, 46*scale, 23*scale)
+            key(if (running && KeyArt.supports(t)) R.drawable.ic_pause else R.drawable.ic_play,
+                cx, transport.play*scale, transport.play*.5f*scale)
+            val skipOffset = transport.skipOffset*scale
+            key(R.drawable.ic_prev, cx-skipOffset, transport.skip*scale, transport.skip*.5f*scale)
+            key(R.drawable.ic_next, cx+skipOffset, transport.skip*scale, transport.skip*.5f*scale)
+            val utilityOffset = transport.utilityOffset*scale
+            key(R.drawable.ic_shuffle, cx-utilityOffset, transport.utility*scale, transport.utility*.46f*scale)
+            key(R.drawable.ic_repeat, cx+utilityOffset, transport.utility*scale, transport.utility*.46f*scale)
+        }
+        fun controlCenter(): Float {
+            val edge = when (layout) {
+                AppTheme.LAYOUT_GLASS, AppTheme.LAYOUT_VINYL, AppTheme.LAYOUT_CASSETTE -> 26f
+                AppTheme.LAYOUT_COMPACT -> 24f
+                StudioCollection.STATION -> 18f
+                else -> 12f
+            }
+            return when(t.controlsAlign) {
+                AppTheme.ALIGN_START -> edge + transport.width/2f
+                AppTheme.ALIGN_END -> w - edge - transport.width/2f
+                else -> w/2f
+            }
         }
         val list = component == "libraryLayout"
         val linear = linearVis(t.visualizer)
@@ -216,7 +235,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 vis(12f, (h - vh) / 2f, 336f, vh)
             }
             component == "buttonShape" || component == "controlsAlign" || component == "controlFinish" -> {
-                val cx = when (t.controlsAlign) { "start" -> 139f; "end" -> 221f; else -> 180f }
+                val cx = controlCenter()
                 controls(cx, h * .5f, 1f)
             }
             component == "typography" -> {
@@ -321,7 +340,7 @@ class ThemePreviewView @JvmOverloads constructor(
                     else -> min(natural,stage)
                 }
                 val topControls = t.controlsPosition == "top"
-                val cx = when(t.controlsAlign) { "start" -> 149f; "end" -> 211f; else -> 180f }
+                val cx = controlCenter()
                 val cy = when {
                     topControls -> 96f
                     reactor || layout==StudioCollection.TYPE -> h-168
@@ -388,11 +407,11 @@ class ThemePreviewView @JvmOverloads constructor(
                 ink.clearShadowLayer()
                 if (titleHeart) secondary(R.drawable.heart_empty, w-36f, titleY+6)
                 else secondary(R.drawable.heart_empty,97f,h-34f)
-                icon(R.drawable.ic_sleep_timer,148f,h-34f,17f,sideTint)
-                text("Таймер",162f,h-29f,74f,14f,false,sideTint)
+                icon(R.drawable.ic_sleep_timer,149f,h-34f,16f,sideTint)
+                text("Таймер",161f,h-30f,62f,12f,false,sideTint)
                 secondary(R.drawable.ic_stop,262f,h-34f)
                 if (linear) {
-                    val vh = if(t.visualizer=="meter") 49f else 32f
+                    val vh = when(t.visualizer) { "meter" -> 49f; "tape_levels" -> 42f; else -> 32f }
                     when {
                         reactor -> vis(x+stage+12,y+stage*.22f,w-x-stage-29f,vh)
                         t.backgroundStyle=="silver_lines" && sideText -> vis(23f,y-vh-2f,w-46,vh)
@@ -407,7 +426,7 @@ class ThemePreviewView @JvmOverloads constructor(
                 val seconds = (225*fraction).toInt()
                 text("${seconds/60}:${(seconds%60).toString().padStart(2,'0')}",clockX,clockY,47f,13f,false,t.textPrimary)
                 text("3:45",w-clockX-31f,clockY,47f,13f,false,t.textPrimary)
-                controls(cx,cy,when(t.density){ "compact" -> .9f; "spacious" -> 1.05f; else -> 1f })
+                controls(cx,cy,1f)
             }
         }
         c.restore()
@@ -420,10 +439,10 @@ class ThemePreviewView @JvmOverloads constructor(
             if(t.hasDial) {
                 val diameter = 122f
                 art(16f,79f,diameter)
-                controls(240f,142f,.68f)
+                controls(240f,142f,min(.68f,194f/transport.width))
             } else {
                 seek(14f,69f,318f,50f)
-                controls(173f,167f,1.04f)
+                controls(173f,167f,min(1.04f,318f/transport.width))
             }
         }
         c.restore()

@@ -20,10 +20,11 @@ internal object TouchFeedback {
     const val PACK = "studio_fx_pack"
     const val FIRM = "studio_firm_haptics"
     val packs = listOf("По материалу", "Механика", "Фарфор", "Бумага", "Электроника")
-    private const val RATE = 24000
-    private val worker = Executors.newFixedThreadPool(2)
-    private val slots = Semaphore(2)
-    private val cache by lazy { android.util.LruCache<String, ShortArray>(16) }
+    private const val RATE = MaterialSound.SAMPLE_RATE
+    private val worker = Executors.newSingleThreadExecutor()
+    // Never layer rapid taps over one another. Keep the existing music-mute option.
+    private val slots = Semaphore(1)
+    private val cache by lazy { android.util.LruCache<String, ShortArray>(24) }
 
     internal fun pack(finish: String): Int = when(finish) {
         "glaze", "crystal", "malachite", "sakura", "prism", "seafoam", "bubble", "pearl", "lead" -> 2
@@ -75,8 +76,11 @@ internal object TouchFeedback {
             var output: AudioTrack? = null
             try {
                 val key = "${choice ?: finish}/$strong"
-                val data = cache.get(key) ?: (profile?.voice?.pcm(profile.hz,strong)
-                    ?: transient(choice ?: pack(finish),strong)).also { cache.put(key,it) }
+                val data = cache.get(key) ?: (
+                    (if (choice == null) MaterialSound.pcm(finish, strong) else null)
+                    ?: profile?.voice?.pcm(profile.hz,strong)
+                    ?: transient(choice ?: pack(finish),strong)
+                ).also { cache.put(key,it) }
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())

@@ -555,14 +555,15 @@ class MainActivity : AppCompatActivity() {
         val ink = if(active) ThemeCustomization.contrastText(t.accent)
             else ThemeUi.readable(t.textPrimary,t.background,4.5)
         timerButton.background = android.graphics.drawable.InsetDrawable(
-            KeyArt.timer(t, active, resources.displayMetrics.density), 0, dp(6), 0, dp(6))
+            KeyArt.timer(t, active, resources.displayMetrics.density), 0, dp(10), 0, dp(10))
         timerButton.setTextColor(ink)
         timerButton.elevation = 0f
         val clock = androidx.appcompat.content.res.AppCompatResources
             .getDrawable(this, R.drawable.ic_sleep_timer)?.mutate()
         clock?.setTint(ink)
-        timerButton.setCompoundDrawablesRelativeWithIntrinsicBounds(clock,null,null,null)
-        timerButton.compoundDrawablePadding = dp(6)
+        clock?.setBounds(0, 0, dp(16), dp(16))
+        timerButton.setCompoundDrawablesRelative(clock,null,null,null)
+        timerButton.compoundDrawablePadding = dp(4)
     }
 
     private fun updateTimerUi() {
@@ -702,10 +703,11 @@ class MainActivity : AppCompatActivity() {
         }
         timerButton = TextView(this).apply {
             text = "Таймер"
-            textSize = 13f
+            textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(dp(12), 0, dp(12), 0)
+            setPadding(dp(8), 0, dp(8), 0)
             minHeight = dp(48)
+            minWidth = dp(48)
             setSingleLine(true)
             isSoundEffectsEnabled = false
             setOnClickListener {
@@ -715,8 +717,8 @@ class MainActivity : AppCompatActivity() {
         }
         secondaryRow.addView(btnHeart, LinearLayout.LayoutParams(dp(48), dp(48)))
         secondaryRow.addView(timerButton, LinearLayout.LayoutParams(WRAP, WRAP).apply {
-            marginStart = dp(12)
-            marginEnd = dp(12)
+            marginStart = dp(8)
+            marginEnd = dp(8)
         })
         secondaryRow.addView(btnStop, LinearLayout.LayoutParams(dp(48), dp(48)))
 
@@ -778,6 +780,7 @@ class MainActivity : AppCompatActivity() {
     private fun barHeightDp(t: AppTheme): Int {
         val short = compactComposition()
         if(t.visualizer=="meter") return if(short && t.controlFinish=="bakelite") 64 else 88
+        if(t.visualizer=="tape_levels") return if(short || isNarrow()) 42 else 54
         if(short && t.visualizer=="vaults") return 29
         if (resources.configuration.fontScale >= 1.3f && t.visualizer != "meter")
             return if (t.playerLayout == StudioCollection.TYPE) 26 else 34
@@ -805,7 +808,7 @@ class MainActivity : AppCompatActivity() {
             (measuredCover * .72f).toInt().coerceAtLeast(dp(42)) else measuredCover
         val largeText = (resources.configuration.fontScale - 1f).coerceIn(0f, .8f)
         val reserved = when {
-            t.playerLayout == StudioCollection.TYPE -> if (isNarrow()) 534 else if(compactComposition()) 506 else 475
+            t.playerLayout == StudioCollection.TYPE -> if (isNarrow()) 538 else if(compactComposition()) 510 else 479
             t.isStandard && t.playerLayout == AppTheme.LAYOUT_HERO -> if (height < 720) 465 else 440
             else -> return cover
         }
@@ -827,15 +830,12 @@ class MainActivity : AppCompatActivity() {
     private fun prepareControlsRow(t: AppTheme) {
         detachView(controlsRow)
         controlsRow.removeAllViews()
-        val narrow = isNarrow()
-        val playMargin = if (screenWidthDp() < 340) 0 else if (narrow) 4 else 8
-        controlsRow.addView(btnShuffle, LinearLayout.LayoutParams(dp(48), dp(48)))
-        controlsRow.addView(btnPrev, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
-        controlsRow.addView(btnPlay, LinearLayout.LayoutParams(dp(72), dp(72)).apply {
-            marginStart = dp(playMargin); marginEnd = dp(playMargin)
-        })
-        controlsRow.addView(btnNext, LinearLayout.LayoutParams(dp(48), dp(48)))
-        controlsRow.addView(btnRepeat, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
+        val g = transportGeometry(t, screenWidthDp().toInt(), compactTransport(t))
+        controlsRow.addView(btnShuffle, LinearLayout.LayoutParams(dp(g.utility), dp(g.utility)))
+        controlsRow.addView(btnPrev, LinearLayout.LayoutParams(dp(g.skip), dp(g.skip)).apply { marginStart = dp(g.gap) })
+        controlsRow.addView(btnPlay, LinearLayout.LayoutParams(dp(g.play), dp(g.play)).apply { marginStart = dp(g.gap) })
+        controlsRow.addView(btnNext, LinearLayout.LayoutParams(dp(g.skip), dp(g.skip)).apply { marginStart = dp(g.gap) })
+        controlsRow.addView(btnRepeat, LinearLayout.LayoutParams(dp(g.utility), dp(g.utility)).apply { marginStart = dp(g.gap) })
         controlsRow.gravity = Gravity.CENTER_VERTICAL or when (t.controlsAlign) {
             AppTheme.ALIGN_START -> Gravity.START
             AppTheme.ALIGN_END -> Gravity.END
@@ -972,7 +972,9 @@ class MainActivity : AppCompatActivity() {
 
         fun addSecondary(parent: LinearLayout, top: Int = 4) {
             detachView(secondaryRow)
-            parent.addView(secondaryRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP).apply { topMargin = dp(top) })
+            parent.addView(secondaryRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP).apply {
+                topMargin = dp(if (compactTransport(t)) minOf(top, 4) else top)
+            })
         }
 
         fun addLast() {
@@ -1665,10 +1667,10 @@ class MainActivity : AppCompatActivity() {
         barVis.visibility = if (visAllowed && linearVis(t.visualizer)) View.VISIBLE else View.GONE
 
         for (button in listOf(btnShuffle, btnPrev, btnPlay, btnNext, btnRepeat)) {
-            Transport.apply(button, t, button === btnPlay)
+            Transport.apply(button, t, button === btnPlay || (!t.isStandard && (button === btnPrev || button === btnNext)))
         }
         ThemeUi.styleIconButton(btnStop, t, false, t.textPrimary)
-        applyControlSizes()
+        applyControlSizes(t)
         controlsRow.gravity = Gravity.CENTER_VERTICAL or when (t.controlsAlign) {
             AppTheme.ALIGN_START -> Gravity.START
             AppTheme.ALIGN_END -> Gravity.END
@@ -1720,40 +1722,23 @@ class MainActivity : AppCompatActivity() {
         updateDynamicPalette()
     }
 
-    private fun applyControlSizes() {
-        val narrow = isNarrow()
-        val dScale = when (theme.density) {
-            AppTheme.DENSITY_COMPACT -> 0.88f
-            AppTheme.DENSITY_SPACIOUS -> 1.06f
-            else -> 1f
-        }
-        val screen = screenWidthDp().toInt()
-        val outer = if (screen < 340) 8 else if (narrow) 12 else 16
-        val inner = when (theme.playerLayout) {
-            AppTheme.LAYOUT_GLASS, AppTheme.LAYOUT_CASSETTE, AppTheme.LAYOUT_VINYL -> 14
-            AppTheme.LAYOUT_COMPACT -> 12
-            StudioCollection.STATION -> 6
-            else -> 0
-        }
-        val gaps = 8 + 2 * (if (screen < 340) 0 else if (narrow) 4 else 8)
-        val room = (screen - 2 * outer - 2 * inner - gaps).coerceAtLeast(244)
-        val preferred = if (compactTransport(theme)) (if(narrow) 60f else 72f) else if (narrow) 76f else 84f
-        val play = dp((preferred * dScale).toInt()
-            .coerceIn(56, 88).coerceAtMost((room - 192).coerceAtLeast(52)))
-        val side = ((dp(room - 96) - play) / 2).coerceIn(dp(48), dp(if(compactTransport(theme)) 52 else 54))
-        val small = dp(48)
+    private fun applyControlSizes(t: AppTheme) {
+        val g = transportGeometry(t, screenWidthDp().toInt(), compactTransport(t))
+        val play = dp(g.play)
+        val skip = dp(g.skip)
+        val utility = dp(g.utility)
         setViewSize(btnPlay, play)
-        setViewSize(btnPrev, side)
-        setViewSize(btnNext, side)
-        setViewSize(btnShuffle, small)
-        setViewSize(btnRepeat, small)
-        setIconPadding(btnPlay, (play * 0.25f).toInt())
-        setIconPadding(btnPrev, (side * 0.23f).toInt())
-        setIconPadding(btnNext, (side * 0.23f).toInt())
-        setIconPadding(btnShuffle, (small * 0.23f).toInt())
-        setIconPadding(btnRepeat, (small * 0.23f).toInt())
-        setIconPadding(btnStop, dp(10))
-        setIconPadding(btnHeart, dp(10))
+        setViewSize(btnPrev, skip)
+        setViewSize(btnNext, skip)
+        for (v in listOf(btnShuffle, btnRepeat, btnStop, btnHeart)) setViewSize(v, utility)
+        // KeyArt has its own material geometry; these inset vectors are the
+        // standard/custom fallback and have the same recognizable hierarchy.
+        setIconPadding(btnPlay, (play * .25f).toInt())
+        setIconPadding(btnPrev, (skip * .25f).toInt())
+        setIconPadding(btnNext, (skip * .25f).toInt())
+        for (v in listOf(btnShuffle, btnRepeat, btnStop, btnHeart)) {
+            setIconPadding(v, dp(13))
+        }
     }
 
     private fun setViewSize(v: View, px: Int) {

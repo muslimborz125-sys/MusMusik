@@ -71,9 +71,9 @@ internal object Atelier {
             Finish(Cap.ARCH, 0xf7eddb, 0xb58b50, Voice.ROCK, 486)),
         "p25" to Recipe("cement", "Литой бетон", "slab", "square",
             Finish(Cap.TYPE, 0xc5bfb1, 0xf1642d, Voice.ROCK, 193)),
-        "p26" to Recipe("cad", "Чертёж", "ruler", "square",
+        "p26" to Recipe("cad", "Чертёж", "cad_measure", "square",
             Finish(Cap.TYPE, 0x18395b, 0x99dafe, Voice.CHIP, 1812)),
-        "p27" to Recipe("filigree", "Чернёное серебро", "inlay", "rounded",
+        "p27" to Recipe("filigree", "Чернёное серебро", "gothic_rail", "rounded",
             Finish(Cap.ARCH, 0x362843, 0xceb0ff, Voice.BRASS, 879)),
         "p28" to Recipe("patina", "Патинированная латунь", "groove", "circle",
             Finish(Cap.RECORD, 0x532f17, 0xffca74, Voice.LATCH, 388)),
@@ -85,9 +85,9 @@ internal object Atelier {
             Finish(Cap.PIXEL, 0xffe26e, 0xff6891, Voice.CHIP, 1262)),
         "p32" to Recipe("tunnel", "Световой тоннель", "tube", "rounded",
             Finish(Cap.NEON, 0x161830, 0x59eaff, Voice.CHIP, 2160)),
-        "p33" to Recipe("fiber", "Оптоволокно", "level", "square",
+        "p33" to Recipe("fiber", "Оптоволокно", "fiber_line", "square",
             Finish(Cap.FACET, 0x253410, 0xd1ff48, Voice.STATIC, 1200)),
-        "p34" to Recipe("uv", "Ультрафиолет", "fluid", "rounded",
+        "p34" to Recipe("uv", "Ультрафиолет", "violet_drop", "rounded",
             Finish(Cap.LENS, 0x4b176c, 0xf78bff, Voice.WATER, 1304)),
         "p35" to Recipe("sign", "Вывеска", "lanes", "rounded",
             Finish(Cap.NEON, 0x103757, 0x6bc6ff, Voice.CHIP, 1035)),
@@ -95,7 +95,7 @@ internal object Atelier {
             Finish(Cap.DECK, 0x151515, 0xe7e8eb, Voice.LATCH, 720)),
         "p37" to Recipe("amber", "Янтарь", "sunset", "circle",
             Finish(Cap.LAMP, 0x873612, 0xffcd72, Voice.BRASS, 669)),
-        "p38" to Recipe("pearl", "Жемчужина", "curtain", "circle",
+        "p38" to Recipe("pearl", "Жемчужина", "dream_cloud", "circle",
             Finish(Cap.STONE, 0xecd9fb, 0x976cad, Voice.GLASS, 2740)),
         "p39" to Recipe("horizon", "Горизонт", "summit", "rounded",
             Finish(Cap.FOLD, 0x123446, 0x8ed6e0, Voice.PAPER, 985)),
@@ -107,7 +107,7 @@ internal object Atelier {
             Finish(Cap.DROP, 0xc20752, 0xffa6d3, Voice.RUBBER, 780)),
         "p43" to Recipe("pigment", "Цветовые поля", "field", "rounded",
             Finish(Cap.TYPE, 0xffc13b, 0xef4231, Voice.RUBBER, 477)),
-        "p44" to Recipe("leather", "Кожаный переплёт", "cord", "rounded",
+        "p44" to Recipe("leather", "Кожаный переплёт", "bookmark", "rounded",
             Finish(Cap.PATCH, 0x4b2618, 0xe9b26d, Voice.WOOD, 525)),
         "p45" to Recipe("album", "Архивная бумага", "photo", "square",
             Finish(Cap.FOLD, 0xf4dbb8, 0xb38154, Voice.PAPER, 1110)),
@@ -153,6 +153,9 @@ internal object Atelier {
     }
 
     val tracks = listOf(
+        "gothic_rail" to "Стрельчатая вязь", "cad_measure" to "Размерная линия",
+        "fiber_line" to "Световод", "violet_drop" to "Капля ультрафиолета",
+        "dream_cloud" to "Жемчужный туман", "bookmark" to "Закладка",
         "foil" to "Фольга",
         "splice" to "Склейка",
         "nib" to "Перо",
@@ -180,7 +183,7 @@ internal object Atelier {
         "silver" to "Жидкое серебро", "signal" to "Сигнал"
     )
     val trackKeys = tracks.map { it.first }.toSet()
-    val animated = setOf("jet","sunset","tube","sail", "lava", "curtain", "current", "fluid", "lamp", "silver", "signal")
-    val linear = setOf("loom", "portico", "syrup", "headlights", "reflection", "silver_thread", "forest_air", "sakura_drift", "dune_light", "fronds",
+    val animated = setOf("fiber_line", "violet_drop", "dream_cloud","jet","sunset","tube","sail", "lava", "curtain", "current", "fluid", "lamp", "silver", "signal")
+    val linear = setOf("champagne_bubbles", "impasto", "watercolour", "drafting", "tape_levels", "book_pages", "rain_glass", "loom", "portico", "syrup", "headlights", "reflection", "silver_thread", "forest_air", "sakura_drift", "dune_light", "fronds",
         "tide", "wind_petals", "fan_rays", "brush", "vaults", "ridge", "star_map", "reed", "caustics", "curtains", "quanta")
 }

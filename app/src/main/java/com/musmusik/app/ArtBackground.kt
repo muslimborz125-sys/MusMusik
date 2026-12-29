@@ -1872,10 +1872,13 @@ class BackgroundView @JvmOverloads constructor(
             // Share a traversal with the 33 ms signal clock. Slow scenery never
             // needs to re-record the full-screen SceneFrame display list.
             if (soundField(theme)) invalidate() else air.invalidate()
-            handler.nextPlayerFrame(this, if(kind=="embers" || kind=="rain" || soundField(theme)) 66L else 99L)
+            handler.nextPlayerFrame(this,
+                if (kind in fastScenery || soundField(theme)) 66L else 99L)
         }
     }
 
+    private val fastScenery = setOf("embers","rain","scene_a0","scene_a1","scene_a2",
+        "scene_c0","scene_e1","scene_e2","scene_g3","scene_f7")
     private val atmosphere = Atmosphere()
     private var kind = ""
     private val air = object : View(context) {

@@ -309,10 +309,13 @@ class StudioRenderTest {
                 buttonBg=0xff343b48.toInt(),buttonIcon=0xfff1f1f1.toInt())
             val next = key(t,R.drawable.ic_next)
             val prev = key(t,R.drawable.ic_prev)
-            assertUnboxed("$id next",next)
-            assertUnboxed("$id previous",prev)
+            // The product now deliberately asks for related *mounted* transport
+            // siblings. Keep the unboxed invariant for utilities, not Prev/Next.
+            // Their shared body may have the same silhouette; action pixels differ.
+            assertFalse("$id previous/next",next.sameAs(prev))
+            assertTrue("$id visible next",silhouette(next).any { it })
+            assertTrue("$id visible previous",silhouette(prev).any { it })
             val nextMask = silhouette(next)
-            assertFalse("$id previous/next",nextMask.contentEquals(silhouette(prev)))
             assertTrue("$id material silhouette",nextShapes.none { it.contentEquals(nextMask) })
             nextShapes.add(nextMask)
             next.recycle(); prev.recycle()
