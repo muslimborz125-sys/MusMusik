@@ -1,6 +1,6 @@
 {
-  "build_run_id": 52413660149,
-  "target_sha": "261a7bee846c4c88006bf1f7ac8b3a1f59be7152",
+  "build_run_id": 52414874662,
+  "target_sha": "7c86f67ff4f2dfde57231eb379d2595e49005907",
   "target_branch": "design/dot-rework-afded5a",
   "scope": "focused",
   "parts": [
@@ -8,22 +8,19 @@
   ],
   "studio": true,
   "studio_tests": [
-    "com.musmusik.app.AtelierTest.preserveTheSubjectOfTheScene",
-    "com.musmusik.app.NativePolishTest.narrowSceneLabelsAndTransport",
-    "com.musmusik.app.StudioRenderTest.monochromeAndNoirKeepRealAlbumColoursAtBottomRight"
+    "com.musmusik.app.StudioRenderTest.secondaryMaterialGlyphsStayDistinctAndUnboxed",
+    "com.musmusik.app.StudioRenderTest.luxuryLightIsConfinedToTheIconAndMovesOnSmallKeys",
+    "com.musmusik.app.StudioRenderTest.collectionMaterialsAndSignalsRemainIndependent"
   ],
   "api_level": 30,
   "theme_ids": [
-    "p07",
-    "p24"
+    "p02",
+    "p13",
+    "p26",
+    "p47"
   ],
-  "theme_press": false,
+  "theme_press": true,
   "metrics": false,
-  "device": {
-    "width": 540,
-    "height": 960,
-    "density": 240
-  },
   "interaction_mode": "none",
   "library": false,
   "cache_avd": true
