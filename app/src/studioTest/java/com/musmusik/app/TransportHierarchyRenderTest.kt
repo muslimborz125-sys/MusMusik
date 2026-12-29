@@ -56,7 +56,7 @@ class TransportHierarchyRenderTest {
                 }
                 assertTrue(id,timer.hasOnClickListeners())
                 assertTrue(id,timer.height >= 96 && timer.width >= 96)
-                assertTrue(id,timer.textSize < play.height*.6)
+                assertTrue(id,timer.textSize < play.height()*.6)
             }
         } finally { a.pause().stop().destroy() }
     }
